@@ -7,6 +7,7 @@
 製品固有の呼出方法以外の規則は、AGENTSとリンク先を正本にします。
 
 <!-- tomiya-common-rules (cloud) -->
+
 ## 共通ルール（クラウド環境用の抜粋。ローカル専用の項目は除く）
 
 - **署名**: アプリ完成までの作者表記は「Tomiya」。既存表記の一括置換はしない。
@@ -28,4 +29,5 @@
 - **共有キュー**: クラウドに共有キューは無い。同時に複数の重い学習・推論を起動せず、1件ずつ順に実行する。
 - **作業開始・完了**: skill `start-finish-checklist`（設計書・リンク・整形・テスト・worktree・個人情報の確認）を使う。整形は `.claude/cloud-rules/FORMAT_RULES.md`、検査は `python3 tools/check_docs.py` と `python3 tools/check_links.py`、文脈が約150kを超えたら `.claude/cloud-rules/HANDOFF.md`。
 - **除外（クラウドでは適用しない）**: Eドライブのworktree規則、共通キュー、学習キュー、Codex経由のWeb調査、複数AIレビューの起動手順（これらはローカル環境の仕組み）。
+
 <!-- /tomiya-common-rules -->
