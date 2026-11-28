@@ -237,7 +237,9 @@ class StyleBertVits2TrainingSession:
                 or not paths
                 or not all(isinstance(path, str) and path for path in paths)
             ):
-                raise ValueError("感情別スタイルの指定が不正です(感情名・音声パスを確認してください)。")
+                raise ValueError(
+                    "感情別スタイルの指定が不正です(感情名・音声パスを確認してください)。"
+                )
             names.add(name)
         return value
 

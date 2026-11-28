@@ -42,7 +42,10 @@ class StyleBertVits2EmotionStylesTests(unittest.TestCase):
             [dict(name="", audio_paths=["a.wav"])],
             [dict(name="嬉しい", audio_paths=[])],
             [dict(name="嬉しい", audio_paths=[""])],
-            [dict(name="嬉しい", audio_paths=["a.wav"]), dict(name="嬉しい", audio_paths=["b.wav"])],
+            [
+                dict(name="嬉しい", audio_paths=["a.wav"]),
+                dict(name="嬉しい", audio_paths=["b.wav"]),
+            ],
         ]
         for value in bad_values:
             with self.assertRaises(ValueError):
