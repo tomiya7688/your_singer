@@ -17,6 +17,11 @@ from .style_bert_vits2_weighted_sampler import read_report
 # }
 def train_style_bert_vits2(payload: dict) -> dict:
     session = StyleBertVits2TrainingSession(payload)
+    if session.emotion_styles:
+        # 感情別スタイルの作成はTrainer側が未実装。指定を無言で無視せず、学習を始める前に理由を示して止める。
+        raise RuntimeError(
+            "感情別スタイルの作成は、このTrainerではまだ実装されていません。感情表現を使わない設定で学習してください。"
+        )
     session.prepare()
     try:
         return _run_stages(payload, session)

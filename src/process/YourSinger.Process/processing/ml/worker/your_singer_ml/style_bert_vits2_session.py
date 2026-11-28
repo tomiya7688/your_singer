@@ -60,6 +60,8 @@ class StyleBertVits2TrainingSession:
         self.timbre_references = references
         self.timbre_style_name = payload.get("timbre_style_name", "singing_reference")
         self.timbre_dir = self.output / "timbre_refs"
+        # 感情別スタイルの作成指定。感情名と、その感情の発話区間の音声(絶対パス)の組。
+        self.emotion_styles = self.parse_emotion_styles(payload.get("emotion_styles"))
         # 初期化方式(解決済み計画)。None は旧形式の要求で、従来どおり事前学習重みを使う。
         self.resolved_mode = payload.get("resolved_training_mode")
         if self.resolved_mode not in (None, "fine_tune", "from_scratch"):
@@ -210,6 +212,34 @@ class StyleBertVits2TrainingSession:
                 for name in PRETRAINED_NAMES
             ],
         )
+
+    # {
+    #   責務: [parse_emotion_styles: 感情別スタイルの指定が正しい形か確認して返す]
+    #   引数: [value: payload の emotion_styles(無ければ None)]
+    #   戻り値: [感情名と音声パスの組の一覧(指定が無ければ空)]
+    #   エラー: [形が不正・感情名が空か重複・音声パスが空のとき ValueError]
+    # }
+    @staticmethod
+    def parse_emotion_styles(value) -> list[dict]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("感情別スタイルの指定が不正です。")
+        names: set[str] = set()
+        for item in value:
+            name = item.get("name") if isinstance(item, dict) else None
+            paths = item.get("audio_paths") if isinstance(item, dict) else None
+            if (
+                not isinstance(name, str)
+                or not name.strip()
+                or name in names
+                or not isinstance(paths, list)
+                or not paths
+                or not all(isinstance(path, str) and path for path in paths)
+            ):
+                raise ValueError("感情別スタイルの指定が不正です(感情名・音声パスを確認してください)。")
+            names.add(name)
+        return value
 
     # {
     #   責務: [copy_timbre_references: 声質参照の音声をジョブ内へ複製し、専用Pythonが入力外を読まないようにする]
