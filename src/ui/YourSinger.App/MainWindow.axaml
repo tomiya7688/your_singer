@@ -119,6 +119,17 @@
             <Button Content="履歴・ジョブ再作成" Click="OnOpenTrainingHistoryClick" Margin="0,0,8,8" />
             <Button Content="不足音素の補完候補（試験中）" Click="OnOpenPhonemeCandidatesClick" Margin="0,0,8,8" />
           </WrapPanel>
+          <Expander Header="感情別スタイルの作成見込み(確認のみ・学習には反映されません)">
+            <StackPanel Spacing="6" Margin="0,6,0,0">
+              <TextBlock TextWrapping="Wrap" Text="2. 話者・分類で付けた感情ラベルから、選択中の最初の話者について、感情ごとに作れるか確認します。ラベルの無い区間は「平常」と見なしません。" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="感情1つに必要な最小区間数(仮の値):" VerticalAlignment="Center" />
+                <TextBox x:Name="EmotionMinCountBox" Width="60" Text="5" />
+                <Button Content="作成見込みを確認" Click="OnPreviewEmotionStylesClick" />
+              </StackPanel>
+              <TextBlock x:Name="EmotionPlanText" TextWrapping="Wrap" Text="未確認です。" />
+            </StackPanel>
+          </Expander>
           <TextBlock Text="旧形式のジョブは「履歴・ジョブ再作成」から作り直してください。既存プロジェクトの履歴も開けます。元のジョブやモデルは削除しません。" TextWrapping="Wrap" />
           <TextBlock Text="学習進捗 / 成果物" FontSize="18" FontWeight="SemiBold" />
           <ListBox x:Name="TrainingList" Height="240" />
