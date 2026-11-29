@@ -53,6 +53,33 @@ public sealed class TrainingPreflightServiceTests
     private static readonly PreflightEnvironment Ready = new(new HardwareInfo(true, 12000), TalkCheckpoints());
 
     [Fact]
+    public async Task Executable_PlanKeepsStrategyHashSelectionReasonAndAlternatives()
+    {
+        using var project = new TestProject();
+        await Store(project, Job(TrainingTarget.Talk));
+        await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0), Ready, TestProject.Token);
+        var plan = (await project.Jobs.LoadBatchAsync(project.Workspace, "batch-1", TestProject.Token))!.Jobs.Single().ResolvedPlan!;
+        Assert.False(string.IsNullOrEmpty(plan.StrategyHash));
+        Assert.Contains(plan.StrategyId!, plan.SelectionReason);
+        Assert.Null(plan.ProviderId);
+        TrainingPreflightService.RequireProviderIntact(Job(TrainingTarget.Talk), new TrainingProviderRegistry());
+    }
+
+    [Fact]
+    public void RemovedProvider_IsNotSilentlyResolvedToAnotherRecipe()
+    {
+        var job = Job(TrainingTarget.Talk);
+        job.ResolvedPlan = new TrainingResolvedPlanRecord
+        {
+            ManifestHash = "m", InventoryRevision = "rev", Executable = true,
+            ProviderId = "third.party", ProviderVersion = "1.0.0", ProviderHash = "h"
+        };
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            TrainingPreflightService.RequireProviderIntact(job, new TrainingProviderRegistry()));
+        Assert.Contains("third.party", error.Message);
+    }
+
+    [Fact]
     public async Task Executable_PlanIsSavedOnTheJob_AndRoundTrips()
     {
         using var project = new TestProject();

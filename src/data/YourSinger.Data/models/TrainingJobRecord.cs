@@ -75,6 +75,16 @@ public sealed class TrainingResolvedPlanRecord
     public required bool Executable { get; init; }
     public string? StrategyId { get; init; }
     public string? StrategyVersion { get; init; }
+    // 選んだ戦略の内容hash。登録が消えても、同じ内容だけを再現対象にするために固定する。
+    public string? StrategyHash { get; init; }
+    // 第三者Providerを使う戦略のときだけ。無くなった・内容が変わったProviderへ黙って再解決しない。
+    public string? ProviderId { get; init; }
+    public string? ProviderVersion { get; init; }
+    public string? ProviderHash { get; init; }
+    // 選択の根拠(日本語)。候補順で最初に全工程が解決できた戦略を選んだこと等を残す。
+    public string? SelectionReason { get; init; }
+    // 選ばれなかった候補と、その未対応理由。実行できる計画にも残す。
+    public List<TrainingRejectedAlternativeRecord> Alternatives { get; init; } = [];
     public string? Variant { get; init; }
     // 単一Trainer工程に対する互換記録(fine_tune / from_scratch)。工程が無ければ null。
     public string? ResolvedTrainingMode { get; init; }
@@ -83,6 +93,13 @@ public sealed class TrainingResolvedPlanRecord
     // 実行できないときの理由(候補ごとの停止理由を平らにしたもの)。
     public List<string> StopReasons { get; init; } = [];
     public DateTimeOffset ResolvedAt { get; init; } = DateTimeOffset.UtcNow;
+}
+
+public sealed class TrainingRejectedAlternativeRecord
+{
+    public required string StrategyId { get; init; }
+    public required string Version { get; init; }
+    public List<string> Reasons { get; init; } = [];
 }
 
 public sealed class TrainingResolvedStageRecord
