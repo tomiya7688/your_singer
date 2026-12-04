@@ -88,7 +88,8 @@ public sealed class TrainingPreflightService(
 
     // {
     //   責務: [RequireProviderIntact: 解決済み計画が第三者Providerを使うとき、同じ内容のProviderが今も登録されていることを確認する]
-    //   エラー: [Providerが削除された・内容が変わった場合に InvalidOperationException(別のレシピへ黙って再解決しない)]
+    //   処理: [1: 計画のProvider情報の完全性 2: 登録済みで同じhashか 3: 有効化されているか 4: 登録後にファイルが変更されていないか]
+    //   エラー: [Providerが削除・無効化・変更された場合に InvalidOperationException(別のレシピへ黙って再解決しない)]
     //   補足: [Providerを使わない計画(組み込み戦略)では何もしない]
     // }
     public static void RequireProviderIntact(TrainingJobRecord job, TrainingProviderRegistry providers)
@@ -98,7 +99,10 @@ public sealed class TrainingPreflightService(
         if (plan?.ProviderId is null) return;
         if (plan.ProviderVersion is null || plan.ProviderHash is null)
             throw new InvalidOperationException("解決済み計画のProvider情報が不完全です。Preflightをやり直してください。");
-        providers.Resolve(plan.ProviderId, plan.ProviderVersion, plan.ProviderHash);
+        var entry = providers.Resolve(plan.ProviderId, plan.ProviderVersion, plan.ProviderHash);
+        if (!entry.Enabled)
+            throw new InvalidOperationException($"Provider {plan.ProviderId} {plan.ProviderVersion} は有効化されていません。有効化してから学習を始めてください。");
+        TrainingProviderRegistry.EnsureUnchanged(entry);
     }
 
     private (ResolverCandidate[] Candidates, string[] Reasons) TalkCandidates(

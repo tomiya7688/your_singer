@@ -22,7 +22,7 @@ public sealed class TrainingExecutionService(TrainingPreflightService preflight,
     //   引数: [workspace: 作業領域, batchId/jobId: 対象job, inventory: 最新の棚卸し, environment: GPUと初期重み,
     //          train: 解決済みjobでTrainerを実行する処理(ログのパスを返す。取消時はOperationCanceledException)]
     //   戻り値: [outcome: 終了状態と解決済み計画。実行不可なら State=null でjobはPendingのまま]
-    //   エラー: [旧job・Pending以外・話者不一致は Preflight が拒否する。Running記録に失敗した場合はそのまま送出する]
+    //   エラー: [旧job・Pending以外・話者不一致は Preflight が拒否する。第三者Providerの登録簿が無い・無効・変更された場合は InvalidOperationException(Runningにせず Pending のまま)。Running記録に失敗した場合はそのまま送出する]
     //   補足: [実行不可はTrainerの失敗ではないため Failed にしない。理由は計画(StopReasons)に残り、条件を直して新しいPreflightで再開できる]
     // }
     public async Task<TrainingExecutionOutcome> ExecuteAsync(ProjectWorkspace workspace, string batchId, string jobId,
