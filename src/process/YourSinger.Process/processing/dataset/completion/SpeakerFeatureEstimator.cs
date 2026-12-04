@@ -29,7 +29,7 @@ public static class SpeakerFeatureEstimator
 
         var targets = assistedPhonemes
             .Where(x => !string.IsNullOrWhiteSpace(x))
-            .Select(NormalizePhone)
+            .Select(DevoicedVowel.Normalize)
             .ToHashSet(StringComparer.Ordinal);
         if (targets.Count == 0)
             return Deferred(target, "補助対象の音素がないため話者特徴を推定しません。");
@@ -83,10 +83,7 @@ public static class SpeakerFeatureEstimator
         segment.Phonemes.Any(x =>
             x.Confidence >= MinimumConfidence &&
             !string.IsNullOrWhiteSpace(x.Phoneme) &&
-            !targets.Contains(NormalizePhone(x.Phoneme)));
-
-    private static string NormalizePhone(string phoneme) =>
-        phoneme is "I" or "U" ? phoneme.ToLowerInvariant() : phoneme;
+            !targets.Contains(DevoicedVowel.Normalize(x.Phoneme)));
 
     private static CorrectionRecord Deferred(UniversalVoiceSegment target, string reason) => new()
     {
