@@ -65,6 +65,30 @@ def verify_source(source: Path, lock: dict) -> None:
 
 
 # {
+#   責務: [fetch_source_git: 固定commitをgitで新規領域へ取得し、ファイル単位のsha256で検証する]
+#   引数: [destination: 新規取得先(既存なら変更しない), lock: 固定commit]
+#   エラー: [既存の取得先、取得失敗、内容不一致は例外。失敗時は一時領域を破棄する]
+#   補足: [ZIPの配布バイト列は使わない。commitの内容が正本で、ファイル単位のhashが一致した時だけ公開する]
+# }
+def fetch_source_git(destination: Path, lock: dict) -> None:
+    import subprocess
+
+    if destination.exists():
+        raise FileExistsError("既存の取得先は変更しません。削除後に再実行してください。")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".git-source-", dir=destination.parent) as temporary:
+        work = Path(temporary) / "src"
+        work.mkdir()
+        # archive_url の /zip/<commit> より前がリポジトリのURLになる。
+        url = "https://github.com/" + lock["archive_url"].split("/codeload.github.com/", 1)[1].split("/zip/", 1)[0] + ".git"
+        subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+        subprocess.run(["git", "fetch", "-q", "--depth", "1", url, lock["commit"]], cwd=work, check=True)
+        subprocess.run(["git", "checkout", "-q", "FETCH_HEAD"], cwd=work, check=True)
+        verify_source(work, lock)
+        work.rename(destination)
+
+
+# {
 #   責務: [extract_source: ZIP内の領域外参照とリンクを拒否して新規領域へ展開する]
 #   引数: [archive: 検証済みZIP, destination: 新規展開先, lock: 固定commit]
 #   エラー: [既存出力は変更せず、不正ZIPや検証失敗は一時領域だけを破棄する]
@@ -97,8 +121,18 @@ def main() -> None:
     parser.add_argument("--output", type=Path,
                         default=ARTIFACTS / "diffsinger-source" / f"DiffSinger-{lock['commit']}")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--git", action="store_true",
+                        help="ZIPを使わず固定commitをgitで取得し、ファイル単位のsha256で検証する")
     args = parser.parse_args()
     archive, output = require_artifact_path(args.archive), require_artifact_path(args.output)
+    if args.git:
+        if args.verify_only:
+            verify_source(output, lock)
+        else:
+            fetch_source_git(output, lock)
+        print(json.dumps({"source_version": lock["version"], "commit": lock["commit"],
+                          "source_verified": True, "trainer_runtime_included": False, "method": "git"}))
+        return
     if archive.is_relative_to(output) or output.is_relative_to(archive):
         raise ValueError("ソースZIPと展開先を別の領域にしてください。")
     if not archive.exists():
