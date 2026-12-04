@@ -7,16 +7,18 @@ using YourSinger.Process.Processing.Ml.Bridge;
 
 namespace YourSinger.Process.Processing.Dataset.Completion;
 
-public sealed class PhonemeSupplementService
+public sealed partial class PhonemeSupplementService
 {
-    public const string GeneratorVersion = "speaker-phoneme-candidate-2";
+    public const string GeneratorVersion = "speaker-phoneme-candidate-3";
     public const string LegacyGeneratorVersion = "speaker-phoneme-candidate-1";
+    public const string RawPhoneGeneratorVersion = "speaker-phoneme-candidate-2";
     // 観測入力に変更がない限り旧候補を失効させないため、指紋版は固定する。
     private const string ObservationFingerprintVersion = LegacyGeneratorVersion;
     private static readonly SemaphoreSlim SelectionLock = new(1, 1);
     private static readonly JsonSerializerOptions Json = new()
     {
-        WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
     };
     private readonly Func<string, object, CancellationToken, Task<JsonElement>> _send;
 
@@ -45,20 +47,29 @@ public sealed class PhonemeSupplementService
         dataset.Segments.Where(x => x.SpeakerId == speakerId && x.ContentType == SegmentContentType.Speech &&
             x.AsrConfidence >= 0.65 && x.AlignmentConfidence >= 0.65);
 
-    // 低品質な発音や生成候補は「観測回数」に算入しない。
-    public static Dictionary<string, int> ObservedPhoneCounts(UniversalVoiceDatasetRecord dataset, string speakerId) =>
+    // {
+    //   責務: [ObservedPhoneCounts: 話者の信頼できる実録音の音素回数を数える。低品質な発音や生成候補は算入しない]
+    //   処理: [1: 参照可能な会話区間を選ぶ 2: 信頼度0.65以上の音素を数える]
+    //   引数: [dataset: 自動補正前の観測データ, speakerId: 話者, mergeDevoiced: 無声化母音 I/U を i/u にまとめる。旧版候補の再検証だけ false]
+    //   戻り値: [音素ごとの回数]
+    // }
+    public static Dictionary<string, int> ObservedPhoneCounts(
+        UniversalVoiceDatasetRecord dataset, string speakerId, bool mergeDevoiced = true) =>
         References(dataset, speakerId)
             .Where(x => !x.SourceId.StartsWith("generated:", StringComparison.Ordinal))
             .SelectMany(x => x.Phonemes)
             .Where(x => x.Confidence >= 0.65 && !string.IsNullOrWhiteSpace(x.Phoneme))
-            .GroupBy(x => x.Phoneme, StringComparer.Ordinal)
+            .GroupBy(x => mergeDevoiced ? DevoicedVowel.Normalize(x.Phoneme) : x.Phoneme, StringComparer.Ordinal)
             .OrderBy(x => x.Key, StringComparer.Ordinal)
             .ToDictionary(x => x.Key, x => x.Count(), StringComparer.Ordinal);
 
     public static string ObservationFingerprint(UniversalVoiceDatasetRecord dataset, string speakerId) =>
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            version = ObservationFingerprintVersion, dataset.SchemaVersion, dataset.StageVersion, speakerId,
+            version = ObservationFingerprintVersion,
+            dataset.SchemaVersion,
+            dataset.StageVersion,
+            speakerId,
             segments = References(dataset, speakerId).OrderBy(x => x.SegmentId, StringComparer.Ordinal).ToArray()
         })));
 
@@ -84,8 +95,11 @@ public sealed class PhonemeSupplementService
         {
             var response = await _send("generate_phoneme_candidate", new
             {
-                text, model_speaker = modelSpeaker, model_directory = Path.GetFullPath(modelDirectory),
-                reference_audio_path = referencePath, output_path = Path.Combine(directory, "candidate.wav"),
+                text,
+                model_speaker = modelSpeaker,
+                model_directory = Path.GetFullPath(modelDirectory),
+                reference_audio_path = referencePath,
+                output_path = Path.Combine(directory, "candidate.wav"),
                 observed_phonemes = observedCounts.Keys.Order(StringComparer.Ordinal).ToArray(),
                 observed_phoneme_counts = observedCounts,
                 resources_root = Path.Combine(AppContext.BaseDirectory, "workers", "models", "phoneme-supplement")
@@ -99,9 +113,15 @@ public sealed class PhonemeSupplementService
                 throw new InvalidDataException("補完処理中に入力が変わりました。候補は採用しません。");
             var candidate = new PhonemeSupplementCandidate
             {
-                CandidateId = id, SpeakerId = speakerId, ReferenceSegmentId = referenceSegmentId,
-                ModelDirectory = Path.GetFullPath(modelDirectory), ModelSpeaker = modelSpeaker, Text = text,
-                ObservationFingerprint = fingerprint, AudioPath = relativeAudio, Verification = verification
+                CandidateId = id,
+                SpeakerId = speakerId,
+                ReferenceSegmentId = referenceSegmentId,
+                ModelDirectory = Path.GetFullPath(modelDirectory),
+                ModelSpeaker = modelSpeaker,
+                Text = text,
+                ObservationFingerprint = fingerprint,
+                AudioPath = relativeAudio,
+                Verification = verification
             };
             await WriteAsync(Path.Combine(directory, "candidate.json"), candidate, cancellationToken);
             return candidate;
@@ -167,12 +187,15 @@ public sealed class PhonemeSupplementService
         var selection = await LoadSelectionAsync(workspace, cancellationToken);
         var result = new List<CorrectionRecord>();
         // すべて検証した後に投影へ追加する。生成音声を次の候補の観測根拠にしない。
+        // 再検証は生成時と同じ自動補正前の観測データ(手動編集は適用)で行う。引数の投影は補正済みのことがある。
+        var observed = selection.CandidateBySpeaker.Count == 0
+            ? dataset : await LoadSnapshotAsync(workspace, cancellationToken);
         var candidates = new List<PhonemeSupplementCandidate>();
         foreach (var (speaker, id) in selection.CandidateBySpeaker.OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             var candidate = await LoadAsync(workspace, id, cancellationToken);
             if (candidate.SpeakerId != speaker) throw new InvalidDataException("補完候補の話者が一致しません。");
-            await ValidateAsync(workspace, dataset, candidate, cancellationToken);
+            await ValidateAsync(workspace, observed, candidate, cancellationToken);
             candidates.Add(candidate);
         }
         foreach (var candidate in candidates)
@@ -181,9 +204,12 @@ public sealed class PhonemeSupplementService
             if (dataset.Segments.Any(x => x.SegmentId == segmentId)) throw new InvalidDataException("生成区間IDが重複しています。");
             var generated = new UniversalVoiceSegment
             {
-                SegmentId = segmentId, SourceId = "generated:" + candidate.CandidateId,
-                SpeakerId = candidate.SpeakerId, ContentType = SegmentContentType.Speech,
-                AudioPath = candidate.AudioPath, CacheKey = candidate.Verification.AudioSha256,
+                SegmentId = segmentId,
+                SourceId = "generated:" + candidate.CandidateId,
+                SpeakerId = candidate.SpeakerId,
+                ContentType = SegmentContentType.Speech,
+                AudioPath = candidate.AudioPath,
+                CacheKey = candidate.Verification.AudioSha256,
                 Transcript = candidate.Text
                 // 音素の時刻・観測ASR信頼度・F0を捏造しない。トーク前処理が本文から音素を作る。
             };
@@ -198,9 +224,13 @@ public sealed class PhonemeSupplementService
                 dataset, generated, assistedPhonemes, candidate.Verification.SpeakerSimilarity));
             result.Add(new CorrectionRecord
             {
-                SegmentId = segmentId, SpeakerId = candidate.SpeakerId, State = CorrectionState.Estimated,
-                Method = GeneratorVersion, ApplicationStatus = CorrectionApplicationStatus.Applied,
-                InputFingerprint = candidate.ObservationFingerprint, ResultFeaturePath = candidate.AudioPath,
+                SegmentId = segmentId,
+                SpeakerId = candidate.SpeakerId,
+                State = CorrectionState.Estimated,
+                Method = GeneratorVersion,
+                ApplicationStatus = CorrectionApplicationStatus.Applied,
+                InputFingerprint = candidate.ObservationFingerprint,
+                ResultFeaturePath = candidate.AudioPath,
                 CorrectedValue = candidate.Verification.AudioSha256,
                 Reason = "機械検証を通過し、利用者が採用した生成会話です。対象は未録音または少数観測の音素ですが、元録音の音素回数には加算しません。"
             });
@@ -208,47 +238,6 @@ public sealed class PhonemeSupplementService
         return result;
     }
 
-    private static async Task ValidateAsync(ProjectWorkspace workspace, UniversalVoiceDatasetRecord snapshot,
-        PhonemeSupplementCandidate candidate, CancellationToken token)
-    {
-        var v = candidate.Verification;
-        var legacy = v.GeneratorVersion == LegacyGeneratorVersion;
-        if ((!legacy && v.GeneratorVersion != GeneratorVersion) || !v.MachinePassed || v.Reasons is null ||
-            v.Reasons.Count != 0 || v.ExpectedPhonemes is null || v.RecognizedPhonemes is null ||
-            v.MissingPhonemes is null || v.WeakObservedPhonemes is null ||
-            v.ExpectedPhonemes.Count == 0 ||
-            !v.ExpectedPhonemes.SequenceEqual(v.RecognizedPhonemes, StringComparer.Ordinal) ||
-            (v.MissingPhonemes.Count == 0 && v.WeakObservedPhonemes.Count == 0) ||
-            (legacy && v.WeakObservedPhonemes.Count != 0) ||
-            !double.IsFinite(v.AsrAvgLogprob) || v.AsrAvgLogprob < -0.50 || v.AsrAvgLogprob > 0 ||
-            !InRange(v.SpeakerSimilarity, 0.80, 1) || !InRange(v.NoSpeechProbability, 0, 0.20) ||
-            !InRange(v.DurationSec, 2, 14) || !InRange(v.Rms, 0.008, 1) ||
-            !InRange(v.ClippingRatio, 0, 0.001) || !InRange(v.SilenceRatio, 0, 0.60) ||
-            !IsHash(v.ModelFingerprint) || !IsHash(v.ReferenceSha256) || !IsHash(v.AudioSha256))
-            throw new InvalidDataException("この補完候補は検証条件を満たしません。学習には採用できません。");
-        // 候補JSONの分類を信用せず、採用する時点で原観測から不足/少数を再計算する。
-        // 旧版は未観測音素だけを扱ったため、その候補の採用可能性も維持する。
-        var counts = ObservedPhoneCounts(snapshot, candidate.SpeakerId);
-        var expectedPhones = v.ExpectedPhonemes.Distinct(StringComparer.Ordinal).ToArray();
-        var realMissing = expectedPhones.Where(x => !counts.TryGetValue(x, out var count) || count == 0)
-            .Order(StringComparer.Ordinal).ToArray();
-        var realWeak = expectedPhones.Where(x => counts.TryGetValue(x, out var count) &&
-                count > 0 && count < PhonemeCoverageDiagnosticService.LowCountThreshold)
-            .Order(StringComparer.Ordinal).ToArray();
-        if (!v.MissingPhonemes.Order(StringComparer.Ordinal).SequenceEqual(realMissing, StringComparer.Ordinal) ||
-            (!legacy && !v.WeakObservedPhonemes.Order(StringComparer.Ordinal).SequenceEqual(realWeak, StringComparer.Ordinal)))
-            throw new InvalidDataException("補完候補の未録音・少数観測音素が、録音データの集計と一致しません。");
-        if (candidate.ObservationFingerprint != ObservationFingerprint(snapshot, candidate.SpeakerId))
-            throw new InvalidOperationException("観測データや手動編集が変わっています。補完候補を作り直すか、採用を解除してください。");
-        var reference = References(snapshot, candidate.SpeakerId).SingleOrDefault(x => x.SegmentId == candidate.ReferenceSegmentId)
-            ?? throw new InvalidDataException("補完の参照区間がありません。");
-        if (await HashAsync(Path.GetFullPath(reference.AudioPath, workspace.RootPath), token) != v.ReferenceSha256 ||
-            await HashAsync(Path.Combine(workspace.RootPath, candidate.AudioPath), token) != v.AudioSha256)
-            throw new InvalidDataException("参照音声または補完音声が変更・破損しています。");
-    }
-
-    private static bool InRange(double x, double min, double max) => double.IsFinite(x) && x >= min && x <= max;
-    private static bool IsHash(string x) => x.Length == 64 && x.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
     private static Task<UniversalVoiceDatasetRecord> LoadSnapshotAsync(ProjectWorkspace workspace, CancellationToken token) =>
         new TrainingDatasetSnapshotService(new UniversalVoiceDatasetRepository()).LoadAsync(workspace, token);
     private static string SelectionPath(ProjectWorkspace workspace) => Path.Combine(workspace.MetadataPath, "phoneme-supplements.json");
