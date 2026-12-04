@@ -181,15 +181,20 @@ public sealed partial class PhonemeSupplementService
         finally { SelectionLock.Release(); }
     }
 
+    // {
+    //   "責務": "AppendAcceptedAsync: 採用済みの補完候補を再検証し、学習用の投影へ追加する",
+    //   "処理": ["採用候補をすべて補正前の観測データで再検証する", "生成区間と補正記録を投影へ追加する"],
+    //   "引数": ["workspace: プロジェクト", "dataset: 追加先の投影(補正済みのことがある)", "observed: dataset と同じ版の補正前データ(手動の編集と除外は適用)", "cancellationToken: 中断"],
+    //   "戻り値": ["records: 追加した区間の補正記録"],
+    //   "エラー": ["候補が検証条件を満たさない、または観測データが変わった場合は例外"]
+    // }
     public async Task<IReadOnlyList<CorrectionRecord>> AppendAcceptedAsync(ProjectWorkspace workspace,
-        UniversalVoiceDatasetRecord dataset, CancellationToken cancellationToken = default)
+        UniversalVoiceDatasetRecord dataset, UniversalVoiceDatasetRecord observed,
+        CancellationToken cancellationToken = default)
     {
         var selection = await LoadSelectionAsync(workspace, cancellationToken);
         var result = new List<CorrectionRecord>();
         // すべて検証した後に投影へ追加する。生成音声を次の候補の観測根拠にしない。
-        // 再検証は生成時と同じ自動補正前の観測データ(手動編集は適用)で行う。引数の投影は補正済みのことがある。
-        var observed = selection.CandidateBySpeaker.Count == 0
-            ? dataset : await LoadSnapshotAsync(workspace, cancellationToken);
         var candidates = new List<PhonemeSupplementCandidate>();
         foreach (var (speaker, id) in selection.CandidateBySpeaker.OrderBy(x => x.Key, StringComparer.Ordinal))
         {

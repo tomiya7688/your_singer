@@ -1,3 +1,4 @@
+using System.Text.Json;
 using YourSinger.Data.Models;
 using YourSinger.Data.Processing;
 using YourSinger.Data.Repositories;
@@ -22,6 +23,13 @@ public sealed class AutoCorrectionService
         _transcriptCorrection = transcriptCorrection ?? new TranscriptCorrectionService();
     }
 
+    // {
+    //   "責務": "BuildAsync: 学習データに自動補正と採用済みの補完候補を適用した投影を作る",
+    //   "処理": ["手動編集を適用したデータを読み、補正前の複製を残す", "補正を適用し、複製を基準に補完候補を再検証して追加する", "指紋を作り補正記録を保存する"],
+    //   "引数": ["workspace: プロジェクト", "enabled: 自動補正の有効指定(null は保存済み設定)", "cancellationToken: 中断"],
+    //   "戻り値": ["view: 補正後の区間、補正記録、指紋"],
+    //   "副作用": ["補正設定と補正記録を保存する"]
+    // }
     public async Task<CorrectedDatasetView> BuildAsync(ProjectWorkspace workspace, bool? enabled = null,
         CancellationToken cancellationToken = default)
     {
@@ -29,6 +37,9 @@ public sealed class AutoCorrectionService
         var (settings, _) = await _correctionRepository.LoadAsync(workspace, cancellationToken);
         if (enabled.HasValue) settings.Enabled = enabled.Value;
         settings.StageVersion = StageVersion;
+        // 以降の補正は dataset を書き換える。補完候補を投影と同じ版の補正前データで再検証するため、ここで複製する。
+        var observed = JsonSerializer.Deserialize<UniversalVoiceDatasetRecord>(JsonSerializer.SerializeToUtf8Bytes(dataset))
+            ?? throw new InvalidDataException("学習データを複製できませんでした。");
         if (settings.Enabled) PitchGapInterpolator.ValidateSettings(settings.PitchCompletion);
         var corrections = settings.Enabled ? BuildCorrections(dataset) : BuildObservedOnly(dataset);
         var rejected = corrections.Where(x => x.State == CorrectionState.Rejected && x.ApplicationStatus == CorrectionApplicationStatus.Applied)
@@ -43,22 +54,27 @@ public sealed class AutoCorrectionService
         }
         // 生成はここでは行わない。利用者が採用した検証済み会話だけを学習用の投影へ追加する。
         if (settings.Enabled)
-            corrections.AddRange(await new PhonemeSupplementService().AppendAcceptedAsync(workspace, dataset, cancellationToken));
+            corrections.AddRange(await new PhonemeSupplementService().AppendAcceptedAsync(workspace, dataset, observed, cancellationToken));
         var fingerprint = TrainingDatasetSnapshotService.CreateFingerprint(dataset, settings.Enabled, corrections, settings.PitchCompletion);
         await _correctionRepository.SaveAsync(workspace, settings, corrections, cancellationToken);
         return new CorrectedDatasetView
         {
             CorrectionEnabled = settings.Enabled,
             Segments = dataset.Segments.Where(x => !rejected.Contains(x.SegmentId)).OrderBy(x => x.SegmentId, StringComparer.Ordinal).ToList(),
-            AppliedCorrections = corrections, Fingerprint = fingerprint
+            AppliedCorrections = corrections,
+            Fingerprint = fingerprint
         };
     }
 
     private static List<CorrectionRecord> BuildObservedOnly(UniversalVoiceDatasetRecord dataset) => dataset.Segments.Select(x => new CorrectionRecord
     {
-        SegmentId = x.SegmentId, SpeakerId = x.SpeakerId, State = CorrectionState.Observed,
-        Method = "observed-only", ApplicationStatus = CorrectionApplicationStatus.NotRequired,
-        Confidence = 1, Reason = "自動補完・補正OFF。手動の編集と除外は維持します。"
+        SegmentId = x.SegmentId,
+        SpeakerId = x.SpeakerId,
+        State = CorrectionState.Observed,
+        Method = "observed-only",
+        ApplicationStatus = CorrectionApplicationStatus.NotRequired,
+        Confidence = 1,
+        Reason = "自動補完・補正OFF。手動の編集と除外は維持します。"
     }).ToList();
 
     private static List<CorrectionRecord> BuildCorrections(UniversalVoiceDatasetRecord dataset)
@@ -74,7 +90,8 @@ public sealed class AutoCorrectionService
             var weak = measured.Any(x => x < 0.65);
             result.Add(new CorrectionRecord
             {
-                SegmentId = segment.SegmentId, SpeakerId = segment.SpeakerId,
+                SegmentId = segment.SegmentId,
+                SpeakerId = segment.SpeakerId,
                 State = rejected ? CorrectionState.Rejected : weak ? CorrectionState.WeakObserved : CorrectionState.Observed,
                 Method = rejected ? "confidence-outlier-rejection" : "observed",
                 ApplicationStatus = rejected ? CorrectionApplicationStatus.Applied : CorrectionApplicationStatus.NotRequired,
@@ -93,8 +110,11 @@ public sealed class AutoCorrectionService
             foreach (var phone in JapaneseCoverageCatalog.CorePhonemes.Where(x => !observed.Contains(x)).Order(StringComparer.Ordinal))
                 result.Add(new CorrectionRecord
                 {
-                    SegmentId = "__dataset__", SpeakerId = group.Key, Phoneme = phone,
-                    State = CorrectionState.Estimated, Method = "missing-phoneme-generation",
+                    SegmentId = "__dataset__",
+                    SpeakerId = group.Key,
+                    Phoneme = phone,
+                    State = CorrectionState.Estimated,
+                    Method = "missing-phoneme-generation",
                     ApplicationStatus = CorrectionApplicationStatus.Deferred,
                     Reason = "この話者に未観測の音素です。生成データの採用記録は観測とは別に保持します。"
                 });
@@ -103,9 +123,13 @@ public sealed class AutoCorrectionService
             foreach (var phone in segment.Phonemes.Where(x => x.Confidence < 0.35).Select(x => x.Phoneme).Distinct(StringComparer.Ordinal))
                 result.Add(new CorrectionRecord
                 {
-                    SegmentId = segment.SegmentId, SpeakerId = segment.SpeakerId, Phoneme = phone,
-                    State = CorrectionState.WeakObserved, Method = "phoneme-label-review",
-                    ApplicationStatus = CorrectionApplicationStatus.Deferred, OriginalValue = phone,
+                    SegmentId = segment.SegmentId,
+                    SpeakerId = segment.SpeakerId,
+                    Phoneme = phone,
+                    State = CorrectionState.WeakObserved,
+                    Method = "phoneme-label-review",
+                    ApplicationStatus = CorrectionApplicationStatus.Deferred,
+                    OriginalValue = phone,
                     Reason = "音素ラベルは低信頼です。自動で修正したことにはせず、元のラベルを保持します。"
                 });
         return result;

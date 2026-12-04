@@ -88,6 +88,40 @@ public sealed class PhonemeSupplementBasisTests
     }
 
     [Fact]
+    public async Task ManualEditDuringBuildDoesNotMixDatasetVersions()
+    {
+        using var p = new TestProject();
+        await p.SeedAsync(p.Segment("reference"), p.Segment("weak", confidence: 0.50));
+        var candidate = await Accept(p, Plain());
+        // 補正の途中で参照区間の編集が保存される状況を作る。投影と候補の再検証は開始時の同じ版を使う。
+        var transcript = new TranscriptCorrectionService(
+            async (_, _, _) =>
+            {
+                var edited = p.Segment("reference");
+                edited.Transcript = "き";
+                await p.SeedAsync(edited, p.Segment("weak", confidence: 0.50));
+                return JsonSerializer.SerializeToElement(new
+                {
+                    review_version = TranscriptCorrectionService.ReviewVersion,
+                    candidate_transcript = "かき",
+                    candidate_phonemes = new[] { "k", "a", "k", "i" },
+                    confidence = 0.90,
+                    duration_sec = 2.0,
+                    changed = true,
+                    machine_passed = true,
+                    reasons = Array.Empty<string>()
+                });
+            },
+            () => true);
+
+        var view = await new AutoCorrectionService(p.DatasetRepository, new AutoCorrectionRepository(), transcript)
+            .BuildAsync(p.Workspace, true, Token);
+
+        Assert.NotEqual("き", Assert.Single(view.Segments, x => x.SegmentId == "reference").Transcript);
+        Assert.Contains(view.Segments, x => x.SegmentId == "generated_" + candidate.CandidateId);
+    }
+
+    [Fact]
     public async Task DevoicedVowelsAreCountedWithTheirVoicedVowels()
     {
         using var p = new TestProject();
