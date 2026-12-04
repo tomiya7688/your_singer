@@ -11,10 +11,11 @@ public sealed record TrainingExecutionOutcome(
 // {
 //   責務: [TrainingExecutionService: Preflight → 棚卸し照合 → Trainer実行 → 終了状態の記録を順に行う]
 //   フィールド: [preflight: 学習計画の解決, runner: 実行と終了状態の記録]
-//   処理: [1: 計画を解決しjobに固定する 2: 実行不可なら学習を始めず理由を返す 3: 棚卸しの版を照合する 4: 保存済みjobでTrainerを実行する]
+//   フィールド: [providers: 第三者Providerの登録簿。省略時は組み込み戦略だけを実行できる]
+//   処理: [1: 計画を解決しjobに固定する 2: 実行不可なら学習を始めず理由を返す 3: 棚卸しの版を照合する 4: 第三者Providerが同じ内容で登録されているか照合する 5: 保存済みjobでTrainerを実行する]
 // }
 public sealed class TrainingExecutionService(TrainingPreflightService preflight, TrainingJobRunner runner,
-    TrainingJobRepository jobRepository)
+    TrainingJobRepository jobRepository, TrainingProviderRegistry? providers = null)
 {
     // {
     //   責務: [ExecuteAsync: 1件の学習を計画解決から終了状態の記録まで進める]
@@ -34,6 +35,13 @@ public sealed class TrainingExecutionService(TrainingPreflightService preflight,
         // 保存済みのjob(計画が固定されたもの)を読み直し、棚卸しが変わっていないことを確認してから実行する。
         var job = await LoadJobAsync(workspace, batchId, jobId, cancellationToken);
         TrainingPreflightService.RequireExecutable(job, inventory.InventoryRevision);
+        // 第三者Providerを使う計画は、登録簿が無ければ実行しない(組み込み戦略へ黙って切り替えない)。
+        if (job.ResolvedPlan?.ProviderId is not null)
+        {
+            if (providers is null)
+                throw new InvalidOperationException("第三者Providerを使う計画ですが、Providerの登録簿がありません。");
+            TrainingPreflightService.RequireProviderIntact(job, providers);
+        }
         var state = await runner.RunAsync(workspace, batchId, jobId, token => train(job, token), cancellationToken);
         return new TrainingExecutionOutcome(state, plan, []);
     }
