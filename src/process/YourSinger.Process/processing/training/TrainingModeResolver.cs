@@ -27,9 +27,16 @@ public sealed record ResolverCheckpoint(
 public sealed record HardwareInfo(bool HasCuda, int? VramMb);
 
 // Backend の受け入れ能力(固定版)。MinVramMb が null のものは必要量が未測定で、不足を断定しない。
+// CpuFallback: GPUが無い時にCPUで学習できる経路を持つか。GPUは基本であり、CPUは低速・未検証として警告つきで使う。
 public sealed record BackendModeSupport(
-    string Backend, string Revision, bool FineTune, bool FromScratch, bool RequiresCuda, int? MinVramMb,
+    string Backend, string Revision, bool FineTune, bool FromScratch, bool CpuFallback, int? MinVramMb,
     IReadOnlyList<string> CheckpointNames);
+
+public static class TrainingDevice
+{
+    public const string Cuda = "cuda";
+    public const string Cpu = "cpu";
+}
 
 public sealed record ModeResolutionRequest(
     string Target, string SpeakerId, TrainingTextureRequest Texture, SpeakerDataInventory Inventory, TrainingMode Mode,
@@ -44,7 +51,7 @@ public static class ResolvedStageMode
 
 public sealed record ResolvedStage(
     string StageId, string OperationId, string Mode, string? Backend, string? BackendRevision,
-    TrainingInitialization? Initialization);
+    TrainingInitialization? Initialization, string? Device = null);
 
 public sealed record ResolverRejection(string StrategyId, string Version, IReadOnlyList<string> Reasons);
 
@@ -84,10 +91,10 @@ public static class TrainingModeResolver
         new Dictionary<string, BackendModeSupport>(StringComparer.Ordinal)
         {
             ["builtin.sbv2.train"] = new(TrainingBackendCatalog.TalkBackend, TrainingBackendCatalog.TalkRevision,
-                FineTune: true, FromScratch: false, RequiresCuda: true, MinVramMb: null,
+                FineTune: true, FromScratch: false, CpuFallback: true, MinVramMb: null,
                 ["G_0.safetensors", "D_0.safetensors", "DUR_0.safetensors"]),
             ["builtin.diffsinger.acoustic"] = new(TrainingBackendCatalog.SingingBackend, TrainingBackendCatalog.SingingRevision,
-                FineTune: true, FromScratch: true, RequiresCuda: true, MinVramMb: null, ["acoustic"])
+                FineTune: true, FromScratch: true, CpuFallback: true, MinVramMb: null, ["acoustic"])
         };
 
     // {
@@ -154,20 +161,34 @@ public static class TrainingModeResolver
                 Components = [.. components.Select(x => new TrainingInitializationComponent { Name = x!.Name, Sha256 = x.ExpectedSha256, Path = x.Path })]
             }
             : new TrainingInitialization { Type = TrainingJobVocabulary.RandomInitialization };
-        return new ResolvedStage(stage.StageId, stage.OperationId, mode, support.Backend, support.Revision, initialization);
+        return new ResolvedStage(stage.StageId, stage.OperationId, mode, support.Backend, support.Revision, initialization,
+            Device(request.Hardware));
     }
 
+    // GPU(CUDA)があればそれを使い、無ければCPUで実行する。CPUに対応しない工程だけが停止する。
+    private static string Device(HardwareInfo hardware) => hardware.HasCuda ? TrainingDevice.Cuda : TrainingDevice.Cpu;
+
+    // {
+    //   責務: [CheckHardware: GPU優先の実行先を決め、GPUが無い時はCPU経路の可否と警告を記録する]
+    //   補足: [GPUが無くてもCPU経路がある工程は停止しない。CPUは低速・未検証のため日本語の警告を必ず残す]
+    // }
     private static void CheckHardware(
         ResolverStage stage, BackendModeSupport support, HardwareInfo hardware, List<string> stopReasons, List<string> warnings)
     {
-        if (support.RequiresCuda && !hardware.HasCuda)
-            stopReasons.Add($"Stage {stage.StageId}: {support.Backend} の学習にはCUDA対応GPUが必要です。CPUだけでは学習を始めません。");
-        else if (support.MinVramMb is { } need)
+        if (!hardware.HasCuda)
+        {
+            if (!support.CpuFallback)
+                stopReasons.Add($"Stage {stage.StageId}: {support.Backend} はGPUが無いとCPU経路がないため学習できません。");
+            else
+                warnings.Add($"Stage {stage.StageId}: GPUが見つからないためCPUで学習します。低速で、CPU経路は未検証です。");
+            return;
+        }
+        if (support.MinVramMb is { } need)
         {
             if (hardware.VramMb is null) warnings.Add($"Stage {stage.StageId}: GPUメモリ量を測定できていません(必要 {need}MB)。");
             else if (hardware.VramMb < need) stopReasons.Add($"Stage {stage.StageId}: GPUメモリが不足しています(必要 {need}MB、実測 {hardware.VramMb}MB)。");
         }
-        else if (support.RequiresCuda && hardware.VramMb is null)
+        else if (hardware.VramMb is null)
             warnings.Add($"Stage {stage.StageId}: GPUメモリ量を測定できていません。必要量は未測定のため、不足は判定していません。");
     }
 
@@ -247,7 +268,7 @@ public static class TrainingModeResolver
             request.Inventory.InventoryRevision, request.Seed?.ToString(inv) ?? "none",
             chosen is null ? "none" : $"{chosen.Reference.StrategyId}@{chosen.Reference.Version}#{chosen.Reference.Hash}",
             string.Join(';', stages.Select(x =>
-                $"{x.StageId}|{x.OperationId}|{x.Mode}|{x.Backend}|{x.BackendRevision}|" +
+                $"{x.StageId}|{x.OperationId}|{x.Mode}|{x.Backend}|{x.BackendRevision}|{x.Device}|" +
                 string.Join(',', (x.Initialization?.Components ?? []).Select(c => $"{c.Name}:{c.Sha256}")))));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }

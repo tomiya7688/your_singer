@@ -108,6 +108,8 @@ public sealed class TrainingResolvedStageRecord
     public required string OperationId { get; init; }
     public required string Mode { get; init; }
     public string? Backend { get; init; }
+    // 実行先のデバイス(cuda / cpu)。GPU優先で、GPUが無い時はcpu。
+    public string? Device { get; init; }
     public string? BackendRevision { get; init; }
     public TrainingInitialization? Initialization { get; init; }
 }

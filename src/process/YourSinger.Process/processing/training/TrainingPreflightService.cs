@@ -141,7 +141,7 @@ public sealed class TrainingPreflightService(
         Stages = [.. plan.Stages.Select(x => new TrainingResolvedStageRecord
         {
             StageId = x.StageId, OperationId = x.OperationId, Mode = x.Mode, Backend = x.Backend,
-            BackendRevision = x.BackendRevision, Initialization = x.Initialization
+            BackendRevision = x.BackendRevision, Initialization = x.Initialization, Device = x.Device
         })],
         Warnings = [.. plan.Warnings],
         // 実行できないとき: プランナーが不成立とした理由と、解決段階で止めた理由の両方を残す。

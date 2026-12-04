@@ -99,12 +99,13 @@ public sealed class TrainingPreflightServiceTests
         using var project = new TestProject();
         await Store(project, Job(TrainingTarget.Talk));
         var record = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0),
-            new PreflightEnvironment(new HardwareInfo(false, null), TalkCheckpoints()), TestProject.Token);
+            new PreflightEnvironment(new HardwareInfo(false, null), []), TestProject.Token);
+        // GPUが無くてもCPU経路で計画は成立する。初期重みが無いので停止させ、理由が保存されることを確認する。
         Assert.False(record.Executable);
-        Assert.Contains(record.StopReasons, x => x.Contains("CUDA"));
+        Assert.NotEmpty(record.StopReasons);
         var job = (await project.Jobs.LoadBatchAsync(project.Workspace, "batch-1", TestProject.Token))!.Jobs.Single();
         var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireExecutable(job, "rev"));
-        Assert.Contains("CUDA", error.Message);
+        Assert.Contains("学習を始められません", error.Message);
     }
 
     [Fact]
