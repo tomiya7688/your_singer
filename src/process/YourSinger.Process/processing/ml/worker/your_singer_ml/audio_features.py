@@ -35,13 +35,17 @@ def _extract_frame_features(
     voicing_values: list[dict] = []
 
     for start in range(0, max(1, len(samples) - frame_size + 1), hop_size):
-        frame = samples[start:start + frame_size]
+        frame = samples[start : start + frame_size]
         if len(frame) < frame_size:
             break
 
         time_sec = start / sample_rate
         energy = _rms(frame) / 32768.0
         pitch, confidence = _estimate_pitch(frame, sample_rate)
+        # 第2の推定器(YIN)と1オクターブ違えば、どちらのF0も信用せず有声としない
+        octave_ambiguous = pitch is not None and _octave_ambiguous(
+            pitch, _estimate_pitch_yin(frame, sample_rate)
+        )
 
         f0_values.append(
             {
@@ -54,7 +58,9 @@ def _extract_frame_features(
         voicing_values.append(
             {
                 "time_sec": time_sec,
-                "value": 1.0 if pitch is not None and confidence >= 0.55 else 0.0,
+                "value": 1.0
+                if pitch is not None and confidence >= 0.55 and not octave_ambiguous
+                else 0.0,
             }
         )
 
@@ -101,14 +107,85 @@ def _estimate_pitch(frame: array.array, sample_rate: int) -> tuple[float | None,
     # 遅延ごとに異なる左右区間のエネルギーも、再走査せず累積和で正規化する。
     squared_prefix = np.concatenate(([0.0], np.cumsum(centered * centered)))
     lags = np.arange(min_lag, max_lag + 1)
-    energy_product = squared_prefix[len(centered) - lags] * (squared_prefix[-1] - squared_prefix[lags])
+    energy_product = squared_prefix[len(centered) - lags] * (
+        squared_prefix[-1] - squared_prefix[lags]
+    )
     denominators = np.sqrt(np.maximum(energy_product, 0.0))
-    correlations = np.divide(autocorrelation[lags], denominators, out=np.zeros(len(lags)), where=denominators > 1e-9)
+    correlations = np.divide(
+        autocorrelation[lags], denominators, out=np.zeros(len(lags)), where=denominators > 1e-9
+    )
     best_index = int(np.argmax(correlations))
     best_corr = float(correlations[best_index])
     if best_corr < 0.45:
         return None, _clamp(best_corr)
     return sample_rate / int(lags[best_index]), _clamp(best_corr)
+
+
+# {
+#   責務: [
+#     _estimate_pitch_yin: 差分関数(YIN)で基本周波数を推定する。自己相関とは別の推定器として使う
+#   ]
+#   処理: [
+#     1: 各遅延の二乗差分を求める
+#     2: 累積平均で正規化し、閾値以下の最初の谷を採る
+#     3: 谷が無い場合は未検出とする
+#   ]
+#   引数: [
+#     frame: PCM16音声フレーム
+#     sample_rate: サンプルレート
+#   ]
+#   戻り値: [
+#     pitch: 推定F0。未検出はNone
+#   ]
+# }
+def _estimate_pitch_yin(frame: array.array, sample_rate: int) -> float | None:
+    if sample_rate <= 0 or len(frame) < 3 or _rms(frame) < 250.0:
+        return None
+
+    import numpy as np
+
+    min_lag = max(1, int(sample_rate / 1200.0))
+    max_lag = min(len(frame) // 2, int(sample_rate / 60.0))
+    if max_lag <= min_lag:
+        return None
+    x = np.asarray(frame, dtype=np.float64)
+    # 差分関数 d(tau) = sum (x[j] - x[j+tau])^2 を累積和で各遅延について求める
+    sq = np.concatenate(([0.0], np.cumsum(x * x)))
+    lags = np.arange(1, max_lag + 1)
+    cross = np.array([np.dot(x[: len(x) - t], x[t:]) for t in lags])
+    energy_head = sq[len(x) - lags]
+    energy_tail = sq[-1] - sq[lags]
+    diff = np.maximum(energy_head + energy_tail - 2.0 * cross, 0.0)
+    # 累積平均で正規化する(YIN の CMND)。小さい遅延の偏りを抑える
+    running = np.cumsum(diff[:max_lag])
+    cmnd = np.ones_like(diff)
+    nonzero = running > 1e-12
+    cmnd[nonzero] = diff[nonzero] * (np.arange(1, max_lag + 1)[nonzero] / running[nonzero])
+    for index in range(min_lag - 1, max_lag):
+        if cmnd[index] < 0.15:
+            # 谷の底を探す
+            while index + 1 < max_lag and cmnd[index + 1] < cmnd[index]:
+                index += 1
+            return sample_rate / float(lags[index])
+    return None
+
+
+# {
+#   責務: [
+#     _octave_ambiguous: 2つのF0推定値が1オクターブ(2倍または1/2倍)ずれているかを判定する
+#   ]
+#   引数: [
+#     pitch: 主推定器のF0, other: 第2推定器のF0。未検出はNone
+#   ]
+#   戻り値: [
+#     ambiguous: 1オクターブ違えばTrue。どちらかが未検出ならFalse
+#   ]
+# }
+def _octave_ambiguous(pitch: float | None, other: float | None) -> bool:
+    if pitch is None or other is None or pitch <= 0.0 or other <= 0.0:
+        return False
+    ratio = max(pitch, other) / min(pitch, other)
+    return abs(ratio - 2.0) <= 0.06
 
 
 # {
@@ -137,7 +214,7 @@ def _load_pcm16_mono(path: Path) -> tuple[int, array.array]:
 
     mono = array.array("h")
     for index in range(0, len(samples), channels):
-        mono.append(int(sum(samples[index:index + channels]) / channels))
+        mono.append(int(sum(samples[index : index + channels]) / channels))
 
     return sample_rate, mono
 
@@ -232,9 +309,7 @@ def _stddev(values: list[float]) -> float:
 def _rms(samples: array.array) -> float:
     if not samples:
         return 0.0
-    return math.sqrt(
-        sum(float(value) * float(value) for value in samples) / len(samples)
-    )
+    return math.sqrt(sum(float(value) * float(value) for value in samples) / len(samples))
 
 
 # {
