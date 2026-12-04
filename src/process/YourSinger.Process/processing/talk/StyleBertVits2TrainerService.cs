@@ -74,6 +74,8 @@ public sealed class StyleBertVits2TrainerService
             new
             {
                 resolved_training_mode = job.ResolvedPlan?.ResolvedTrainingMode,
+                // 計画で確定した実行先。GPUが無い計画はCPUで学習する。
+                device = job.ResolvedPlan?.Stages.FirstOrDefault(x => x.Device is not null)?.Device ?? "cuda",
                 initialization = InitializationPayload(job),
                 seed = job.Seed,
                 timbre_references = references,

@@ -26,4 +26,11 @@ if [ ! -d "$SBV2_DIR" ]; then
   mv "$SBV2_DIR.partial" "$SBV2_DIR"
 fi
 test "$(git -C "$SBV2_DIR" rev-parse HEAD)" = "$SBV2_COMMIT"
+# CPU学習のパッチを固定版へ当てる。既に当たっていれば何もしない(冪等)。
+if git -C "$SBV2_DIR" apply --reverse --check tools/patches/style-bert-vits2-cpu.patch >/dev/null 2>&1; then
+  echo "[setup_trainer_sources] CPUパッチは適用済み" >&2
+else
+  git -C "$SBV2_DIR" apply --check tools/patches/style-bert-vits2-cpu.patch
+  git -C "$SBV2_DIR" apply tools/patches/style-bert-vits2-cpu.patch
+fi
 echo "[setup_trainer_sources] 完了: DiffSinger $DIFFSINGER_COMMIT / Style-Bert-VITS2 $SBV2_COMMIT" >&2
