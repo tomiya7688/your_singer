@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import tempfile
 import threading
 import wave
@@ -20,7 +21,34 @@ from pathlib import Path
 #   ]
 # }
 class DemucsVocalSeparator:
+    MODEL_NAME = "htdemucs"
     _AUDIO_SAVE_LOCK = threading.Lock()
+
+    # {
+    #   "責務": "model_info: 使う分離モデルの名前と、導入済みパッケージが指定する版を返す",
+    #   "処理": ["1: Demucsの版と同梱のモデル定義を読む", "2: 重みのsignatureとchecksumを版にする", "3: 読めない場合は版を不明にする"],
+    #   "引数": [],
+    #   "戻り値": ["info: model_idとmodel_revision(不明ならNone)"]
+    # }
+    @classmethod
+    def model_info(cls) -> dict:
+        try:
+            import demucs
+
+            remote = Path(demucs.__file__).parent / "remote"
+            definition = (remote / f"{cls.MODEL_NAME}.yaml").read_text(encoding="utf-8")
+            files = (remote / "files.txt").read_text(encoding="utf-8").split()
+            # 定義が挙げる重みは、取得時にファイル名のchecksumと照合される。
+            weights = [
+                name.removesuffix(".th")
+                for signature in re.findall(r"'([0-9a-f]{8})'", definition)
+                for name in files
+                if name.startswith(f"{signature}-")
+            ]
+            revision = f"demucs-{demucs.__version__}:{'+'.join(weights)}" if weights else None
+        except (ImportError, OSError, AttributeError, UnicodeError):
+            revision = None
+        return {"model_id": cls.MODEL_NAME, "model_revision": revision}
 
     # {
     #   責務: [_save_demucs_audio: Demucs出力をPCM16 WAVまたは元の保存関数へ渡す]
@@ -107,16 +135,14 @@ class DemucsVocalSeparator:
                     demucs_separate.main(
                         [
                             "--two-stems=vocals",
-                            "--name=htdemucs",
+                            f"--name={cls.MODEL_NAME}",
                             "--out",
                             temporary_output_dir,
                             str(input_path),
                         ]
                     )
 
-                    vocal_candidates = list(
-                        Path(temporary_output_dir).glob("*/**/vocals.wav")
-                    )
+                    vocal_candidates = list(Path(temporary_output_dir).glob("*/**/vocals.wav"))
                     if len(vocal_candidates) != 1:
                         raise RuntimeError("Demucsは歌声ファイルを1件だけ生成する必要があります。")
 
