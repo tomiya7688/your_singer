@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using YourSinger.Data.Models;
 using YourSinger.Process.Processing.Audio;
 
@@ -126,5 +127,139 @@ public sealed class AudioCandidateManifestBuilderTests : IDisposable
     {
         WriteWav("extracted/x.wav", 22050, extraChunk: true);
         Assert.Equal(22050, AudioCandidateManifestBuilder.ReadWavSampleRate(Path.Combine(_root, "extracted", "x.wav")));
+    }
+
+    // {
+    //   責務: [Build_SpeechLikeWithoutSeparation_RecordsSupportedRoutingAndValidates: 会話寄りの素材は分離を省き、原音と軽整音の2候補と経路の判断を残す]
+    // }
+    [Fact]
+    public void Build_SpeechLikeWithoutSeparation_RecordsSupportedRoutingAndValidates()
+    {
+        WriteWav("extracted/s.wav", 44100);
+        WriteWav("cleaned/s.wav", 44100);
+        var record = new AudioPreprocessingRecord
+        {
+            SourceId = "src_s",
+            StageVersion = "test",
+            RawAudioPath = "extracted/s.wav",
+            CleanedAudioPath = "cleaned/s.wav",
+            Diagnosis = new AudioDiagnosis { Kind = "speech_like" },
+            CandidatePlan = new AudioCandidatePlan { Candidates = ["raw", "light_cleaned"], Reason = "speech_like", OriginalKept = true },
+        };
+
+        var manifest = AudioCandidateManifestBuilder.Build("src_s", _root, record, "test");
+
+        Assert.Equal(2, manifest.Candidates.Count);
+        Assert.DoesNotContain(manifest.Candidates, x => x.Method == "vocal_separation");
+        Assert.True(manifest.TaskDecisions.TryGetValue("routing", out var routing));
+        Assert.Equal(manifest.Candidates[0].CandidateId, routing!.CandidateId);
+        Assert.Equal("supported", routing.Decision);
+        Assert.Equal(["diagnosis:speech_like", "plan:speech_like"], routing.Reasons);
+        Assert.Empty(AudioCandidateManifestService.Validate(manifest, _root));
+    }
+
+    // {
+    //   責務: [Build_MusicWithSeparation_RecordsComparisonAndKeepsChain: 伴奏混入の素材は分離を含む3候補の親子鎖と比較待ちの判断を残す]
+    // }
+    [Fact]
+    public void Build_MusicWithSeparation_RecordsComparisonAndKeepsChain()
+    {
+        WriteWav("extracted/m.wav", 44100);
+        WriteWav("separated/m.wav", 16000, extraChunk: true);
+        WriteWav("cleaned/m.wav", 44100);
+        var record = new AudioPreprocessingRecord
+        {
+            SourceId = "src_m",
+            StageVersion = "test",
+            RawAudioPath = "extracted/m.wav",
+            SeparatedAudioPath = "separated/m.wav",
+            CleanedAudioPath = "cleaned/m.wav",
+            Diagnosis = new AudioDiagnosis { Kind = "music_present", TonalFraction = 0.8 },
+            CandidatePlan = new AudioCandidatePlan { Candidates = ["raw", "separated"], Reason = "music_present", OriginalKept = true },
+        };
+
+        var manifest = AudioCandidateManifestBuilder.Build("src_m", _root, record, "test");
+
+        Assert.Equal(3, manifest.Candidates.Count);
+        Assert.Equal(manifest.Candidates[0].CandidateId, manifest.Candidates[1].ParentCandidateId);
+        Assert.Equal(manifest.Candidates[1].CandidateId, manifest.Candidates[2].ParentCandidateId);
+        Assert.True(manifest.TaskDecisions.TryGetValue("routing", out var routing));
+        Assert.Equal("needs_comparison", routing!.Decision);
+        Assert.Equal(manifest.Candidates[0].CandidateId, routing.CandidateId);
+        Assert.Equal(["diagnosis:music_present", "plan:music_present"], routing.Reasons);
+        Assert.Empty(AudioCandidateManifestService.Validate(manifest, _root));
+    }
+
+    // {
+    //   責務: [TryLoad_OldManifestWithoutTaskDecisions_Loads: TaskDecisionsの無い旧manifestを読めて、判断は空になる]
+    // }
+    [Fact]
+    public async Task TryLoad_OldManifestWithoutTaskDecisions_Loads()
+    {
+        var path = Path.Combine(_root, "metadata", "audio-candidates", "src_old.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string oldJson = """
+        {
+          "schema_version": "1",
+          "source_id": "src_old",
+          "source_sha256": "abc",
+          "canonical_audio": { "path": "extracted/old.wav", "sample_rate": 44100 },
+          "candidates": [
+            {
+              "candidate_id": "c-0123456789abcdef",
+              "method": "decode",
+              "audio_path": "extracted/old.wav",
+              "audio_sha256": "abc",
+              "sample_rate": 44100
+            }
+          ]
+        }
+        """;
+        await File.WriteAllTextAsync(path, oldJson, TestContext.Current.CancellationToken);
+
+        var loaded = await AudioCandidateManifestService.TryLoadAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(loaded);
+        Assert.Equal("src_old", loaded.SourceId);
+        Assert.Single(loaded.Candidates);
+        Assert.Empty(loaded.TaskDecisions);
+        Assert.Equal("valid", loaded.Candidates[0].Status);
+    }
+
+    // {
+    //   責務: [PreprocessingRecord_DeserializesWithAndWithoutNewFields: 診断と計画の有無で前処理記録が読め、無い場合は null になる]
+    // }
+    [Fact]
+    public void PreprocessingRecord_DeserializesWithAndWithoutNewFields()
+    {
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        };
+        const string legacy = """{ "source_id": "s", "stage_version": "v", "raw_audio_path": "r.wav", "cleaned_audio_path": "c.wav" }""";
+        const string withNew = """
+        {
+          "source_id": "s", "stage_version": "v", "raw_audio_path": "r.wav", "separated_audio_path": null,
+          "cleaned_audio_path": "c.wav",
+          "diagnosis": { "kind": "speech_like", "duration_sec": 3.5, "silence_ratio": 0.1, "tonal_fraction": 0.02, "reasons": ["会話寄り"] },
+          "candidate_plan": { "candidates": ["raw", "light_cleaned"], "reason": "speech_like", "original_kept": true }
+        }
+        """;
+
+        var old = JsonSerializer.Deserialize<AudioPreprocessingRecord>(legacy, options)!;
+        Assert.Null(old.Diagnosis);
+        Assert.Null(old.CandidatePlan);
+        Assert.Equal("c.wav", old.CleanedAudioPath);
+
+        var current = JsonSerializer.Deserialize<AudioPreprocessingRecord>(withNew, options)!;
+        Assert.Null(current.SeparatedAudioPath);
+        Assert.NotNull(current.Diagnosis);
+        Assert.Equal("speech_like", current.Diagnosis.Kind);
+        Assert.Equal(3.5, current.Diagnosis.DurationSec);
+        Assert.Equal(["会話寄り"], current.Diagnosis.Reasons);
+        Assert.NotNull(current.CandidatePlan);
+        Assert.Equal(["raw", "light_cleaned"], current.CandidatePlan.Candidates);
+        Assert.True(current.CandidatePlan.OriginalKept);
     }
 }

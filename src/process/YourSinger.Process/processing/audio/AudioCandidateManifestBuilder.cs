@@ -6,7 +6,7 @@ namespace YourSinger.Process.Processing.Audio;
 
 // {
 //   責務: [AudioCandidateManifestBuilder: 前処理の結果(原音・分離・整音の各パス)から音声候補manifestを組み立てる]
-//   処理: [1: 原音を親のない候補にする 2: 分離・整音をそれぞれ直前の段の子として登録する 3: 各音声のhashとWAVのサンプルレートを記録する]
+//   処理: [1: 原音を親のない候補にする 2: 分離・整音をそれぞれ直前の段の子として登録する 3: 各音声のhashとWAVのサンプルレートを記録する 4: 経路選択の判断を routing として記録する]
 //   補足: [候補IDはAudioCandidateManifestService.DeriveCandidateIdで決める。パスは作業フォルダからの相対で保存する]
 // }
 public static class AudioCandidateManifestBuilder
@@ -14,6 +14,8 @@ public static class AudioCandidateManifestBuilder
     private const string DecodeMethod = "decode";
     private const string SeparationMethod = "vocal_separation";
     private const string CleaningMethod = "cleaning";
+    // 経路選択の判断を記録するタスク名。
+    private const string RoutingTask = "routing";
 
     // {
     //   責務: [Build: 前処理結果から候補manifestを作る]
@@ -61,7 +63,28 @@ public static class AudioCandidateManifestBuilder
             SourceSha256 = rawHash,
             CanonicalAudio = new AudioCanonicalAudio { Path = record.RawAudioPath, SampleRate = rawRate },
             Candidates = candidates,
+            TaskDecisions = new Dictionary<string, AudioTaskDecision>
+            {
+                [RoutingTask] = RoutingDecision(rawId, record),
+            },
         };
+    }
+
+    // {
+    //   責務: [RoutingDecision: 素材診断と候補計画から、経路選択の判断を作る。分離を試した素材は比較待ち、分離を省いた軽整音は支持、それ以外は不明とする]
+    //   引数: [rawId: 原音候補のID, record: 前処理の結果]
+    //   戻り値: [decision: 判断。CandidateIdは原音候補、Reasonsは診断種別と計画理由の順]
+    //   処理: [1: 分離音声があれば needs_comparison 2: 分離が無く軽整音があれば supported 3: それ以外は unknown 4: 診断種別・計画理由を固定順に並べる]
+    // }
+    private static AudioTaskDecision RoutingDecision(string rawId, AudioPreprocessingRecord record)
+    {
+        var decision = !string.IsNullOrEmpty(record.SeparatedAudioPath) ? "needs_comparison"
+            : !string.IsNullOrEmpty(record.CleanedAudioPath) ? "supported"
+            : "unknown";
+        var reasons = new List<string>();
+        if (!string.IsNullOrEmpty(record.Diagnosis?.Kind)) reasons.Add("diagnosis:" + record.Diagnosis.Kind);
+        if (!string.IsNullOrEmpty(record.CandidatePlan?.Reason)) reasons.Add("plan:" + record.CandidatePlan.Reason);
+        return new AudioTaskDecision { CandidateId = rawId, Decision = decision, Reasons = reasons };
     }
 
     // {
