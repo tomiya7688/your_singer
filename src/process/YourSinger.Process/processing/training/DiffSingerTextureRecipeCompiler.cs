@@ -13,7 +13,10 @@ public sealed record DiffSingerTextureFeatureEvidence(
     bool NoteTeacherMeasured,
     bool HasVarianceTrainer,
     bool HasVarianceExporter,
-    bool HasCompatibleVocoder);
+    bool HasCompatibleVocoder,
+    bool HasDurationModel,
+    bool HasAcousticTrainer,
+    bool HasOpenUtauExporter);
 
 public sealed record DiffSingerTextureRecipe(
     string RecipeId,
@@ -26,7 +29,8 @@ public sealed record DiffSingerTextureRecipe(
     IReadOnlyList<string> MissingRequirements,
     string OptionsSha256)
 {
-    public bool Executable => Status == "ready";
+    // config_ready は実学習の可否を意味しない。実際のジョブ開始には追加のPreflightが必要。
+    public bool ConfigReady => Status == "config_ready";
 }
 
 // 本クラスは実装済みTrainer能力を偽装しない。設定だけの段階では実学習成功としない。
@@ -92,6 +96,12 @@ public static class DiffSingerTextureRecipeCompiler
             missing.Add("Varianceの学習入口が未提供です。");
         if (needsVariance && !evidence.HasVarianceExporter)
             missing.Add("VarianceのOpenUtau出力が未提供です。");
+        if (!evidence.HasDurationModel)
+            missing.Add("Durationモデルが未提供です。");
+        if (!evidence.HasAcousticTrainer)
+            missing.Add("Acousticの学習入口が未提供です。");
+        if (!evidence.HasOpenUtauExporter)
+            missing.Add("OpenUtauの出力が未提供です。");
         if (!evidence.HasCompatibleVocoder)
             missing.Add("互換性・利用条件を確認済みのVocoderがありません。");
 
@@ -113,7 +123,7 @@ public static class DiffSingerTextureRecipeCompiler
         var canonical = JsonSerializer.Serialize(options);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
         return new DiffSingerTextureRecipe(
-            id, Version, presetId, missing.Count == 0 ? "ready" : "missing_requirements",
+            id, Version, presetId, missing.Count == 0 ? "config_ready" : "missing_requirements",
             acoustic, variance, stages, missing, hash);
     }
 }
