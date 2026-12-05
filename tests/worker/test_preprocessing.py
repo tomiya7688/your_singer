@@ -111,7 +111,7 @@ class PartialResultTests(unittest.TestCase):
 
     def test_all_candidates_failing_keeps_every_reason(self):
         def fail_clean(_, __):
-            raise RuntimeError("整音できません")
+            raise ValueError("整音できません")
 
         def fail_separate(_, __):
             raise SystemExit(1)

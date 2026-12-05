@@ -137,7 +137,8 @@ def _process_vocals(
 def _clean_raw(input_path: Path, output_path: Path, workspace: Path, history: list) -> str | None:
     try:
         _clean_audio(input_path, output_path)
-    except (OSError, RuntimeError) as error:
+    # 比較用の候補なので、どの失敗でも主の処理は止めずに理由を返す。
+    except Exception as error:
         return str(error)
     history.append(
         _history("denoise_normalize_raw", "ffmpeg-afftdn-loudnorm-v1", output_path, workspace)
