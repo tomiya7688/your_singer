@@ -209,6 +209,18 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 
 [PresetRecipePlan Schema](schema/preset-recipe-plan.schema.json) と [レシピ記録例](examples/diffsinger-preset-recipe.json) はConfig/Stage/成果物の版とhashを不変Jobへ保存するための契約。実モデル固有の設定はRecipeOptionsで個別に検証する。
 
+## 初期実装：Preset Recipe Compiler（#88）
+
+`DiffSingerTextureRecipeCompiler`を追加し、組込8プリセットから**異なるRecipe ID、Acoustic Embedding/Variance Predictorの構成、Stage列、安定したOptions SHA-256**を作る。
+
+- 必要なBreathiness/Voicing/Tension教師が測定済みでなければ対応Embeddingは有効にせず、`missing_requirements`と日本語の不足理由を返す。
+- 必要なVariance学習/出力、Acoustic学習、Durationモデル、OpenUtau Exporter、互換Vocoderが無い場合も不足を明示する。
+- `config_ready`は**設定の構成に必要な前提が揃った**ことのみを表し、実学習・実レンダリング・品質合格ではない。Trainer/Exporterの実装済み能力やGPU Preflightとの接続は後続実装で行う。
+- `predict_pitch`はNote教師が無いときに自動有効化しない。現在の初期コンパイラでは常に無効にし、Pitch stageは別途実装する。
+- 既存`SingingTrainingStrategyPlanner`/`TrainingModeResolver`の実行候補を置換しない。**実行計画へ接続していない純粋な候補生成**である。
+
+テスト: `tests/YourSinger.Process.Tests/DiffSingerTextureRecipeCompilerTests.cs`。実GPU学習/音声比較は未実施。
+
 ## 9. 実装が小さくなるように責務を分ける
 
 | 既存クラス／ファイル | 追加責務（設計上） |
