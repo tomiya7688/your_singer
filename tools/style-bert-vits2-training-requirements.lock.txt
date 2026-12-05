@@ -86,6 +86,7 @@ pyreadline3==3.5.6
 python-dateutil==2.9.0.post0
 pytorch-lightning==2.4.0
 pytorch-metric-learning==2.9.0
+pyworld-prebuilt==0.3.6.post1
 PyYAML==6.0.2
 regex==2026.9.29
 requests==2.34.2

@@ -4,9 +4,15 @@ using YourSinger.Data.Repositories;
 
 namespace YourSinger.Process.Processing.Training;
 
-// { 責務: [TrainingExecutionOutcome: 学習実行の結果。計画が実行不可で始めなかった場合は State が null で、理由を持つ] }
+// {
+//   責務: [TrainingExecutionOutcome: 学習実行の結果。計画が実行不可で始めなかった場合は State が null で、理由を持つ]
+//   フィールド: [State: 学習ジョブの終了状態, Plan: 解決済み計画, StopReasons: 始めなかった理由, VerificationError: 学習後の検証を記録できなかった理由]
+// }
 public sealed record TrainingExecutionOutcome(
-    TrainingJobState? State, TrainingResolvedPlanRecord Plan, IReadOnlyList<string> StopReasons);
+    TrainingJobState? State, TrainingResolvedPlanRecord Plan, IReadOnlyList<string> StopReasons)
+{
+    public string? VerificationError { get; init; }
+}
 
 // {
 //   責務: [TrainingExecutionService: Preflight → 棚卸し照合 → Trainer実行 → 終了状態の記録を順に行う]

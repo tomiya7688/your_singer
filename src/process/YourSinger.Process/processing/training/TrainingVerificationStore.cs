@@ -21,13 +21,19 @@ public sealed record TrainingVerificationLoad(VerificationLoadStatus Status, Tra
 public sealed record VerificationSample(string Label, string FullPath, SampleStatus Status);
 
 // {
-//   責務: [TrainingVerificationStore: ProjectWorkspace配下の検証記録と試験音声を安全に読む]
+//   責務: [TrainingVerificationStore: ProjectWorkspace配下の検証記録と試験音声を安全に読み書きする]
 //   処理: [1: ジョブIDを検証して training/verification/<job-id> を決める 2: verification.json を読み版・ジョブIDを照合する 3: 試験音声のパス範囲・存在・ハッシュを確認する]
-//   補足: [読むだけで書かない。記録が無い・壊れている場合に「検証済み」を作らない。]
+//   補足: [記録が無い・壊れている場合に「検証済み」を作らない。判定は書き手(検証器)が行い、ここでは行わない。]
 // }
 public static class TrainingVerificationStore
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = false };
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+        // 日本語の試験文を、そのまま人が確認できる形で残す。
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     // {
     //   責務: [DirectoryOf: ジョブの検証ディレクトリを返す]
@@ -41,6 +47,32 @@ public static class TrainingVerificationStore
             || !jobId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
             return null;
         return Path.Combine(workspace.RootPath, "training", "verification", jobId);
+    }
+
+    // {
+    //   責務: [Save: 検証記録を、途中の内容が見えないように保存する]
+    //   処理: [1: 一時ファイルへ書く 2: verification.json へ置き換える]
+    //   引数: [workspace: プロジェクト, record: 保存する記録]
+    //   戻り値: [file: 保存先の絶対パス]
+    //   エラー: [ジョブ識別子が不正なら ArgumentException。書き込み失敗はそのまま送出する]
+    // }
+    public static string Save(ProjectWorkspace workspace, TrainingVerificationRecord record)
+    {
+        var dir = DirectoryOf(workspace, record.JobId)
+            ?? throw new ArgumentException("ジョブ識別子が不正です。", nameof(record));
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "verification.json");
+        var temporary = file + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(record, WriteOptions));
+            File.Move(temporary, file, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
+        return file;
     }
 
     // {

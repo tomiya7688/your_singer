@@ -46,7 +46,8 @@ public sealed partial class TrainingHistoryWindow
                     trainerRoot, lockPath, training.Token);
                 HistoryStatusText.Text = outcome.State switch
                 {
-                    TrainingJobState.Succeeded => "学習が完了しました。モデルの品質検証は未実施です。",
+                    TrainingJobState.Succeeded => outcome.VerificationError
+                        ?? "学習が完了しました。読み上げ検証の結果は詳細欄で確認してください。品質評価は未実施です。",
                     TrainingJobState.Failed => "学習に失敗しました。ログを確認してください。",
                     TrainingJobState.Canceled => "学習を取り消しました。",
                     _ => "学習を始められません: " + string.Join(" / ", outcome.StopReasons)
@@ -147,6 +148,7 @@ public sealed partial class TrainingHistoryWindow
         return new TalkTrainingPipeline(
             new SpeakerInventoryProvider(correction, new ContentClassificationRepository()),
             new TrainingExecutionService(preflight, new TrainingJobRunner(planning), _jobs),
-            new StyleBertVits2DatasetBuilder(dataset), new StyleBertVits2TrainerService(worker), _jobs);
+            new StyleBertVits2DatasetBuilder(dataset), new StyleBertVits2TrainerService(worker), _jobs,
+            verifier: new TalkInferenceVerifier(worker));
     }
 }
