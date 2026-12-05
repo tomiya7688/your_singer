@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import array
+import json
 import math
 import random
 import tempfile
@@ -141,6 +142,106 @@ class PreprocessingRoutingTests(unittest.TestCase):
         result, separate, _ = self.execute(path)
         separate.assert_called_once()
         self.assertEqual("no_signal", result["diagnosis"]["kind"])
+
+    # {
+    #   "責務": "test_window_segments_use_the_same_samples: 窓単位の判定が原音から1.0秒窓0.5秒刻みで作られ、暫定状態と記録形式の版を持つ",
+    #   "処理": [
+    #     "3秒の会話寄り素材を前処理する",
+    #     "0.5秒刻みの窓数(末尾で止まる5件)を確認する",
+    #     "区間の合計窓数と窓の件数が一致することを確認する",
+    #     "暫定・未校正の印と記録形式の版を確認する"
+    #   ],
+    #   "引数": ["self: テストケース"],
+    #   "戻り値": ["なし"],
+    #   "エラー": ["期待と違う場合に失敗する"]
+    # }
+    def test_window_segments_use_the_same_samples(self):
+        path = self.write_wav("speech.wav", self.speech())
+        result, _, _ = self.execute(path)
+        windows_record = result["window_segments"]
+        self.assertEqual("computed", windows_record["status"])
+        self.assertEqual("provisional_uncalibrated", windows_record["threshold_status"])
+        self.assertEqual(1, windows_record["schema_version"])
+        self.assertEqual(1.0, windows_record["window_seconds"])
+        self.assertEqual(0.5, windows_record["hop_seconds"])
+        # 3秒の入力では 0,0.5,1,1.5,2秒開始の5窓になり、末尾に届いた後は作らない。
+        self.assertEqual(5, windows_record["window_count"])
+        self.assertEqual(5, len(windows_record["windows"]))
+        self.assertEqual(
+            windows_record["window_count"],
+            sum(segment["window_count"] for segment in windows_record["segments"]),
+        )
+        self.assertEqual(0.0, windows_record["windows"][0]["start_sec"])
+        self.assertEqual(3.0, windows_record["windows"][-1]["end_sec"])
+
+    # {
+    #   "責務": "test_window_labels_follow_the_classifier_on_synthetic_signals: 合成信号で窓単位の判定が分類器の結果どおりに記録される。実素材の精度は確認しない",
+    #   "処理": [
+    #     "持続音の素材を前処理し、全窓が歌唱(singing)の1区間になることを確認する",
+    #     "雑音の会話寄り素材を前処理し、全窓が曖昧(ambiguous)になることを確認する"
+    #   ],
+    #   "引数": ["self: テストケース"],
+    #   "戻り値": ["なし"],
+    #   "エラー": ["期待と違う場合に失敗する"]
+    # }
+    def test_window_labels_follow_the_classifier_on_synthetic_signals(self):
+        tone_result, _, _ = self.execute(self.write_wav("tones.wav", self.tones()))
+        self.assertEqual(
+            [("singing", 5)],
+            [(s["label"], s["window_count"]) for s in tone_result["window_segments"]["segments"]],
+        )
+        speech_result, _, _ = self.execute(self.write_wav("speech2.wav", self.speech()))
+        self.assertEqual(
+            [("ambiguous", 5)],
+            [(s["label"], s["window_count"]) for s in speech_result["window_segments"]["segments"]],
+        )
+
+    # {
+    #   "責務": "test_window_segments_are_json_safe:窓単位の判定がそのままJSONへ保存できる形である",
+    #   "処理": ["前処理の結果をJSONへ変換できることを確認する"],
+    #   "引数": ["self: テストケース"],
+    #   "戻り値": ["なし"],
+    #   "エラー": ["変換できない値があれば失敗する"]
+    # }
+    def test_window_segments_are_json_safe(self):
+        path = self.write_wav("speech.wav", self.speech())
+        result, _, _ = self.execute(path)
+        json.dumps(result["window_segments"], ensure_ascii=False)
+
+    # {
+    #   "責務": "test_unreadable_input_has_no_window_segments: 読めない入力では窓単位の判定を作らずnullにする",
+    #   "処理": ["WAVでない入力を前処理し、window_segmentsがNoneであることを確認する"],
+    #   "引数": ["self: テストケース"],
+    #   "戻り値": ["なし"],
+    #   "エラー": ["nullでなければ失敗する"]
+    # }
+    def test_unreadable_input_has_no_window_segments(self):
+        path = self.workspace / "broken.wav"
+        path.write_bytes(b"not a wav")
+        result, _, _ = self.execute(path)
+        self.assertIsNone(result["window_segments"])
+
+    # {
+    #   "責務": "test_low_sample_rate_is_unavailable_with_reason: 判定の下限より低いサンプルレートは例外にせず理由付きで未取得にする",
+    #   "処理": [
+    #     "4kHzの短い会話寄り素材を前処理する",
+    #     "status が unavailable で理由と空の窓一覧を持つことを確認する",
+    #     "前処理そのものは完了し、分離は常に行われ、窓判定だけが unavailable になることを確認する"
+    #   ],
+    #   "引数": ["self: テストケース"],
+    #   "戻り値": ["なし"],
+    #   "エラー": ["期待と違う場合に失敗する"]
+    # }
+    def test_low_sample_rate_is_unavailable_with_reason(self):
+        path = self.write_wav("low.wav", self.speech(seconds=2.0), rate=4000)
+        result, separate, _ = self.execute(path)
+        record = result["window_segments"]
+        self.assertEqual("unavailable", record["status"])
+        self.assertIn("8000Hz", record["reason"])
+        self.assertEqual([], record["windows"])
+        self.assertEqual([], record["segments"])
+        # 統合後は分離の要否を候補選択に委ね、分離は常に行う。窓判定だけが unavailable になる。
+        separate.assert_called_once()
 
 
 if __name__ == "__main__":

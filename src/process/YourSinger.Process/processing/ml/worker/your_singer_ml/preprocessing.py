@@ -11,6 +11,16 @@ from .audio_quality import AudioQualityAnalyzer
 from .candidate_routing import diagnose_audio, plan_candidates
 from .vocal_separation import DemucsVocalSeparator
 from .voice_activity_segmentation import VoiceActivitySegmenter
+from .window_classifier import (
+    HOP_SECONDS,
+    MIN_SAMPLE_RATE,
+    WINDOW_SECONDS,
+    classify_windows,
+    merge_windows,
+)
+
+# 窓単位判定の記録形式の版。読む側は版と status を見て扱いを決める。
+WINDOW_SEGMENT_SCHEMA_VERSION = 1
 
 
 # {
@@ -64,6 +74,7 @@ def preprocess_audio(payload: dict) -> dict:
         "segments": [],
         "history": history,
         "raw_cleanup_error": raw_cleanup_error,
+        "window_segments": None,
         "error_message": None,
     }
     try:
@@ -96,7 +107,7 @@ def _process_vocals(
     workspace = segments_dir.parent
     history = result["history"]
     # 原音の診断と候補計画は記録に残す。分離の要否は後段の候補選択に委ね、分離は従来どおり常に行う。
-    diagnosis = _diagnose_source(input_path)
+    diagnosis, window_segments = _analyze_source(input_path)
     plan = plan_candidates(diagnosis)
     # 混合音声を歌声として誤用しないよう、分離に失敗したら後段へ進まない。
     _separate_vocals(input_path, separated_path)
@@ -130,33 +141,90 @@ def _process_vocals(
         "segments": segments,
         "diagnosis": diagnosis,
         "candidate_plan": plan,
+        "window_segments": window_segments,
         # 波形指標を専用分析器へ渡し品質レポートを作る。
         "quality": AudioQualityAnalyzer.analyze(input_path, separated_path, cleaned_path),
     }
 
 
 # {
-#   責務: [
-#     _diagnose_source: 原音を診断する。読めない形式は判定不能として、分離を含む従来経路を選ぶ
-#   ]
-#   処理: [
-#     1: PCM16 WAVとして読む 2: candidate_routingで診断する 3: 読めなければ判定失敗として残す
-#   ]
-#   引数: [input_path: 原音WAV]
-#   戻り値: [diagnosis: 診断結果(判定失敗時はunknown)]
+#   "責務": "_analyze_source: 原音を1回読み、素材の診断と窓単位の判定を作る。読めない形式は判定不能として残す",
+#   "処理": [
+#     "PCM16 WAVとして読む",
+#     "読めなければ判定失敗の診断と窓単位の判定なしを返す",
+#     "読めれば同じサンプルで診断と窓単位の判定を行う"
+#   ],
+#   "引数": ["input_path: 原音WAV"],
+#   "戻り値": ["diagnosis: 診断結果(判定失敗時はunknown)", "window_segments: 窓単位の判定(サンプルが無い場合はNone)"],
+#   "エラー": ["なし。読めない入力は例外にせず判定失敗として返す"]
 # }
-def _diagnose_source(input_path: Path) -> dict:
+def _analyze_source(input_path: Path) -> tuple[dict, dict | None]:
     try:
         sample_rate, samples = _load_pcm16_mono(input_path)
     except (ValueError, wave.Error, OSError) as error:
-        return {
+        diagnosis = {
             "kind": "unknown",
             "duration_sec": 0.0,
             "silence_ratio": 0.0,
             "tonal_fraction": 0.0,
             "reasons": [f"診断できませんでした: {error}"],
         }
-    return diagnose_audio(samples, sample_rate)
+        return diagnosis, None
+    return diagnose_audio(samples, sample_rate), _window_segment_record(samples, sample_rate)
+
+
+# {
+#   "責務": "_window_segment_record: 同じサンプルから1.0秒窓の歌唱・音声判定を作り、連続区間と合わせて記録の辞書にする",
+#   "処理": [
+#     "サンプルレートが判定の下限未満なら判定せず、理由付きのunavailableを返す",
+#     "窓ごとに判定する",
+#     "同じlabelの連続を区間にまとめる",
+#     "窓の時刻と判定を記録する(判定理由は記録の大きさを抑えるため含めない)"
+#   ],
+#   "引数": [
+#     "samples: PCM16モノラルのサンプル列",
+#     "sample_rate: サンプルレート(Hz)"
+#   ],
+#   "戻り値": ["記録: schema_version, status, threshold_status, window_seconds, hop_seconds, window_count, ambiguous_fraction, segments, windows を持つ辞書"],
+#   "エラー": ["なし。下限未満のサンプルレートは例外にせずunavailableとして返す"]
+# }
+def _window_segment_record(samples, sample_rate: int) -> dict:
+    if sample_rate < MIN_SAMPLE_RATE:
+        return {
+            "schema_version": WINDOW_SEGMENT_SCHEMA_VERSION,
+            "status": "unavailable",
+            "threshold_status": "provisional_uncalibrated",
+            "reason": f"サンプルレートが{MIN_SAMPLE_RATE}Hz未満のため窓単位の判定を行いません: {sample_rate}",
+            "window_seconds": WINDOW_SECONDS,
+            "hop_seconds": HOP_SECONDS,
+            "window_count": 0,
+            "ambiguous_fraction": 0.0,
+            "segments": [],
+            "windows": [],
+        }
+
+    windows = classify_windows(samples, sample_rate)
+    merged = merge_windows(windows)
+    return {
+        "schema_version": WINDOW_SEGMENT_SCHEMA_VERSION,
+        "status": "computed",
+        "threshold_status": "provisional_uncalibrated",
+        "reason": None,
+        "window_seconds": WINDOW_SECONDS,
+        "hop_seconds": HOP_SECONDS,
+        "window_count": merged["window_count"],
+        "ambiguous_fraction": merged["ambiguous_fraction"],
+        "segments": merged["segments"],
+        "windows": [
+            {
+                "start_sec": window["start_sec"],
+                "end_sec": window["end_sec"],
+                "label": window["label"],
+                "confidence": window["confidence"],
+            }
+            for window in windows
+        ],
+    }
 
 
 # {
