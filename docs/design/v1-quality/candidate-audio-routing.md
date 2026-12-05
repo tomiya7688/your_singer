@@ -22,59 +22,52 @@ Source (immutable)
 
 **モデル候補の初期例**: 既存Demucs htdemucs、別系統の音源分離モデル（MDX系・RoFormer系等）、音声向けノイズ抑制器。これは固定採用済み一覧ではない。配布可否・ライセンス・CPU/GPU・計測改善を確認したものだけ実際の選択肢に登録。v1では少なくとも**系統が異なる2方式の候補を生成・比較できる**ことを目標とし、特定製品名を固定要件にしない。
 
-## 2. ワークスペース保存契約（新規・提案）
+## 2. ワークスペース保存契約(schema 1)
 
-`metadata/audio-candidates/<source-id>.json`（原本 `sources/` と既存 `separated/` / `cleaned/` の互換名は維持）。
+保存先は`metadata/audio-candidates/<source-id>.json`です(原本`sources/`と既存の`separated/`・`cleaned/`の名前は変えません)。型と保存・検証は実装済みです。前処理から記録を作る接続は#118の後続の変更で行います。
 
 ```json
 {
   "schema_version": "1",
   "source_id": "src_a",
-  "source_sha256": "...",
-  "canonical_audio": {"path": "extracted/a.wav", "sample_rate": 44100, "start_sample": 0},
+  "source_sha256": "基準音声のSHA-256",
+  "canonical_audio": { "path": "extracted/a.wav", "sample_rate": 48000, "frames": 480000 },
   "candidates": [
     {
-      "candidate_id": "raw-0",
+      "candidate_id": "cand-...",
       "parent_candidate_id": null,
-      "method": "decode",
-      "model_id": null,
-      "model_revision": null,
-      "audio_path": "extracted/a.wav",
-      "audio_sha256": "...",
-      "sample_rate": 44100,
-      "channel_layout": "stereo",
-      "time_transform": {"offset_samples": 0, "scale_num": 1, "scale_den": 1},
-      "metrics": {},
-      "status": "valid"
-    },
-    {
-      "candidate_id": "sep-A",
-      "parent_candidate_id": "raw-0",
+      "parent_audio_sha256": null,
       "method": "vocal_separation",
       "model_id": "separator-A",
       "model_revision": "locked-sha",
-      "audio_path": "separated/a-A.wav",
+      "revision_status": "recorded",
+      "settings_sha256": "...",
+      "audio_path": "separated/a.wav",
       "audio_sha256": "...",
       "sample_rate": 44100,
-      "channel_layout": "stereo",
-      "time_transform": {"offset_samples": 0, "scale_num": 1, "scale_den": 1},
-      "metrics": {"music_residual_proxy": null, "vocal_artifact_proxy": null},
-      "status": "valid"
+      "channels": 2,
+      "frames": 441000,
+      "time_transform": { "offset_samples": 0, "scale_num": 160, "scale_den": 147 },
+      "coverage": "full",
+      "status": "valid",
+      "invalid_reasons": []
     }
-  ],
-  "task_decisions": {
-    "speaker": {"candidate_id": "raw-0", "decision": "supported", "reasons": []},
-    "asr": {"candidate_id": "sep-A", "decision": "needs_comparison", "reasons": ["music_present"]},
-    "f0": {"candidate_id": "raw-0", "decision": "needs_comparison", "reasons": ["polyphonic_pitch_model"]}
-  }
+  ]
 }
 ```
 
-- `model_id`、`model_revision`、設定hash、親候補hash、開始位置とサンプル比率は必須来歴。バージョン変更時のみ影響候補を再生成。
-- サンプルレートやチャンネルを変えた候補は時刻対応を明示し、**1秒の原音位置に戻せる**こと。暗黙のずれ・切り詰めは禁止。
-- 候補IDはプロジェクト内一意、保存順・表示順に依存せず `source id + parent hash + method + model version + settings` で決定。既存IDの使い回し禁止。
-- 原素材・旧派生音声は消さず、追加候補はキャッシュ可能。成功確認前に既存の学習用候補へ上書きしない。
-- 候補破損、空WAV、可聴音の喪失、時刻ずれは `invalid`。無効理由を残す。
+- 時間対応は`基準標本位置 = offset_samples + 候補標本位置 × scale_num ÷ scale_den`です。比は基準と候補の標本化周波数を約分した値です。
+- `coverage`が`full`の候補は親の全区間と一致し、`slice`は親の区間内に収まる必要があります。親が無い候補は基準音声が親です。端数は基準と候補の1標本ずつまで認めます。手元の素材4件では、分離後(44.1 kHz)を48 kHzへ換算した長さと整音後の長さの差は0〜1標本でした。
+- 候補IDは`source_id`、親音声(無ければ基準音声)のhash、生成方法、モデル名と版、設定hash、時間対応から決めます。保存順や表示順に依存しません。
+- `revision_status`は`recorded`、`legacy_unknown`(旧記録でモデル版が分からない)、`not_applicable`(モデル不使用)です。版を推測で埋めません。
+- パスは作業領域からの相対パスだけを保存します。領域外、絶対パス、リンク先が領域外のものは拒否します。作業領域を複製しても記録は有効です。
+- 検証は記録も音声も書き換えず、状態と理由を返します。理由は`file_missing`、`path_not_relative`、`path_outside_workspace`、`link_outside_workspace`、`not_wav`、`unsupported_format`、`no_format`、`no_data`、`empty`、`truncated`、`partial_frame`、`unreadable`、`header_mismatch`、`hash_mismatch`、`canonical_invalid`、`id_mismatch`、`duplicate_id`、`revision_status_mismatch`、`time_transform_mismatch`、`time_range_mismatch`、`parent_missing`、`parent_hash_mismatch`、`parent_cycle`、`parent_invalid`です。
+- 保存は固有名の一時ファイルへ書き切ってから置き換えます。この記録が無い旧プロジェクトは「未作成」として扱い、`AudioPreprocessingRecord`の形式は変えません。
+- 原素材と旧派生音声は消しません。無効な候補も理由と一緒に残します。
+- 評価値(`metrics`)と用途別の選択(`task_decisions`)は、それを計算する後続Issue(#119、#122以降)で項目を追加します。
+- 可聴音の喪失の判定は含みません(#119)。
+
+実装: `AudioCandidateManifest`、`AudioCandidateManifestRepository`、`processing/audio/candidates/`(ID・時間対応・WAVヘッダ・パス・検証)。試験: `AudioCandidateManifestTests`。
 
 ## 3. 候補実行ポリシー
 
