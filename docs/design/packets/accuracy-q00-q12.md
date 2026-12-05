@@ -178,6 +178,12 @@
 - 解消(D-12、[v1-quality/README.md](../v1-quality/README.md)): PR #68(#61) が未統合の間は #126 の実装に着手しない。契約の設計までは進めてよい。
 - 根拠なし: [pitch-and-alignment.md §4](../v1-quality/pitch-and-alignment.md) は AP/SP の固定辞書との対応と正規化履歴の保全を求めるが、担当Issueは書いていない。
 
+#### #126 実装記録（Python worker側・合成データで確認した範囲）
+
+- 実装: `mfa_boundary_quality.py` を追加した。音素列の順序つきhash（`phoneme_sequence_sha256`）、形式検査（音素並び・単調性・時間範囲・重なり・音声一致を別statusで保存。音声一致は既定で `unmeasured`）、手動正解による境界誤差（正解が無ければ `unmeasured`、音素不一致は `mismatch`）、旧hash・旧記録の再利用判定（`measurement_reuse_status`）を定めた。
+- 既存への変更: MFA測定記録に `phoneme_sha256`・`boundary_kind: "estimated"`・`checks` を追加した。音素時刻には `confidence_status: "uncalibrated"` を付け、`confidence: 0.0` を実測0と区別する。既存の `confidence_calibrated: false` は維持した。
+- 未完了: 手動境界付き素材での誤差測定は実素材が必要なため未実施（未計測と表示される）。歌詞修正時の再アラインを行う測定キャッシュ（旧記録を読む側）は本作業では作っていないため、判定関数のみ用意した。`universal_features.py` の保存フィールド接続と C# 側の読取は #124 の未統合により着手していない。
+
 ### #127 Q10 信頼度の測定状態・校正・用途別評価への引渡しを統一する
 
 - 目的: 信頼度の測定状態・校正・用途別評価への引渡しを統一する。
