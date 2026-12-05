@@ -39,6 +39,8 @@ public sealed class TrainingContractE2ETests
         if mode=='broken_artifact': report['artifacts'][0]['sha256']='0'*64
         result=dict(log_path=str(trainer/'trainer.log'))
         if mode!='no_report': result['run_report']=report
+        references=payload.get('timbre_references') or []
+        if references and mode!='ignored_timbre': result['timbre_style']=dict(reference_count=len(references))
         print(json.dumps(dict(request_id=request['request_id'],status='ok',result=result)))
         """;
 
@@ -71,6 +73,33 @@ public sealed class TrainingContractE2ETests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Pipeline(project, "crash").RunAsync(project.Workspace, batchId, jobId, "trainer", "lock", TestProject.Token));
         Assert.Equal(TrainingJobState.Succeeded, (await LoadAsync(project, batchId)).State);
+    }
+
+    // { 責務: [SingingTimbreStrategyPassesReferencesAndRecordsOnlyConfirmedUsage: 歌唱由来の声質の方式が選ばれたら歌唱区間を参照に渡し、workerが追加を報告した場合だけ利用として保存することを確認する] }
+    [Theory]
+    [InlineData("ok", TrainingJobState.Succeeded)]
+    [InlineData("ignored_timbre", TrainingJobState.Failed)]
+    public async Task SingingTimbreStrategyPassesReferencesAndRecordsOnlyConfirmedUsage(string mode, TrainingJobState expected)
+    {
+        using var project = new TestProject();
+        // 発話は基本の方式の必要量(60秒・10発話)に満たず、歌唱が十分にある話者。
+        var (batchId, jobId) = await PlanAsync(project, speechCount: 3, singingCount: 6);
+        var outcome = await Pipeline(project, mode).RunAsync(project.Workspace, batchId, jobId, "trainer", "lock", TestProject.Token);
+        Assert.Equal(BuiltInTalkStrategies.SingingTimbreId, outcome.Plan.StrategyId);
+        Assert.Equal(expected, outcome.State);
+
+        var path = Path.Combine(project.Workspace.RootPath, "training", "style-bert-vits2", jobId, "trainer", "request.json");
+        using var request = JsonDocument.Parse(await File.ReadAllTextAsync(path, TestProject.Token));
+        var references = request.RootElement.GetProperty("timbre_references").EnumerateArray()
+            .Select(x => Path.GetFileName(x.GetString()!)).ToArray();
+        Assert.Equal(6, references.Length);
+        Assert.All(references, x => Assert.StartsWith("song", x));
+        Assert.Equal("fine_tune", request.RootElement.GetProperty("resolved_training_mode").GetString());
+        var usage = (await LoadAsync(project, batchId)).SharedFeatureUsage;
+        if (expected == TrainingJobState.Succeeded)
+            Assert.True(Assert.Single(usage!, x => x.Feature == "style_vector_from_singing_audio").Used);
+        else
+            Assert.DoesNotContain(usage ?? [], x => x.Used);
     }
 
     // { 責務: [BrokenResponsesAreSavedAsFailures: worker応答の破損や偽の成功が、理由付きの失敗として保存されることを確認する] }
@@ -122,11 +151,17 @@ public sealed class TrainingContractE2ETests
         Assert.Null(saved.RunVerification);
     }
 
-    // { 責務: [PlanAsync: 対象話者の発話・歌唱と別話者の発話を混ぜた合成素材から、対象話者のトークjobを作る] }
-    private static async Task<(string BatchId, string JobId)> PlanAsync(TestProject project)
+    // {
+    //   責務: [PlanAsync: 対象話者の発話・歌唱と別話者の発話を混ぜた合成素材から、対象話者のトークjobを作る]
+    //   処理: [1: 指定件数の区間を保存する 2: 対象話者のトークjobを計画する]
+    //   引数: [project: 試験用の作業領域, speechCount: 対象話者の発話の件数, singingCount: 対象話者の歌唱の件数]
+    //   戻り値: [ids: バッチIDとjob ID]
+    // }
+    private static async Task<(string BatchId, string JobId)> PlanAsync(TestProject project, int speechCount = 20, int singingCount = 1)
     {
-        var segments = Enumerable.Range(0, 20).Select(i => project.Segment($"speech_{i:00}", duration: 6, source: $"src_{i % 4}"))
-            .Append(project.Segment("song", type: SegmentContentType.Singing, duration: 6, source: "src_song"))
+        var segments = Enumerable.Range(0, speechCount).Select(i => project.Segment($"speech_{i:00}", duration: 6, source: $"src_{i % 4}"))
+            .Concat(Enumerable.Range(0, singingCount).Select(i =>
+                project.Segment($"song_{i:00}", type: SegmentContentType.Singing, duration: 6, source: $"src_song_{i}")))
             .Append(project.Segment("other", speaker: "spk_b", duration: 6, source: "src_other"))
             .ToArray();
         await project.SeedAsync(segments);
