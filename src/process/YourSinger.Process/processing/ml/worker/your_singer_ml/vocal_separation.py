@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 import re
 import tempfile
 import threading
@@ -13,7 +14,8 @@ from pathlib import Path
 #     DemucsVocalSeparator: Demucsの保存形式を制御し、歌声ファイルを安全に分離する
 #   ]
 #   フィールド: [
-#     _AUDIO_SAVE_LOCK: Demucs共有保存関数の一時差し替えを直列化するロック
+#     SHIFT_SEED: 分離中に固定する乱数の種
+#     _AUDIO_SAVE_LOCK: Demucs共有保存関数の一時差し替えと乱数の固定を直列化するロック
 #   ]
 #   処理: [
 #     1: Demucs出力を互換性のあるPCM16 WAVで保存する
@@ -22,6 +24,8 @@ from pathlib import Path
 # }
 class DemucsVocalSeparator:
     MODEL_NAME = "htdemucs"
+    # Demucs は既定で Python の乱数により入力をずらすため、種を固定しないと出力が毎回変わる。
+    SHIFT_SEED = 0
     _AUDIO_SAVE_LOCK = threading.Lock()
 
     # {
@@ -102,11 +106,11 @@ class DemucsVocalSeparator:
 
     # {
     #   責務: [separate_vocals: Demucsで入力音声から歌声トラックを作る]
-    #   処理: [1: Demucsを確認する 2: 一意な一時領域で分離する 3: 歌声だけを出力先へ置く]
+    #   処理: [1: Demucsを確認する 2: 同じ入力が同じ出力になるよう乱数の種を固定する 3: 一意な一時領域で分離する 4: 乱数の状態を戻し歌声だけを出力先へ置く]
     #   引数: [input_path: 分離する音声, output_path: 歌声の保存先]
     #   戻り値: []
     #   エラー: [Demucsが利用できない場合または歌声出力が一意でない場合に失敗する]
-    #   副作用: [output_pathへ分離した歌声を書き込む]
+    #   副作用: [output_pathへ分離した歌声を書き込む。Pythonの乱数の状態は呼び出し前に戻す]
     # }
     @classmethod
     def separate_vocals(cls, input_path: Path, output_path: Path) -> None:
@@ -123,6 +127,7 @@ class DemucsVocalSeparator:
         with cls._AUDIO_SAVE_LOCK:
             # 前処理の保存フックを退避し、Demucs実行中だけPCM16対応の保存処理へ差し替える。
             original_save = demucs_audio.ta.save
+            random_state = random.getstate()
             demucs_audio.ta.save = partial(
                 cls._save_demucs_audio,
                 original_save=original_save,
@@ -132,6 +137,7 @@ class DemucsVocalSeparator:
                     prefix=f".demucs-{output_path.stem}-",
                     dir=output_path.parent,
                 ) as temporary_output_dir:
+                    random.seed(cls.SHIFT_SEED)
                     demucs_separate.main(
                         [
                             "--two-stems=vocals",
@@ -150,3 +156,4 @@ class DemucsVocalSeparator:
                     vocal_candidates[0].replace(output_path)
             finally:
                 demucs_audio.ta.save = original_save
+                random.setstate(random_state)

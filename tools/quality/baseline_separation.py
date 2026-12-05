@@ -7,7 +7,6 @@ import contextlib
 import io
 import json
 import platform
-import random
 import sys
 import wave
 from collections.abc import Callable
@@ -28,8 +27,6 @@ from your_singer_ml import preprocessing, vocal_separation  # noqa: E402
 BASELINE_SCHEMA_VERSION = "1"
 # この Baseline で実行していない構成要素。実行できるまで revision を推測で埋めない。
 NOT_RUN_STAGES = ("f0", "transcription", "speaker", "classifier")
-# Demucs は既定で Python の乱数により入力をずらすため、種を固定しないと出力が毎回変わる。
-SHIFT_SEED = 0
 Separator = Callable[[Path, Path], None]
 
 
@@ -116,7 +113,7 @@ def _describe_run() -> dict:
         "settings": {
             "two_stems": "vocals",
             "device": _device(torch_version),
-            "shift_seed": SHIFT_SEED,
+            "shift_seed": vocal_separation.DemucsVocalSeparator.SHIFT_SEED,
         },
         "stages_not_run": list(NOT_RUN_STAGES),
     }
@@ -145,15 +142,13 @@ def _device(torch_version: str | None) -> str | None:
 
 # {
 #   "責務": "_separate: 1件を分離して出力の観測値を返す",
-#   "処理": ["前回の出力を消す", "item の順番に依らないよう毎回乱数の種を固定する", "Demucs が入力パスを表示するので標準出力と標準エラーを捨てて分離する", "出力の形式・hash・長さの差・完全な無音かを記録する", "失敗は例外の型だけを残す"],
+#   "処理": ["前回の出力を消す", "Demucs が入力パスを表示するので標準出力と標準エラーを捨てて分離する", "出力の形式・hash・長さの差・完全な無音かを記録する", "失敗は例外の型だけを残す"],
 #   "引数": ["source: 入力 WAV", "output: 保存先", "separator: 分離の関数"],
-#   "戻り値": ["result: status が ok か failed の辞書"],
-#   "副作用": ["Python の乱数の状態を固定値にする"]
+#   "戻り値": ["result: status が ok か failed の辞書"]
 # }
 def _separate(source: Path, output: Path, separator: Separator) -> dict:
     try:
         output.unlink(missing_ok=True)
-        random.seed(SHIFT_SEED)
         sink = io.StringIO()
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             separator(source, output)
