@@ -53,6 +53,33 @@ public sealed class TrainingPreflightServiceTests
     private static readonly PreflightEnvironment Ready = new(new HardwareInfo(true, 12000), TalkCheckpoints());
 
     [Fact]
+    public async Task Executable_PlanKeepsStrategyHashSelectionReasonAndAlternatives()
+    {
+        using var project = new TestProject();
+        await Store(project, Job(TrainingTarget.Talk));
+        await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0), Ready, TestProject.Token);
+        var plan = (await project.Jobs.LoadBatchAsync(project.Workspace, "batch-1", TestProject.Token))!.Jobs.Single().ResolvedPlan!;
+        Assert.False(string.IsNullOrEmpty(plan.StrategyHash));
+        Assert.Contains(plan.StrategyId!, plan.SelectionReason);
+        Assert.Null(plan.ProviderId);
+        TrainingPreflightService.RequireProviderIntact(Job(TrainingTarget.Talk), new TrainingProviderRegistry());
+    }
+
+    [Fact]
+    public void RemovedProvider_IsNotSilentlyResolvedToAnotherRecipe()
+    {
+        var job = Job(TrainingTarget.Talk);
+        job.ResolvedPlan = new TrainingResolvedPlanRecord
+        {
+            ManifestHash = "m", InventoryRevision = "rev", Executable = true,
+            ProviderId = "third.party", ProviderVersion = "1.0.0", ProviderHash = "h"
+        };
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            TrainingPreflightService.RequireProviderIntact(job, new TrainingProviderRegistry()));
+        Assert.Contains("third.party", error.Message);
+    }
+
+    [Fact]
     public async Task Executable_PlanIsSavedOnTheJob_AndRoundTrips()
     {
         using var project = new TestProject();
@@ -72,12 +99,13 @@ public sealed class TrainingPreflightServiceTests
         using var project = new TestProject();
         await Store(project, Job(TrainingTarget.Talk));
         var record = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0),
-            new PreflightEnvironment(new HardwareInfo(false, null), TalkCheckpoints()), TestProject.Token);
+            new PreflightEnvironment(new HardwareInfo(false, null), []), TestProject.Token);
+        // GPUが無くてもCPU経路で計画は成立する。初期重みが無いので停止させ、理由が保存されることを確認する。
         Assert.False(record.Executable);
-        Assert.Contains(record.StopReasons, x => x.Contains("CUDA"));
+        Assert.NotEmpty(record.StopReasons);
         var job = (await project.Jobs.LoadBatchAsync(project.Workspace, "batch-1", TestProject.Token))!.Jobs.Single();
         var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireExecutable(job, "rev"));
-        Assert.Contains("CUDA", error.Message);
+        Assert.Contains("学習を始められません", error.Message);
     }
 
     [Fact]

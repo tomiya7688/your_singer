@@ -13,14 +13,19 @@ from pathlib import Path
 
 
 # {
-#   責務: [require_training_runtime: CUDAと公式が要求する日本語辞書APIを確認する]
-#   エラー: [CPU版PyTorch・辞書APIや日本語辞書の欠落を拒否する]
+#   責務: [require_training_runtime: 計画の実行先(cuda/cpu)と公式が要求する日本語辞書APIを確認する]
+#   引数: [device: 計画に保存された実行先(cuda または cpu)]
+#   エラー: [計画と違うデバイス・辞書APIや日本語辞書の欠落を拒否する]
 # }
-def require_training_runtime() -> None:
+def require_training_runtime(device: str) -> None:
     import torch
 
-    if not torch.cuda.is_available():
-        raise RuntimeError("Style-Bert-VITS2学習にはCUDA対応GPUと対応する専用PyTorchが必要です。")
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError(
+            "計画はGPU(CUDA)での学習ですが、CUDAが利用できません。Preflightをやり直してください。"
+        )
+    if device not in ("cuda", "cpu"):
+        raise RuntimeError(f"未知の実行先です: {device}")
     import pyopenjtalk
 
     if not callable(getattr(pyopenjtalk, "unset_user_dict", None)):
@@ -37,8 +42,9 @@ def require_training_runtime() -> None:
 def initialize(trainer: Path, output: Path) -> None:
     import yaml
 
-    require_training_runtime()
     request = json.loads((output / "request.json").read_text(encoding="utf-8"))
+    device = request.get("device", "cuda")
+    require_training_runtime(device)
     model_name = request["model_name"]
     data = output / "data"
     # YAMLは専用Python内で読み込み、MLワーカーの依存と混ぜない。
@@ -54,6 +60,9 @@ def initialize(trainer: Path, output: Path) -> None:
             LOCAL_RANK=0,
             RANK=0,
         )
+        if device == "cpu":
+            # 計画がCPUで確定している。子プロセスからGPUを隠し、計画と実行先を一致させる。
+            settings["train_ms"]["env"]["CUDA_VISIBLE_DEVICES"] = ""
     (output / "config.yml").write_text(
         yaml.safe_dump(settings, allow_unicode=True), encoding="utf-8"
     )

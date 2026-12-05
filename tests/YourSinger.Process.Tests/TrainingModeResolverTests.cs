@@ -129,13 +129,15 @@ public sealed class TrainingModeResolverTests
     }
 
     [Fact]
-    public void NoCudaOrTooLittleVram_StopsBeforeTraining()
+    public void NoGpu_FallsBackToCpuWithAWarning_AndTooLittleVram_StopsBeforeTraining()
     {
         var inventory = Inventory(900, 0);
+        // GPU優先・CPUフォールバック: GPUが無ければCPUで実行し、低速・未検証の警告を残す。
         var noGpu = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory),
             hardware: new HardwareInfo(false, null), checkpoints: TalkCheckpoints()));
-        Assert.False(noGpu.Executable);
-        Assert.Contains(noGpu.Rejected.SelectMany(x => x.Reasons), x => x.Contains("CUDA"));
+        Assert.True(noGpu.Executable);
+        Assert.All(noGpu.Stages.Where(x => x.Mode != ResolvedStageMode.NotApplicable), x => Assert.Equal("cpu", x.Device));
+        Assert.Contains(noGpu.Warnings, x => x.Contains("CPU") && x.Contains("未検証"));
 
         var unknownVram = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory),
             hardware: new HardwareInfo(true, null), checkpoints: TalkCheckpoints()));

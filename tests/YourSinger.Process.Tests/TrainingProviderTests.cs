@@ -196,4 +196,40 @@ public sealed class TrainingProviderTests : IDisposable
         Assert.Throws<InvalidDataException>(() => TrainingProviderValidator.Parse("[]"));
         _ = JsonDocument.Parse(Manifest());
     }
+
+    // 実行直前の照合: 登録簿の無効化・登録後の改変を、別のレシピへ戻さず止めることを確認する。
+    private static TrainingJobRecord PlanJob(TrainingProviderEntry entry) => new()
+    {
+        JobId = "job-1", SpeakerId = "spk_a", Target = TrainingTarget.Talk, DatasetFingerprint = "fp",
+        ResolvedPlan = new TrainingResolvedPlanRecord
+        {
+            ManifestHash = "m", InventoryRevision = "rev", Executable = true,
+            ProviderId = "acme.provider", ProviderVersion = "1.0.0", ProviderHash = entry.Hash
+        }
+    };
+
+    [Fact]
+    public void ProviderPlan_IsRefused_WhileTheProviderIsDisabled_AndAcceptedWhenEnabled()
+    {
+        var registry = new TrainingProviderRegistry();
+        var entry = registry.Register(MakeProvider("gate-disabled")).Entry!;
+        var job = PlanJob(entry);
+        var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireProviderIntact(job, registry));
+        Assert.Contains("有効化されていません", error.Message);
+
+        registry.Enable("acme.provider", "1.0.0", entry.Origin);
+        TrainingPreflightService.RequireProviderIntact(job, registry);
+    }
+
+    [Fact]
+    public void ProviderPlan_IsRefused_WhenTheProviderFilesChangedAfterRegistration()
+    {
+        var (registry, entry) = Enabled("gate-tamper");
+        var job = PlanJob(entry);
+        TrainingPreflightService.RequireProviderIntact(job, registry);
+
+        File.WriteAllText(entry.EntryPath, "# 改変されたworker");
+        var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireProviderIntact(job, registry));
+        Assert.Contains("登録後に変更", error.Message);
+    }
 }

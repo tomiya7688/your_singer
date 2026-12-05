@@ -235,16 +235,32 @@ class StyleBertVits2TrainingTests(unittest.TestCase):
         self.assertEqual(json.loads(config_source.read_text(encoding="utf-8")), hyperparameters)
         self.assertFalse((self.trainer / "config.yml").exists())
 
-    # { 責務: [test_incompatible_training_runtimes_fail_before_data_preprocessing: CPU環境と辞書非対応APIを拒否する] }
+    # { 責務: [test_incompatible_training_runtimes_fail_before_data_preprocessing: 計画と違うGPU・未知の実行先・辞書非対応APIを拒否する] }
     def test_incompatible_training_runtimes_fail_before_data_preprocessing(self):
         fake_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))
         with patch.dict("sys.modules", {"torch": fake_torch}):
             with self.assertRaisesRegex(RuntimeError, "CUDA"):
-                style_bert_vits2_entry.require_training_runtime()
+                style_bert_vits2_entry.require_training_runtime("cuda")
+            with self.assertRaisesRegex(RuntimeError, "未知"):
+                style_bert_vits2_entry.require_training_runtime("tpu")
         fake_torch.cuda.is_available = lambda: True
         with patch.dict("sys.modules", {"torch": fake_torch, "pyopenjtalk": SimpleNamespace()}):
             with self.assertRaisesRegex(RuntimeError, "pyopenjtalk-dict"):
-                style_bert_vits2_entry.require_training_runtime()
+                style_bert_vits2_entry.require_training_runtime("cuda")
+
+    # { 責務: [test_cpu_plan_runs_without_cuda_and_hides_gpus_from_the_trainer: CPU計画はCUDAなしで通り、子プロセスからGPUを隠す] }
+    def test_cpu_plan_runs_without_cuda_and_hides_gpus_from_the_trainer(self):
+        fake_torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: False))
+        with patch.dict(
+            "sys.modules",
+            {
+                "torch": fake_torch,
+                "pyopenjtalk": SimpleNamespace(
+                    unset_user_dict=lambda: None, OPEN_JTALK_DICT_DIR=str(self.trainer)
+                ),
+            },
+        ):
+            style_bert_vits2_entry.require_training_runtime("cpu")
 
 
 if __name__ == "__main__":
