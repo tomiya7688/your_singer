@@ -180,11 +180,13 @@
 - 触るもの: `tests/YourSinger.Process.Tests/`(既存。学習統合テストは新規ファイル)。`tests/worker/`(既存)。`.github/workflows/build.yml`(既存。既存構成内で確認)。
 - 契約: 合成 fixture(混在音声、複数話者、低品質だが希少な音素)で、ジョブ生成から weight manifest、backend 要求、結果検証状態まで通す。
 - 完了条件: 契約破損と偽成功を CI が検出する。Source/Manual override 更新で必要な後段以外を再実行しない。各失敗が利用者向け状態に保存される。fake worker の成功を実モデル生成と説明しない。
-- テスト: 自動 `TrainingContractE2ETests`(train_weight 変更で snapshot 変更、mode 違いで fingerprint 変更、replay、malformed response、cancel、未知 confidence、未校正 MFA、誤話者、破損、除外)。外部 GPU 学習は CI から分離し、実GPU検証は #109/#110。
+- テスト(目標の一覧。現状は下の「実装済み」を参照): 自動(train_weight 変更で snapshot 変更、mode 違いで fingerprint 変更、replay、malformed response、cancel、未知 confidence、未校正 MFA、誤話者、破損、除外)。外部 GPU 学習は CI から分離し、実GPU検証は #109/#110。
 - 非目標: 実 GPU での学習完走(Issue 本文は「A29 へ分離」と記載)。
 - 解消(D-10): 実GPU完走の実体は #109・#110・#111(A30〜A32)。
 - 解消(#107 の実装): 追加の job は置かず、`build.yml` の既存 dotnet job で実行する。
 - 実装済み(#107 のトーク経路): `TrainingContractE2ETests` が、混在した合成素材(対象話者の発話・歌唱、別話者の発話)からジョブ作成、本番の `TalkTrainingPipeline`、重み一覧、worker要求、実行記録の照合、保存し直したジョブまでを通す。workerだけを代替にし、異常終了・非JSON応答・実行記録なし・別ジョブの記録・モード違い・等重み・別の重み一覧・成果物hash違いは理由つきの失敗、取消は取消、終了したジョブの再実行は拒否になることを確認する。代替workerの成功は初期重み未観測の `unverified` で、実モデルの生成を意味しない。CIは既存の `build.yml` の dotnet job で実行する(追加の job は置かない)。未実装: 歌唱経路の通し、未知 confidence・未校正 MFA・破損素材の通し(個別の単体テストはある)、Source/Manual override 更新後の再実行範囲の確認。
+- 代替しているもの(#107): worker、GPU情報、初期重みファイルの棚卸し。棚卸し本体は `TalkCheckpointInventoryTests` が確認する。
+- `TrainingContractE2ETests` で未確認(#107): train_weight 変更による snapshot 変更と mode 違いによる fingerprint 変更(単体の `TrainingInputFingerprintTests`・`TrainingJobSettingsTests` にはあるが、通しではない)、未知 confidence、未校正 MFA、破損素材。
 
 ### #108 A29 実GPUとクリーンWindows配布物で歌唱・トーク両モードをE2E検証する
 

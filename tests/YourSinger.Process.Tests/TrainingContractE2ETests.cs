@@ -103,13 +103,20 @@ public sealed class TrainingContractE2ETests
         var (batchId, jobId) = await PlanAsync(project);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestProject.Token);
         var running = Pipeline(project, "hang").RunAsync(project.Workspace, batchId, jobId, "trainer", "lock", cancel.Token);
-        var started = Path.Combine(project.Workspace.RootPath, "training", "style-bert-vits2", jobId, "trainer", "request.json");
-        for (var i = 0; i < 600 && !File.Exists(started) && !running.IsCompleted; i++)
-            await Task.Delay(50, TestProject.Token);
-        Assert.True(File.Exists(started));
-        await cancel.CancelAsync();
-        var outcome = await running;
-        Assert.Equal(TrainingJobState.Canceled, outcome.State);
+        try
+        {
+            var started = Path.Combine(project.Workspace.RootPath, "training", "style-bert-vits2", jobId, "trainer", "request.json");
+            for (var i = 0; i < 600 && !File.Exists(started) && !running.IsCompleted; i++)
+                await Task.Delay(50, TestProject.Token);
+            Assert.True(File.Exists(started));
+        }
+        finally
+        {
+            // 開始確認に失敗しても学習処理を残したまま作業領域を消さないよう、必ず取消して完了を待つ。
+            await cancel.CancelAsync();
+            await running;
+        }
+        Assert.Equal(TrainingJobState.Canceled, (await running).State);
         var saved = await LoadAsync(project, batchId);
         Assert.Equal(TrainingJobState.Canceled, saved.State);
         Assert.Null(saved.RunVerification);
