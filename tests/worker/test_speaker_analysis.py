@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+
+from your_singer_ml import speaker_analysis as sa
+
+# 合成ベクトルだけを使う(実音声・実モデル・モデルのダウンロードは行わない)。
+DIM = 8
+
+
+def unit(values: list[float]) -> np.ndarray:
+    vector = np.zeros(DIM, dtype=np.float32)
+    vector[: len(values)] = values
+    return vector / np.linalg.norm(vector)
+
+
+SPEAKER_A = unit([1.0, 0.0, 0.0])
+SPEAKER_B = unit([0.0, 1.0, 0.0])
+
+
+def noisy(base: np.ndarray, index: int, scale: float = 0.02) -> np.ndarray:
+    # 決定的な小さな揺らぎを加えた正規化ベクトル。
+    rng = np.random.default_rng(index)
+    jitter = rng.normal(0.0, scale, size=DIM).astype(np.float32)
+    vector = base + jitter
+    return vector / np.linalg.norm(vector)
+
+
+def windows_of(vectors: list[np.ndarray], duration: float) -> list[sa.WindowEmbedding]:
+    # 窓を等間隔に並べ、各窓の時刻と埋め込みを組み立てる。
+    step = duration / len(vectors)
+    return [
+        sa.WindowEmbedding(start_sec=i * step, end_sec=(i + 1) * step, vector=v)
+        for i, v in enumerate(vectors)
+    ]
+
+
+def segment(segment_id: str, duration: float, vectors: list[np.ndarray]) -> sa.SegmentWindows:
+    return sa.SegmentWindows(
+        segment_id=segment_id,
+        duration_sec=duration,
+        windows=tuple(windows_of(vectors, duration)),
+    )
+
+
+class PlanWindowsTests(unittest.TestCase):
+    # 窓の切り方(短い区間・長い区間・無効値)を確認する。
+
+    def test_short_segment_becomes_single_window(self) -> None:
+        self.assertEqual(sa.plan_windows(1.0), [(0.0, 1.0)])
+
+    def test_long_segment_uses_overlapping_windows_and_covers_tail(self) -> None:
+        windows = sa.plan_windows(4.0)
+        self.assertGreater(len(windows), 2)
+        self.assertEqual(windows[0][0], 0.0)
+        self.assertAlmostEqual(windows[-1][1], 4.0)
+        for start, end in windows:
+            self.assertAlmostEqual(end - start, sa.WINDOW_SEC, places=6)
+        # 隣り合う窓は重なる(重複窓)。
+        self.assertLess(windows[1][0], windows[0][1])
+
+    def test_invalid_duration_returns_no_windows(self) -> None:
+        self.assertEqual(sa.plan_windows(0.0), [])
+        self.assertEqual(sa.plan_windows(-1.0), [])
+        self.assertEqual(sa.plan_windows(float("nan")), [])
+
+
+class ClusterTests(unittest.TestCase):
+    # 平均連結クラスタの結果と決定性を確認する。
+
+    def test_two_groups_are_separated(self) -> None:
+        matrix = np.stack([SPEAKER_A, noisy(SPEAKER_A, 1), SPEAKER_B, noisy(SPEAKER_B, 2)])
+        labels = sa.cluster_average_linkage(matrix, threshold=0.30)
+        self.assertEqual(labels[0], labels[1])
+        self.assertEqual(labels[2], labels[3])
+        self.assertNotEqual(labels[0], labels[2])
+        # ラベルは最初に現れた要素の順に0から振られる(決定的)。
+        self.assertEqual(labels[0], 0)
+
+    def test_single_item_gets_label_zero(self) -> None:
+        labels = sa.cluster_average_linkage(np.stack([SPEAKER_A]), threshold=0.30)
+        self.assertEqual(labels.tolist(), [0])
+
+
+class MembershipTests(unittest.TestCase):
+    # 所属判定の境界(同点・僅差・明確)を確認する。
+
+    def test_clear_membership_is_assigned(self) -> None:
+        decision = sa.decide_membership(
+            SPEAKER_A, own_label=0, centroids={0: SPEAKER_A, 1: SPEAKER_B}
+        )
+        self.assertEqual(decision.kind, "assigned")
+        self.assertIsNotNone(decision.cluster_margin)
+        self.assertGreater(decision.cluster_margin, 0.5)
+
+    def test_tie_between_two_centroids_is_review(self) -> None:
+        midpoint = unit([1.0, 1.0, 0.0])
+        decision = sa.decide_membership(
+            midpoint, own_label=0, centroids={0: SPEAKER_A, 1: SPEAKER_B}
+        )
+        self.assertEqual(decision.kind, "review")
+        self.assertIn("tied_score", decision.reasons)
+
+    def test_small_margin_is_review(self) -> None:
+        # 2つの中心にほぼ等距離なベクトルは僅差として確定しない。
+        near_midpoint = unit([1.0, 0.98, 0.0])
+        decision = sa.decide_membership(
+            near_midpoint, own_label=0, centroids={0: SPEAKER_A, 1: SPEAKER_B}
+        )
+        self.assertEqual(decision.kind, "review")
+        self.assertIn("small_margin", decision.reasons)
+
+    def test_single_cluster_has_no_margin_and_is_assigned(self) -> None:
+        decision = sa.decide_membership(SPEAKER_A, own_label=0, centroids={0: SPEAKER_A})
+        self.assertEqual(decision.kind, "assigned")
+        self.assertIsNone(decision.cluster_margin)
+
+
+class OverlapAndLowInfoTests(unittest.TestCase):
+    # 二人の重なり疑い・低情報区間がレビュー候補へ回ることを確認する。
+
+    def test_two_speaker_overlap_is_review_candidate(self) -> None:
+        # 窓ごとに話者Aと話者Bが入れ替わる区間は重なりとして扱う。
+        vectors = [SPEAKER_A, SPEAKER_B, SPEAKER_A, SPEAKER_B]
+        result = sa.analyze_segment_embeddings([segment("seg_overlap", 6.0, vectors)])
+        self.assertEqual(result["assignments"], [])
+        self.assertEqual(len(result["review_candidates"]), 1)
+        candidate = result["review_candidates"][0]
+        self.assertEqual(candidate["segment_id"], "seg_overlap")
+        self.assertIn("overlap_suspected", candidate["reasons"])
+
+    def test_low_information_short_segment_is_review_candidate(self) -> None:
+        result = sa.analyze_segment_embeddings([segment("seg_short", 0.5, [SPEAKER_A])])
+        self.assertEqual(result["assignments"], [])
+        self.assertEqual(result["review_candidates"][0]["reasons"], ["low_information"])
+
+    def test_segment_without_windows_is_low_information(self) -> None:
+        empty = sa.SegmentWindows(segment_id="seg_empty", duration_sec=3.0, windows=())
+        result = sa.analyze_segment_embeddings([empty])
+        self.assertEqual(result["review_candidates"][0]["reasons"], ["low_information"])
+
+
+class AnalyzeSegmentEmbeddingsTests(unittest.TestCase):
+    # 二人・長短・同一話者の区間を合成埋め込みで通して、出力契約を確認する。
+
+    def build_two_speakers(self) -> list[sa.SegmentWindows]:
+        long_a = [noisy(SPEAKER_A, i) for i in range(6)]
+        long_a_2 = [noisy(SPEAKER_A, 10 + i) for i in range(5)]
+        short_b = [noisy(SPEAKER_B, 20 + i) for i in range(2)]
+        long_b = [noisy(SPEAKER_B, 30 + i) for i in range(6)]
+        return [
+            segment("seg_a1", 6.0, long_a),
+            segment("seg_a2", 4.0, long_a_2),
+            segment("seg_b_short", 2.0, short_b),
+            segment("seg_b1", 6.0, long_b),
+        ]
+
+    def test_two_speakers_are_separated_with_contract_fields(self) -> None:
+        result = sa.analyze_segment_embeddings(self.build_two_speakers())
+        by_segment = {item["segment_id"]: item for item in result["assignments"]}
+        self.assertEqual(by_segment["seg_a1"]["speaker_id"], by_segment["seg_a2"]["speaker_id"])
+        self.assertEqual(
+            by_segment["seg_b_short"]["speaker_id"], by_segment["seg_b1"]["speaker_id"]
+        )
+        self.assertNotEqual(by_segment["seg_a1"]["speaker_id"], by_segment["seg_b1"]["speaker_id"])
+        self.assertEqual(len(result["speakers"]), 2)
+
+        for item in result["assignments"]:
+            self.assertEqual(item["score_kind"], "cosine_similarity_clamped")
+            self.assertEqual(item["calibration_status"], "uncalibrated")
+            self.assertGreaterEqual(item["confidence"], 0.0)
+            self.assertLessEqual(item["confidence"], 1.0)
+            self.assertIn("duration_sec", item)
+            self.assertIn("cluster_margin", item)
+
+    def test_speaker_duration_is_sum_of_assigned_segments(self) -> None:
+        result = sa.analyze_segment_embeddings(self.build_two_speakers())
+        speaker_id = next(
+            a["speaker_id"] for a in result["assignments"] if a["segment_id"] == "seg_a1"
+        )
+        speaker_a = next(s for s in result["speakers"] if s["speaker_id"] == speaker_id)
+        self.assertAlmostEqual(speaker_a["total_duration_sec"], 10.0, places=6)
+        self.assertEqual(speaker_a["usable_duration_sec"], speaker_a["total_duration_sec"])
+
+    def test_empty_input_returns_contract_with_empty_review(self) -> None:
+        result = sa.analyze_segment_embeddings([])
+        self.assertEqual(result["speakers"], [])
+        self.assertEqual(result["assignments"], [])
+        self.assertEqual(result["review_candidates"], [])
+
+
+class AnalyzeSpeakersWiringTests(unittest.TestCase):
+    # 音声読込と窓埋め込みの注入点を通したpayloadからの結果を確認する(音声・モデルは使わない)。
+
+    def test_injected_loader_and_embedder_drive_windows(self) -> None:
+        # 各区間の先頭サンプルを話者コードにし、embedderはそれを話者ベクトルへ変換する。
+        codes = {"seg_1": 0.0, "seg_2": 1.0, "seg_3": 0.0}
+        durations = {"seg_1": 4.0, "seg_2": 4.0, "seg_3": 4.0}
+        vectors_by_code = {0.0: SPEAKER_A, 1.0: SPEAKER_B}
+
+        def loader(path: str) -> np.ndarray:
+            segment_id = path.split("/")[-1].removesuffix(".wav")
+            return np.full(
+                int(durations[segment_id] * sa.SAMPLE_RATE), codes[segment_id], dtype=np.float32
+            )
+
+        def embedder(samples: np.ndarray) -> np.ndarray:
+            return vectors_by_code[float(samples[0])]
+
+        payload = {
+            "stage_version": "test",
+            "segments": [
+                {"segment_id": sid, "audio_path": f"/x/{sid}.wav", "duration_sec": durations[sid]}
+                for sid in ("seg_1", "seg_2", "seg_3")
+            ],
+        }
+        result = sa.analyze_speakers(payload, loader=loader, embedder=embedder)
+        by_segment = {item["segment_id"]: item["speaker_id"] for item in result["assignments"]}
+        self.assertEqual(by_segment["seg_1"], by_segment["seg_3"])
+        self.assertNotEqual(by_segment["seg_1"], by_segment["seg_2"])
+        self.assertEqual(result["stage_version"], "test")
+        self.assertEqual(result["review_candidates"], [])
+
+    def test_analyze_speakers_without_segments_returns_empty_contract(self) -> None:
+        result = sa.analyze_speakers({"stage_version": "test", "segments": []})
+        self.assertEqual(result["review_candidates"], [])
+        self.assertEqual(result["excluded_segment_ids"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

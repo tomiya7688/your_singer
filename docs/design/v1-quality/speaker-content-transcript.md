@@ -52,6 +52,43 @@ Speaker / Content / Text / Phoneme の仮説と来歴を保存
 
 数値はフォーマットの**例示値**であり実際の合否閾値ではない。閾値は校正用素材で評価する。
 
+### 1.1 実装状況（Q05 / #122）
+
+本節は `speaker_analysis.py` の複数窓化と `SpeakerAnalysisRecord` の拡張を記述します。合成データによる単体テストだけで確認しており、Q00の話者正解での評価と実音声での確認は未実施です。
+
+**実装したこと**
+
+- 区間を1.5秒の窓に0.75秒ずつずらして分け、窓ごとに埋め込みを取ります（`plan_windows`）。末尾は区間の終わりに届く窓を1つ足します。
+- 区間の代表ベクトルは窓埋め込みの正規化済み平均です。区間のクラスタは cos距離の平均連結（打ち切り距離0.30）で作ります。sklearn とtorchは遅延importに変え、計算部はnumpyだけで動きます。
+- 次の区間は話者へ確定せず `review_candidates` に理由付きで回します。
+  - `low_information`: 1.0秒未満、または窓が無い区間です。
+  - `overlap_suspected`: 窓同士の最大cos距離が0.50以上の区間です。二人の重なりの疑いとして扱い、単一話者の純教師データにしません。
+  - `tied_score`: 最も近い他の話者中心との距離差が0（同点）です。
+  - `small_margin`: 距離差が0.02未満です。
+  - `not_nearest_centroid`: 所属した話者中心が最近傍ではありません。
+- 確定した区間の `assignments` には次の値を保存します。
+  - `score_kind`: `cosine_similarity_clamped` です。
+  - `calibration_status`: `uncalibrated` です。
+  - `cluster_margin`: 最近傍他話者との距離差です。単一話者ならnullです。
+  - `duration_sec`: 区間長です。
+  - `confidence` は従来どおり 1 - cos距離 のclampです。正解確率ではありません。
+- 旧schemaの記録は `ScoreKind` などの既定値で読みます。旧データは `cosine_similarity_clamped` と `uncalibrated` として扱われます。
+
+**手動修正の保持（再解析時）**
+
+- 再解析は前回の保存結果を読み、手動の区間除外を和集合で残します。
+- 手動の話者統合は `MergeHistory` の `merged_segment_ids` を使って、同じ区間の集まりとして再適用します。統合先は新しい解析で最も多くの区間を持つ話者にまとめます。
+- `merged_segment_ids` の無い旧統合記録は、前回の割当のうち統合先だった区間を使います。
+- 統合後の合計時間は割当の `duration_sec` から求め直します。
+- 実装は `SpeakerManualOverridePolicy.Apply` です。
+
+**未実施・未決定**
+
+- 第2 speaker encoder は導入していません。本Issueで導入するかは正本に無いためです。導入する場合は D-21 のゲートを通します。
+- 閾値（0.30・0.02・0.50、窓長1.5秒）は暫定値です。Q00 の話者正解で校正していません。
+- 違う話者の混入率が Baseline より悪化しないことは未検証です。talk/singing 差と別録音照合も未評価です。
+- 手動の話者ごとの選択フラグ（`user_selected`）は再解析では引き継ぎません。
+
 ## 2. Speech/Singing分類
 
 現行 `content_classification.py` はpitch比率・pitch安定性・有声持続等をルールで合成。ラップ、詠唱、語り調、揺れの少ない歌唱、伴奏付きMCでは境界が曖昧。
