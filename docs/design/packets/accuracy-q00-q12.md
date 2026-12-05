@@ -81,6 +81,15 @@
 - 解消([candidate-audio-routing.md §2](../v1-quality/candidate-audio-routing.md)): `offset_samples` と `scale_num`/`scale_den` の組。区間ごとの対応表は正本に無い。
 - 解消([candidate-audio-routing.md §2](../v1-quality/candidate-audio-routing.md)): `source id + parent hash + method + model version + settings` で決定的に生成し、保存順・表示順に依存させない。既存IDを使い回さない。JSON例の `raw-0` は例示。
 
+### #230 歌声分離の出力を実行のたびに同じにする
+
+- 目的: 同じ入力の歌声分離結果が毎回同じになるようにし、候補のhash（#118/#119）を安定させる。
+- 実装: `vocal_separation.py` の `DemucsVocalSeparator.separate_vocals` が、分離の間だけ乱数の種を `DEMUCS_RANDOM_SEED`（230）に固定し、終了後（失敗時も）に呼び出し元の乱数状態を戻す。`shifts=1` と Demucs のモデル・回数は変えない。
+- 固定仕様: 乱数の種 230（worker の定数）。Demucs 4.0.1 の `shifts` はずらし量を Python の `random` で決めるため、この種で固定される。
+- 検証（本環境・Linux・偽のDemucs）: `tests/worker/test_vocal_separation.py` 5件。同じ入力の2回の出力が一致すること、呼び出し元の乱数状態が分離の前後（失敗時も）で変わらないこと、偽の出力が乱数に依存すること（試験の有効性）、種の定数。種の固定行を外すと同一入力の試験が失敗することを確認した。
+- 未実施: 実 Demucs を公開合成素材3件で実行し、出力hashが種を固定した Baseline と一致すること。本環境には torch と demucs が無く、実行していない。この完了条件は未達。
+- 非目標: `shifts` の回数、モデル、分離品質の変更。
+
 ### #119 Q02 前処理を素材条件で分岐しRaw/分離/軽整音の複数候補を生成する
 
 - 目的: 素材条件で分岐し、Raw/分離/軽整音の複数候補を生成する。
