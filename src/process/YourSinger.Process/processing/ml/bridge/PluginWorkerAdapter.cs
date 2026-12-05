@@ -10,13 +10,14 @@ public sealed record PluginArtifact(string Path, string Sha256);
 public sealed record PluginExecutionResult(string ProviderId, string OperationId, IReadOnlyList<PluginArtifact> Artifacts);
 
 // {
-//   責務: [PluginWorkerAdapter: 有効化された第三者Providerの宣言済みoperationだけを、既存のMlWorkerClient経由で実行する]
+//   責務: [PluginWorkerAdapter: 有効化された第三者Providerの宣言済みoperation・段階だけを、既存のMlWorkerClient経由で実行する]
 //   フィールド: [_registry: 登録簿, _timeout: 1回の実行の上限, _clientFactory: 実行ファイルからクライアントを作る関数]
-//   処理: [1: 版・有効化・operation宣言・内容の不変を確認 2: 1起動1要求で実行 3: 応答の版・出力ファイルのhash・未宣言ファイルを検証]
+//   処理: [1: 版・有効化・operation宣言・段階(verb)宣言・内容の不変を確認 2: 1起動1要求で実行 3: 応答の版・operation・出力ファイルのhash・未宣言ファイル・書込み権限を検証]
 //   補足: [
 //     OS の sandbox は提供しない。要求権限は宣言との照合のみで、プロセスの権限を制限するものではない。
 //     取消・子プロセス回収は MlWorkerClient の共通実装(プロセスツリーのKill)を使う。
-//     MlWorkerClient の request 形式(request_id/command/payload)を再利用し、command に operation_id を入れる。
+//     MlWorkerClient の request 形式(request_id/command/payload)を再利用し、command に段階(verb)、payload に operation_id を入れる。
+//     段階は provider.json の verbs で宣言されたものだけ送る。execute 以外の段階の結果(能力情報など)は本Adapterでは保持しない。
 //   ]
 // }
 public sealed class PluginWorkerAdapter(
@@ -25,15 +26,64 @@ public sealed class PluginWorkerAdapter(
     private readonly Func<string, MlWorkerClient> _clientFactory = clientFactory ?? (path => new MlWorkerClient(path));
 
     // {
-    //   責務: [ExecuteAsync: Providerのoperationを実行し、出力ファイルを検証して返す]
+    //   責務: [ExecuteAsync: 宣言済みの execute 段階で operation を実行し、出力ファイルを検証して返す]
     //   引数: [providerRef: ジョブが保存した参照, operationId: 宣言済みのoperation, jobOutputDirectory: ジョブの出力先, input: operationへの入力]
     //   戻り値: [result: 検証済みの出力ファイル一覧]
-    //   エラー: [未登録・内容の変化・未有効化・未宣言operation・タイムアウト・応答の不正・hash不一致・未宣言ファイルで例外(成功扱いにしない)]
+    //   エラー: [InvokeAsync と同じ]
     // }
-    public async Task<PluginExecutionResult> ExecuteAsync(
+    public Task<PluginExecutionResult> ExecuteAsync(
         TrainingStrategyReference providerRef, string operationId, string jobOutputDirectory, object input,
+        CancellationToken cancellationToken = default) =>
+        InvokeAsync(providerRef, operationId, "execute", jobOutputDirectory, input, cancellationToken);
+
+    // {
+    //   責務: [InvokeAsync: 宣言済みの段階(probe/plan/execute/verify)でoperationを1回呼び、応答を検証して返す]
+    //   引数: [providerRef: ジョブが保存した参照, operationId: 宣言済みのoperation, verb: 段階名, jobOutputDirectory: ジョブの出力先, input: operationへの入力]
+    //   戻り値: [result: 検証済みの出力ファイル一覧(probe/plan では空になる)]
+    //   副作用: [jobOutputDirectory を作成し、Workerが書いた出力ファイルを読む]
+    //   エラー: [未登録・内容の変化・未有効化・未宣言operation/段階・タイムアウト・応答の不正・hash不一致・未宣言ファイル・書込み権限なしの出力で例外(成功扱いにしない)]
+    //   補足: [キャンセルは呼出し元のtokenをそのまま送出する。タイムアウトだけ TimeoutException にする]
+    // }
+    public async Task<PluginExecutionResult> InvokeAsync(
+        TrainingStrategyReference providerRef, string operationId, string verb, string jobOutputDirectory, object input,
         CancellationToken cancellationToken = default)
     {
+        var (entry, operation) = Authorize(providerRef, operationId, verb);
+        var providerId = entry.Provider.ProviderId;
+
+        Directory.CreateDirectory(jobOutputDirectory);
+        // 実行前の出力一覧。終了後の増分だけを宣言済みの出力と照合する。
+        var before = ListFiles(jobOutputDirectory);
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
+        JsonElement response;
+        try
+        {
+            response = await _clientFactory(entry.EntryPath).SendAsync(verb, new
+            {
+                protocol_version = TrainingProviderDescriptor.CurrentProtocolVersion, provider_id = providerId,
+                operation_id = operationId, operation_version = operation.Version,
+                permissions = entry.Provider.PermissionsRequested, job_output_dir = Path.GetFullPath(jobOutputDirectory), input
+            }, timeoutSource.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Provider {providerId} の operation {operationId}({verb}) が {timeout.TotalSeconds:0}秒以内に終わりませんでした。");
+        }
+        return Verify(entry, operationId, jobOutputDirectory, before, response);
+    }
+
+    // {
+    //   責務: [Authorize: 実行前に、版・有効化・operation・段階の宣言・内容の不変を順に確認する]
+    //   引数: [providerRef: ジョブの参照, operationId: 要求operation, verb: 要求段階]
+    //   戻り値: [entry: 登録済みProvider, operation: 宣言されたoperation]
+    //   エラー: [いずれかの確認に失敗すると InvalidOperationException(Workerを起動しない)]
+    // }
+    private (TrainingProviderEntry Entry, TrainingProviderOperation Operation) Authorize(
+        TrainingStrategyReference providerRef, string operationId, string verb)
+    {
+        if (!TrainingProviderDescriptor.AllowedVerbs.Contains(verb))
+            throw new InvalidOperationException($"未対応の段階(verb)です: {verb}");
         var providerId = providerRef.ProviderId
             ?? throw new InvalidOperationException("この戦略参照にはProviderがありません。");
         var entry = registry.Resolve(providerId, providerRef.ProviderVersion
@@ -43,29 +93,20 @@ public sealed class PluginWorkerAdapter(
             throw new InvalidOperationException($"Provider {providerId} は有効化されていません。出所を確認して有効にしてください。");
         var operation = entry.Provider.Operations.FirstOrDefault(x => x.OperationId == operationId)
             ?? throw new InvalidOperationException($"Provider {providerId} は operation {operationId} を宣言していません。");
+        if (!operation.Verbs.Contains(verb))
+            throw new InvalidOperationException($"Provider {providerId} の operation {operationId} は段階 {verb} を宣言していません。");
         TrainingProviderRegistry.EnsureUnchanged(entry);
-
-        Directory.CreateDirectory(jobOutputDirectory);
-        var before = ListFiles(jobOutputDirectory);
-        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        JsonElement response;
-        try
-        {
-            response = await _clientFactory(entry.EntryPath).SendAsync(operationId, new
-            {
-                protocol_version = TrainingProviderDescriptor.CurrentProtocolVersion, provider_id = providerId,
-                operation_id = operationId, operation_version = operation.Version,
-                permissions = entry.Provider.PermissionsRequested, job_output_dir = Path.GetFullPath(jobOutputDirectory), input
-            }, timeoutSource.Token);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException($"Provider {providerId} の operation {operationId} が {timeout.TotalSeconds:0}秒以内に終わりませんでした。");
-        }
-        return Verify(entry, operationId, jobOutputDirectory, before, response);
+        return (entry, operation);
     }
 
+    // {
+    //   責務: [Verify: Workerの応答と出力ファイルを、宣言と照合して成功として受け入れてよいか判定する]
+    //   引数: [entry: 登録済みProvider, operationId: 要求operation, jobOutputDirectory: 出力先, before: 実行前の出力一覧, response: Workerの結果]
+    //   戻り値: [result: 検証済みの出力一覧]
+    //   副作用: [出力ファイルを読んでhashを計算する]
+    //   エラー: [版・operation不一致、artifacts形式不正、書込み権限なしの出力、宣言外のファイル、hash不一致で InvalidDataException]
+    //   補足: [出力0件は正当な応答(probe/plan 等)として扱う]
+    // }
     private static PluginExecutionResult Verify(
         TrainingProviderEntry entry, string operationId, string jobOutputDirectory, HashSet<string> before, JsonElement response)
     {
@@ -86,6 +127,7 @@ public sealed class PluginWorkerAdapter(
                 throw new InvalidDataException($"Provider {providerId} のartifactの形式が不正です(path・sha256が必要)。");
             artifacts.Add(new PluginArtifact(path.GetString()!, sha.GetString()!.ToLowerInvariant()));
         }
+        // 書込み権限を宣言していないProviderの出力は、内容に関係なく受け入れない。
         if (artifacts.Count > 0 && !entry.Provider.PermissionsRequested.Contains("write_job_artifacts"))
             throw new InvalidDataException($"Provider {providerId} は write_job_artifacts を要求していないのに出力を返しました。");
 
@@ -105,6 +147,11 @@ public sealed class PluginWorkerAdapter(
         return new PluginExecutionResult(providerId, operationId, artifacts);
     }
 
+    // {
+    //   責務: [ListFiles: 出力先の下にあるファイルの完全パス一覧を返す]
+    //   引数: [directory: 出力先]
+    //   戻り値: [files: 完全パスの集合(大文字小文字を区別しない)]
+    // }
     private static HashSet<string> ListFiles(string directory) => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
         .Select(Path.GetFullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }

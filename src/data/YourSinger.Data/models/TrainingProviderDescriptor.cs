@@ -11,6 +11,9 @@ public sealed class TrainingProviderDescriptor
 
     public static readonly IReadOnlyList<string> AllowedPermissions = ["read_provided_artifacts", "write_job_artifacts"];
 
+    // operation が担当できる段階。宣言されていない段階の呼出しは実行前に拒否する。
+    public static readonly IReadOnlyList<string> AllowedVerbs = ["probe", "plan", "execute", "verify"];
+
     public required string SchemaVersion { get; init; }
     public required string ProviderId { get; init; }
     public required string Version { get; init; }
@@ -25,10 +28,17 @@ public sealed class TrainingProviderDescriptor
     public required string LicenseFile { get; init; }
 }
 
+// {
+//   責務: [TrainingProviderOperation: Providerが実装するoperationの宣言(ID・版・担当する段階)を保持する]
+//   フィールド: [OperationId: 宣言されたoperation_id, Version: operationのSemVer版, Verbs: 担当する段階(probe/plan/execute/verify)]
+//   補足: [宣言されていない段階はWorkerへ送らない]
+// }
 public sealed class TrainingProviderOperation
 {
     public required string OperationId { get; init; }
     public required string Version { get; init; }
+    // provider.json の verbs(省略時は execute のみ)。AllowedVerbs の部分集合。
+    public IReadOnlyList<string> Verbs { get; init; } = ["execute"];
 }
 
 // resources.json の形式(要決定の暫定): {"files":[{"path":"相対パス","sha256":"64桁の16進"}]}。

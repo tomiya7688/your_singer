@@ -21,10 +21,11 @@ public sealed class TrainingProviderTests : IDisposable
     private static string Sha(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private static string Manifest(string id = "acme.provider", string version = "1.0.0", string permissions = """["write_job_artifacts"]""",
-        string protocol = "1", string entry = "worker.py", string extra = "", string resources = "") => $$"""
+        string protocol = "1", string entry = "worker.py", string extra = "", string resources = "",
+        string operations = """[{"operation_id":"acme.train","version":"1.0.0"}]""") => $$"""
         {"schema_version":"1","provider_id":"{{id}}","version":"{{version}}","protocol_version":"{{protocol}}",
          "display_name_ja":"テストProvider","runtime":{"kind":"external_process","entry":"{{entry}}"},
-         "operations":[{"operation_id":"acme.train","version":"1.0.0"}],"permissions_requested":{{permissions}},
+         "operations":{{operations}},"permissions_requested":{{permissions}},
          "license_file":"LICENSE.txt"{{resources}}{{extra}}}
         """;
 
@@ -46,6 +47,8 @@ public sealed class TrainingProviderTests : IDisposable
             artifact = write('a.txt', 'x'); artifact['sha256'] = '0' * 64; reply(dict(base, artifacts=[artifact]))
         elif mode == 'unexpected': a = write('a.txt', 'x'); write('extra.txt', 'y'); reply(dict(base, artifacts=[a]))
         elif mode == 'escape': reply(dict(base, artifacts=[dict(path='../outside.txt', sha256='0' * 64)]))
+        elif mode == 'crash': sys.exit(3)
+        elif mode == 'empty': reply(dict(base, artifacts=[]))
         else: reply(dict(base, artifacts=[write('a.txt', 'x')]))
         """;
 
@@ -87,6 +90,8 @@ public sealed class TrainingProviderTests : IDisposable
     [InlineData("entry_absolute")]
     [InlineData("unknown_field")]
     [InlineData("builtin_id")]
+    [InlineData("unknown_verb")]
+    [InlineData("unknown_api_version")]
     public void InvalidManifests_AreRejectedIndividually(string kind)
     {
         var manifest = kind switch
@@ -96,6 +101,10 @@ public sealed class TrainingProviderTests : IDisposable
             "entry_parent" => Manifest(entry: "../outside.exe"),
             "entry_absolute" => Manifest(entry: "C:/Windows/x.exe"),
             "unknown_field" => Manifest(extra: ",\"unknown\":1"),
+            // 未対応の段階を黙って無視せず、宣言ごと拒否する。
+            "unknown_verb" => Manifest(operations: """[{"operation_id":"acme.train","version":"1.0.0","verbs":["train_forever"]}]"""),
+            // operation単位の未知の項目(API版の取り違えを含む)も拒否する。
+            "unknown_api_version" => Manifest(operations: """[{"operation_id":"acme.train","version":"1.0.0","api_version":"9"}]"""),
             _ => Manifest(id: "builtin.evil")
         };
         var registry = new TrainingProviderRegistry();
@@ -176,6 +185,104 @@ public sealed class TrainingProviderTests : IDisposable
         await Assert.ThrowsAsync<TimeoutException>(() => Adapter(registry, 2)
             .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-hang"), new { mode = "hang" }, TestProject.Token));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task WorkerCrash_IsAFailure_AndOtherProvidersStillRun()
+    {
+        var registry = new TrainingProviderRegistry();
+        var crashing = registry.Register(MakeProvider("crash")).Entry!;
+        var healthy = registry.Register(MakeProvider("healthy", Manifest(id: "acme.second"))).Entry!;
+        registry.Enable("acme.provider", "1.0.0", crashing.Origin);
+        registry.Enable("acme.second", "1.0.0", healthy.Origin);
+        var adapter = Adapter(registry);
+
+        // 異常終了は成功扱いにせず、登録と有効化の状態も変えない。
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
+            Ref(crashing), "acme.train", Path.Combine(_root, "job-crash"), new { mode = "crash" }, TestProject.Token));
+        var ok = await adapter.ExecuteAsync(Ref(healthy), "acme.train", Path.Combine(_root, "job-healthy"), new { mode = "ok" }, TestProject.Token);
+        Assert.Single(ok.Artifacts);
+        Assert.Equal(2, registry.Entries.Count(x => x.Enabled));
+    }
+
+    [Fact]
+    public async Task Cancellation_StopsTheWorker_AndIsNotReportedAsTimeout()
+    {
+        var (registry, entry) = Enabled("cancel");
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(TestProject.Token);
+        cancel.CancelAfter(TimeSpan.FromSeconds(1));
+        var started = DateTime.UtcNow;
+        // 呼出し元の取消は、タイムアウト(TimeoutException)ではなく取消として返す。
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Adapter(registry, 20)
+            .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-cancel"), new { mode = "hang" }, cancel.Token));
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task DisablingAProvider_StopsItsExecution()
+    {
+        var (registry, entry) = Enabled("disable");
+        var adapter = Adapter(registry);
+        await adapter.ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-disable-1"), new { mode = "ok" }, TestProject.Token);
+        registry.Disable("acme.provider", "1.0.0");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
+            Ref(entry), "acme.train", Path.Combine(_root, "job-disable-2"), new { mode = "ok" }, TestProject.Token));
+    }
+
+    [Fact]
+    public async Task ResourceOrWorkerRemovedAfterEnable_IsRefusedNotSkipped()
+    {
+        const string resources = ",\"resource_manifest\":\"resources.json\"";
+        var good = $$"""{"files":[{"path":"model.bin","sha256":"{{Sha("weights")}}"}]}""";
+        var registry = new TrainingProviderRegistry();
+        var resourceDir = MakeProvider("resource-gone", Manifest(resources: resources), resourcesJson: good);
+        var withResource = registry.Register(resourceDir).Entry!;
+        // 同じ(id, version)を避けるため、実行ファイルの欠損は別のProviderで確認する。
+        var entryDir = MakeProvider("entry-gone", Manifest(id: "acme.second"));
+        var withoutWorker = registry.Register(entryDir).Entry!;
+        registry.Enable("acme.provider", "1.0.0", withResource.Origin);
+        var adapter = Adapter(registry);
+
+        // 資源の欠損は、資源なしで続行せず実行を拒否する。
+        File.Delete(Path.Combine(resourceDir, "model.bin"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
+            Ref(withResource), "acme.train", Path.Combine(_root, "job-res"), new { mode = "ok" }, TestProject.Token));
+
+        // 実行ファイルの欠損も同様に拒否する。
+        registry.Enable("acme.second", "1.0.0", withoutWorker.Origin);
+        File.Delete(Path.Combine(entryDir, "worker.py"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
+            Ref(withoutWorker), "acme.train", Path.Combine(_root, "job-entry"), new { mode = "ok" }, TestProject.Token));
+    }
+
+    [Fact]
+    public async Task VerbsAreLimitedToTheDeclaredOnes()
+    {
+        var registry = new TrainingProviderRegistry();
+        var entry = registry.Register(MakeProvider("verbs", Manifest(permissions: "[]",
+            operations: """[{"operation_id":"acme.train","version":"1.0.0","verbs":["probe"]}]"""))).Entry!;
+        registry.Enable("acme.provider", "1.0.0", entry.Origin);
+        var adapter = Adapter(registry);
+
+        // 宣言された probe は、書込みなしの空の応答として受け入れる。
+        var probe = await adapter.InvokeAsync(Ref(entry), "acme.train", "probe", Path.Combine(_root, "job-probe"), new { mode = "empty" }, TestProject.Token);
+        Assert.Empty(probe.Artifacts);
+        // 宣言していない段階は、Workerを起動せずに拒否する。
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.InvokeAsync(
+            Ref(entry), "acme.train", "execute", Path.Combine(_root, "job-exec"), new { mode = "empty" }, TestProject.Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.InvokeAsync(
+            Ref(entry), "acme.train", "train_forever", Path.Combine(_root, "job-x"), new { mode = "empty" }, TestProject.Token));
+    }
+
+    [Fact]
+    public async Task OutputWithoutWritePermission_IsRefused()
+    {
+        var registry = new TrainingProviderRegistry();
+        var entry = registry.Register(MakeProvider("readonly", Manifest(permissions: "[]"))).Entry!;
+        registry.Enable("acme.provider", "1.0.0", entry.Origin);
+        // 書込みを宣言していないProviderが出力を返しても、成功として受け入れない。
+        await Assert.ThrowsAsync<InvalidDataException>(() => Adapter(registry).ExecuteAsync(
+            Ref(entry), "acme.train", Path.Combine(_root, "job-readonly"), new { mode = "ok" }, TestProject.Token));
     }
 
     [Fact]
