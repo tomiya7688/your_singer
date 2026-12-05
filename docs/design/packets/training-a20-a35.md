@@ -149,6 +149,32 @@
 - 要決定: F0 追従・破綻の測定指標と閾値(設計正本は「測定できる範囲」)。
 - 解消(D-15 暫定): v1 では手動で記録する(環境・手順・結果)。自動化は将来。
 
+#### #104 実装・検証記録（CPU、2026-12-05 時点）
+
+- 結論: 歌唱モデル（acoustic・duration・pitch・variance）の実レンダリングとOpenUtau実機検証は**未実施**。実推論の入力に使える公開の歌唱モデルを見つけられなかったため。CPUで実行できたのは、公開ボコーダ（下記）を合成メル入力で動かす範囲だけ。
+- 声の素材: 使っていない。学習データ・歌詞は入れていない。
+- 探索（Hugging Face API、`/api/models?search=`）: `diffsinger`、`opencpop`、`singing-voice-synthesis`、`svs`、`acoustic`、`pc-nsf-hifigan`、`singing voice`、author=`openvpi`/`DiffSinger`（0件）。DiffSinger形式（OpenUtauのONNX一式）の歌唱モデルは見つからなかった。ESPnet系は別アーキテクチャのためOpenUtau互換の対象外。GitHub Releaseは proxy で 403（取得不可）。
+- ボコーダの候補とライセンス（NOTICE・LICENSE本文で確認）:
+  - `AEmotionStudio/openvpi-pc-nsf-hifigan-2025-02`: CC BY-NC-SA 4.0（LICENSE.txt・SOURCE.txt）。**使用**（ローカル検証のみ。配布しない）。
+  - `Nevertree/PC-NSF-HIFIGAN`: カードは `apache-2.0` だが、NOTICE.txt は重みを CC BY-NC-SA 4.0 と記す。矛盾があるため**不使用**。
+  - `DanielMarius/dms-nsf-hifigan-44-1k-hop512-128bin-2024-02`: カードは `UNKNOWN`、NOTICE は CC BY-NC-SA 4.0。出所も不明のため**不使用**。
+- 保存先: `artifacts/diffsinger-models/`（Git無視）。
+- 実行（CPU、sbv2-venv の onnxruntime）: `artifacts/diffsinger-models/render-check/synthetic_mel_220hz.json`。入力は 220Hz の倍音音から config どおりの log10 メル（44.1kHz・hop512・128bin）と定数 F0。出力 173 フレーム、88576 サンプル、CPU 0.63 秒。非無音 1.0、有声一致 0.977、誤差中央値 4.44 cent、F0 追従 合格、NaN・Inf なし。
+- 実装（TDD）:
+  - `your_singer_ml/singing_render_check.py`（新規）: 出力WAVを目標F0と照合する `measure_render`。WAV不正・非16bit・サンプルレート不一致は不合格。無音は `mostly_silent`、追従外れは `f0_tracking_failed`。測れない項目は合格にしない。閾値（一致率 0.8、誤差 50 cent、非無音 0.5、有声判定 0.6）は暫定。
+  - `tests/worker/test_singing_render_check.py`（新規）: 6件。合成音で合格・半音ずれ・無音・非WAV・サンプルレート不一致・無声フレームの除外を確認。
+  - `tests/YourSinger.Process.Tests/DiffSingerExportTests.cs`: 必須サブモデル欠損（acoustic・dur・linguistic・vocoder.yaml）と空の phonemes の不合格を、実エクスポート結果から確認する4件を追加。
+- 実行コマンドと結果:
+  - `PYTHONPATH=src/process/YourSinger.Process/processing/ml/worker <sbv2-venv>/bin/python -m unittest discover -s tests/worker`: 222 件、OK（skipped 1）。
+  - `dotnet test tests/YourSinger.Process.Tests/YourSinger.Process.Tests.csproj --configuration Release --nologo --filter "FullyQualifiedName~DiffSingerExportTests" -- RunConfiguration.MaxCpuCount=1`: 6 件、合格。
+  - `uv tool run --from ruff==0.14.2 ruff format` と `ruff check`: 対象2ファイル、合格。
+- 未検証（ここで確認していない）:
+  - OpenUtau 0.1.565 での読込・音声生成（OpenUtau 実機がこの環境に無い。互換成功とは表示しない）。
+  - 学習に使っていない歌詞＋音符の歌唱レンダリング（歌唱モデルが無いため）。
+  - 音素・音声の破綻の測定（今回は測定器を作っただけで、実出力には当てていない）。
+  - `SingingInferenceVerifier` と `verification.json`（inference と external_compatibility を分けて保存する部分）は未実装。
+  - 上の閾値は暫定。本文の「測定できる範囲」の基準は未決定のまま。
+
 ### #105 A26 複数Checkpointを比較して最良候補と根拠を保存する
 
 - 目的: 複数 checkpoint を実測指標で比較し、最良候補と根拠を保存する。
