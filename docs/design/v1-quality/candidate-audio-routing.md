@@ -24,7 +24,7 @@ Source (immutable)
 
 ## 2. ワークスペース保存契約(schema 1)
 
-保存先は`metadata/audio-candidates/<source-id>.json`です(原本`sources/`と既存の`separated/`・`cleaned/`の名前は変えません)。型と保存・検証は実装済みです。前処理から記録を作る接続は#118の後続の変更で行います。
+保存先は`metadata/audio-candidates/<source-id>.json`です(原本`sources/`と既存の`separated/`・`cleaned/`の名前は変えません)。型、保存・検証、前処理からの記録は実装済みです。
 
 ```json
 {
@@ -57,7 +57,7 @@ Source (immutable)
 ```
 
 - 時間対応は`基準標本位置 = offset_samples + 候補標本位置 × scale_num ÷ scale_den`です。比は基準と候補の標本化周波数を約分した値です。
-- `coverage`が`full`の候補は親の全区間と一致し、`slice`は親の区間内に収まる必要があります。親が無い候補は基準音声が親です。端数は基準と候補の1標本ずつまで認めます。手元の素材4件では、分離後(44.1 kHz)を48 kHzへ換算した長さと整音後の長さの差は0〜1標本でした。
+- `coverage`が`full`の候補は親の全区間と一致し、`slice`は親の区間内に収まる必要があります。親が無い候補は基準音声が親です。端数は基準と候補の1標本ずつまで認めます。手元の素材4件では、分離後(44.1 kHz)を48 kHzへ換算した長さと整音後の長さの差は0〜1標本でした。合成音4件(48 kHz、約3〜12秒)をDemucs 4.0.1で分離した場合、抽出音声との差は48 kHz換算で0.06〜0.96標本でした。
 - 候補IDは`source_id`、親音声(無ければ基準音声)のhash、生成方法、モデル名と版、設定hash、時間対応から決めます。保存順や表示順に依存しません。
 - `revision_status`は`recorded`、`legacy_unknown`(旧記録でモデル版が分からない)、`not_applicable`(モデル不使用)です。版を推測で埋めません。
 - パスは作業領域からの相対パスだけを保存します。領域外、絶対パス、リンク先が領域外のものは拒否します。作業領域を複製しても記録は有効です。リンクは行き先の途中も1段ずつ確認します。検査の後で別の処理がリンクを差し替える場合は防げません(作業領域へ書ける利用者は信頼する前提です)。浮動小数のWAVは32bitか64bit、拡張形式はsubformatがPCMか浮動小数のものだけを受け付けます。
@@ -67,7 +67,17 @@ Source (immutable)
 - 評価値(`metrics`)と用途別の選択(`task_decisions`)は、それを計算する後続Issue(#119、#122以降)で項目を追加します。
 - 可聴音の喪失の判定は含みません(#119)。
 
-実装: `AudioCandidateManifest`、`AudioCandidateManifestRepository`、`processing/audio/candidates/`(ID・時間対応・WAVヘッダ・パス・検証)。試験: `AudioCandidateManifestTests`。
+前処理(`AudioPreprocessingService`)は次のように記録します。
+
+- 基準音声は抽出音声です。候補は抽出音声そのもの(`raw`)、分離(`vocal_separation`、親は`raw`)、整音(`denoise_normalize`、親は分離)の3件です。区間分割の音声は候補に含めません。
+- workerは結果の`separation_model`で分離モデル名と版を返します。版は導入済みDemucsの版と同梱定義が挙げる重みのchecksum(例: `demucs-4.0.1:955717e8-8726e21a`)です。読み出せない場合は版を空にし、`legacy_unknown`にします。重みファイルの内容は毎回照合しません。
+- 設定hashは前処理の版、段階名、段階の処理版から作ります。整音のfilterを変える場合は処理版を上げます。
+- 同じ版の成功記録を再利用する場合はworkerを呼びません。記録が無ければ成果物から作り(版は`legacy_unknown`)、あれば再検証します。
+- 再検証で抽出音声か成果物の内容の変化(`canonical_invalid`、`hash_mismatch`、`header_mismatch`)が分かった場合は、再利用せずworkerで作り直します。抽出音声が無い場合は作り直せないため再利用し、進捗の文言で知らせます。候補の記録を作る前に起きた変化は検出できません。
+- 作り直した場合は同じIDの候補を置き換え、他の候補は残します。上書きされた音声を指す候補は無効になります。
+- 記録の作成や検証に失敗しても前処理は成功のままにし、進捗の文言で知らせます。壊れた記録は上書きしません。前処理記録の形式と学習入力(整音音声)は変えていません。
+
+実装: `AudioCandidateRecorder`、`AudioCandidateManifest`、`AudioCandidateManifestRepository`、`processing/audio/candidates/`(ID・時間対応・WAVヘッダ・パス・検証)。試験: `AudioCandidateManifestTests`、`AudioCandidateRecordingTests`、`tests/worker/test_vocal_separation_model.py`。
 
 ## 3. 候補実行ポリシー
 

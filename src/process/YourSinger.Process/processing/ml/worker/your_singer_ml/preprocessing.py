@@ -81,12 +81,14 @@ def preprocess_audio(payload: dict) -> dict:
         "stage_version": stage_version,
         "raw_audio_path": _relative(input_path, workspace),
         "separated_audio_path": _relative(separated_path, workspace),
+        "separation_model": DemucsVocalSeparator.model_info(),
         "cleaned_audio_path": _relative(cleaned_path, workspace),
         "segments": segments,
         "quality": quality,
         "history": history,
         "error_message": None,
     }
+
 
 # {
 #   責務: [
@@ -99,6 +101,7 @@ def preprocess_audio(payload: dict) -> dict:
 # }
 def _separate_vocals(input_path: Path, output_path: Path) -> None:
     DemucsVocalSeparator.separate_vocals(input_path, output_path)
+
 
 # {
 #   責務: [_clean_audio: 歌声WAVへ帯域制限・ノイズ低減・音量正規化を適用する]
