@@ -120,6 +120,69 @@ public sealed class AudioCandidateRecordingTests : IDisposable
             (separation.ModelId, separation.ModelRevision, separation.RevisionStatus, separation.Status));
     }
 
+    // {
+    //   "責務": "FailedSeparationKeepsRawCandidatesAndReason: 分離が失敗しても原音側の候補と理由が残ることを確認する",
+    //   "処理": ["1: 分離の失敗を返す偽workerで前処理する", "2: 失敗の送出と記録を確認する"],
+    //   "引数": [],
+    //   "戻り値": []
+    // }
+    [Fact]
+    public async Task FailedSeparationKeepsRawCandidatesAndReason()
+    {
+        WriteAudio();
+        Write("cleaned_raw/src_a.wav", 48000, 48000);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunFakeWorkerAsync(
+            "'error_message':'分離に失敗','history':[" + HistoryEntry("denoise_normalize_raw", "cleaned_raw/src_a.wav") + "]"));
+        Assert.Contains("分離に失敗", error.Message);
+        var manifest = await LoadAsync();
+        Assert.Equal(["raw", "raw_denoise_normalize"], manifest.Candidates.Select(x => x.Method));
+        Assert.All(manifest.Candidates, x => Assert.Equal(CandidateStatus.Valid, x.Status));
+        Assert.Equal(manifest.Candidates[0].CandidateId, manifest.Candidates[1].ParentCandidateId);
+        var saved = await new AudioPreprocessingRepository().LoadAsync(Workspace, "src_a", Token);
+        Assert.Equal(("分離に失敗", null, null), (saved!.ErrorMessage, saved.SeparatedAudioPath, saved.CleanedAudioPath));
+    }
+
+    // {
+    //   "責務": "SilentSeparationIsInvalidAndOriginalStaysValid: 音のある原音から無音の分離が出た場合に分離候補だけを無効にする",
+    //   "処理": ["1: 原音に音を書き、分離は無音のままにする", "2: 失敗を返す偽workerで前処理する", "3: 状態と理由を確認する"],
+    //   "引数": [],
+    //   "戻り値": []
+    // }
+    [Fact]
+    public async Task SilentSeparationIsInvalidAndOriginalStaysValid()
+    {
+        WriteAudio();
+        var path = Path.Combine(_root, "extracted", "src_a.wav");
+        var bytes = await File.ReadAllBytesAsync(path, Token);
+        bytes[^1] = 0x10;
+        await File.WriteAllBytesAsync(path, bytes, Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RunFakeWorkerAsync(
+            "'error_message':'無音','history':[" + HistoryEntry("separation", "separated/src_a.wav") + "]"));
+        var candidates = (await LoadAsync()).Candidates;
+        Assert.Equal(CandidateStatus.Valid, candidates[0].Status);
+        Assert.Equal(["digital_silence"], candidates[1].InvalidReasons);
+    }
+
+    private static string HistoryEntry(string stage, string path) =>
+        "{'stage':'" + stage + "','version':'t','completed_at':'2026-01-01T00:00:00+00:00','output_path':'" + path + "'}";
+
+    // {
+    //   "責務": "RunFakeWorkerAsync: 固定の結果を返す偽workerで前処理する",
+    //   "処理": ["1: 結果の追加項目を埋め込んだPythonを起動する"],
+    //   "引数": ["fields: 結果へ追加するPythonの辞書項目"],
+    //   "戻り値": ["record: 前処理の記録"],
+    //   "エラー": ["前処理の失敗を送出する"]
+    // }
+    private Task<AudioPreprocessingRecord> RunFakeWorkerAsync(string fields)
+    {
+        var code = "import sys,json;r=json.loads(sys.stdin.readline());" +
+            "print(json.dumps({'request_id':r['request_id'],'status':'ok','result':{'source_id':'src_a'," +
+            "'stage_version':r['payload']['stage_version'],'raw_audio_path':'extracted/src_a.wav'," + fields + "}}))";
+        var python = Environment.GetEnvironmentVariable("YOURSINGER_TEST_PYTHON") ?? "python";
+        var service = new AudioPreprocessingService(new MlWorkerClient(python, ["-c", code]), new AudioPreprocessingRepository());
+        return service.ProcessAsync(Workspace, Source, cancellationToken: Token);
+    }
+
     private async Task<AudioCandidateManifest> LoadAsync() =>
         (await new AudioCandidateManifestRepository().LoadAsync(Workspace, "src_a", Token))!;
 

@@ -61,15 +61,20 @@ Source (immutable)
 - 候補IDは`source_id`、親音声(無ければ基準音声)のhash、生成方法、モデル名と版、設定hash、時間対応から決めます。保存順や表示順に依存しません。
 - `revision_status`は`recorded`、`legacy_unknown`(旧記録でモデル版が分からない)、`not_applicable`(モデル不使用)です。版を推測で埋めません。
 - パスは作業領域からの相対パスだけを保存します。領域外、絶対パス、リンク先が領域外のものは拒否します。作業領域を複製しても記録は有効です。リンクは行き先の途中も1段ずつ確認します。検査の後で別の処理がリンクを差し替える場合は防げません(作業領域へ書ける利用者は信頼する前提です)。浮動小数のWAVは32bitか64bit、拡張形式はsubformatがPCMか浮動小数のものだけを受け付けます。
-- 検証は記録も音声も書き換えず、状態と理由を返します。理由は`file_missing`、`path_not_relative`、`path_invalid`、`path_outside_workspace`、`link_outside_workspace`、`not_wav`、`unsupported_format`、`no_format`、`no_data`、`empty`、`truncated`、`partial_frame`、`unreadable`、`header_mismatch`、`hash_mismatch`、`canonical_invalid`、`id_mismatch`、`duplicate_id`、`revision_status_mismatch`、`time_transform_mismatch`、`time_range_mismatch`、`parent_missing`、`parent_hash_mismatch`、`parent_cycle`、`parent_invalid`です。
+- 検証は記録も音声も書き換えず、状態と理由を返します。理由は`file_missing`、`path_not_relative`、`path_invalid`、`path_outside_workspace`、`link_outside_workspace`、`not_wav`、`unsupported_format`、`no_format`、`no_data`、`empty`、`truncated`、`partial_frame`、`unreadable`、`header_mismatch`、`hash_mismatch`、`canonical_invalid`、`id_mismatch`、`duplicate_id`、`revision_status_mismatch`、`time_transform_mismatch`、`time_range_mismatch`、`parent_missing`、`parent_hash_mismatch`、`parent_cycle`、`parent_invalid`、`digital_silence`です。
 - 保存は`.lock`ファイルで排他し、固有名の一時ファイルへ書き切ってから置き換えます。追記は読込から保存まで排他する`UpdateAsync`を使います。壊れた記録は内容の不正として報告します。この記録が無い旧プロジェクトは「未作成」として扱い、`AudioPreprocessingRecord`の形式は変えません。
 - 原素材と旧派生音声は消しません。無効な候補も理由と一緒に残します。
 - 評価値(`metrics`)と用途別の選択(`task_decisions`)は、それを計算する後続Issue(#119、#122以降)で項目を追加します。
-- 可聴音の喪失の判定は含みません(#119)。
+- 分離候補(`vocal_separation`)が完全な無音で、親に音がある場合は`digital_silence`として無効にします。完全な無音は閾値を使わずに判定できる唯一の喪失です。小さすぎる音や声の欠けの判定は、#117のBaseline測定後に基準を定めます(D-23)。
 
 前処理(`AudioPreprocessingService`)は次のように記録します。
 
-- 基準音声は抽出音声です。候補は抽出音声そのもの(`raw`)、分離(`vocal_separation`、親は`raw`)、整音(`denoise_normalize`、親は分離)の3件です。区間分割の音声は候補に含めません。
+- 基準音声は抽出音声です。候補は抽出音声そのもの(`raw`)、分離(`vocal_separation`、親は`raw`)、整音(`denoise_normalize`、親は分離)、原音の軽整音(`raw_denoise_normalize`、親は`raw`、保存先は`cleaned_raw/`)です。区間分割の音声は候補に含めません。
+- 原音の軽整音は分離より先に作ります。失敗しても前処理は続け、進捗の文言で知らせます。
+- 分離以降(分離、無音の確認、整音、区間分割、品質分析)が失敗した場合、workerは`error_message`を持つ結果を返します。分離と整音のパスは空にし、原音や混合音声を代わりに入れません。前処理は作れた候補と理由を記録してから、呼び出し元へ失敗を送出します。
+- 既定の出力(`cleaned_audio_path`、学習元)は分離後の整音のままです。原音の軽整音は比較用の候補で、選択は#121で定めます。
+- 前処理の版は上げません。版を上げると既存プロジェクトの全素材でDemucsを再実行するためです。以前の成功記録を再利用する素材には原音の軽整音がなく、作り直した時点で追加します。
+- 実測(2026-12-05、合成音8.0秒・48 kHz、Demucs 4.0.1、CPU版torch): 原音の軽整音の長さは原音と同じ384333標本でした。完全な無音の入力ではDemucsが失敗し(AssertionError)、原音の軽整音と理由が残りました。実際の歌唱素材では未確認です。
 - workerは結果の`separation_model`で分離モデル名と版を返します。版は導入済みDemucsの版と同梱定義が挙げる重みのchecksum(例: `demucs-4.0.1:955717e8-8726e21a`)です。読み出せない場合は版を空にし、`legacy_unknown`にします。重みファイルの内容は毎回照合しません。
 - 設定hashは前処理の版、段階名、段階の処理版から作ります。整音のfilterを変える場合は処理版を上げます。
 - 同じ版の成功記録を再利用する場合はworkerを呼びません。記録が無ければ成果物から作り(版は`legacy_unknown`)、あれば再検証します。
@@ -87,6 +92,8 @@ Source (immutable)
 4. **音響学習**では残BGM・声の非自然な金属音・残響と話者類似性、**ASR**では認識整合、**speaker**では異なる録音間の話者一致、**F0**では音高軌跡・voicing・オクターブ不一致を評価する。
 5. 選択後にも `second_best` / `unresolved` と不一致理由を残す。候補比較不能なら `unknown`。強制で偽の高confidenceを付けない。
 6. 時間・GPU制限で全候補を実行できない場合は `budget_limited` と表示し、実行済み候補だけから選んだと記録する。
+
+素材条件による分岐(会話だけの素材を分離しない等)は未実装です。現在は全素材で原音の軽整音と分離の両方を作ります。分岐の基準は#117のBaseline測定後に定めます(D-23)。
 
 ## 4. `music_leak` の意味を正す
 

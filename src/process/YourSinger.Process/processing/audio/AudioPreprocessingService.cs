@@ -63,8 +63,11 @@ public sealed class AudioPreprocessingService
         }
 
         progress?.Report(new(source.SourceId, "preprocessing", 0.05, "音声前処理を開始します"));
-        var (record, model) = await RunWorkerAsync(workspace, source, cancellationToken);
+        var (record, model, rawCleanupError) = await RunWorkerAsync(workspace, source, cancellationToken);
         var (note, _) = await RecordCandidatesAsync(workspace, record, true, model, cancellationToken);
+        // 原音側の候補と失敗理由を記録してから、呼び出し元へ失敗を伝える。
+        if (record.ErrorMessage is not null) throw new InvalidOperationException(record.ErrorMessage + note);
+        if (rawCleanupError is not null) note += $"(原音の軽整音は作れませんでした: {rawCleanupError})";
         progress?.Report(new(source.SourceId, "completed", 1, "音声前処理が完了しました" + note));
         return record;
     }
@@ -77,12 +80,12 @@ public sealed class AudioPreprocessingService
 
     // {
     //   "責務": "RunWorkerAsync: workerで前処理し、成功または失敗の記録を保存する",
-    //   "処理": ["1: workerへ依頼する", "2: 結果を保存する", "3: 失敗時は理由を保存して送出する"],
+    //   "処理": ["1: workerへ依頼する", "2: 結果を保存する(分離以降の失敗は理由を持つ記録になる)", "3: workerが結果を返せない場合は理由を保存して送出する"],
     //   "引数": ["workspace: 作業領域", "source: 抽出済み音声を持つ素材", "cancellationToken: 中止指示"],
-    //   "戻り値": ["record: 前処理の記録", "model: workerが報告した分離モデル"],
+    //   "戻り値": ["record: 前処理の記録", "model: workerが報告した分離モデル", "rawCleanupError: 原音の軽整音の失敗理由。無ければ null"],
     //   "エラー": ["workerの失敗と結果の不正を送出する"]
     // }
-    private async Task<(AudioPreprocessingRecord, SeparationModel?)> RunWorkerAsync(
+    private async Task<(AudioPreprocessingRecord, SeparationModel?, string?)> RunWorkerAsync(
         ProjectWorkspace workspace, SourceRecord source, CancellationToken cancellationToken)
     {
         var rawPath = source.ExtractedAudioPath!;
@@ -101,7 +104,9 @@ public sealed class AudioPreprocessingService
 
             var record = ParseResult(result);
             await _repository.SaveAsync(workspace, record, cancellationToken);
-            return (record, ParseSeparationModel(result));
+            var rawCleanupError = result.TryGetProperty("raw_cleanup_error", out var value) &&
+                value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            return (record, ParseSeparationModel(result), rawCleanupError);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -120,8 +125,8 @@ public sealed class AudioPreprocessingService
 
     // {
     //   "責務": "RecordCandidatesAsync: 候補の記録を更新し、利用者へ伝える注記と作り直しの要否を返す",
-    //   "処理": ["1: 記録を作るか再検証する", "2: 有効な候補が無い成果物を数える", "3: 記録の失敗は前処理の成功を保ったまま注記にする"],
-    //   "引数": ["workspace: 作業領域", "record: 成功した前処理の記録", "newOutputs: 成果物を作り直したか", "model: 分離モデル", "cancellationToken: 中止指示"],
+    //   "処理": ["1: 記録を作るか再検証する", "2: 有効な候補が無い成果物を数える", "3: 記録の失敗は前処理の結果を変えずに注記にする"],
+    //   "引数": ["workspace: 作業領域", "record: 前処理の記録(失敗を含む)", "newOutputs: 成果物を作り直したか", "model: 分離モデル", "cancellationToken: 中止指示"],
     //   "戻り値": ["note: 問題が無ければ空文字", "stale: 記録した内容から成果物か入力が変わっていれば真。記録できない場合は偽"]
     // }
     private async Task<(string Note, bool Stale)> RecordCandidatesAsync(
