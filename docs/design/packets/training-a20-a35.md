@@ -11,7 +11,7 @@
 - 依存順の正本 [implementation-plan.md](../v1-training/implementation-plan.md)(A01〜A35)は PR #115 でマージ済みです。本書の「依存一覧」はこれに合わせてあり、食い違いはパケットを直します([D-26](../decisions.md))。A36〜A42 の追加条件は `goal-texture-data-planner.md` §10 にあります。
 - 追補(goal-texture-data-planner.md、data-profile-strategy-selection.md、texture-preset-taxonomy.md、strategy-plugin-api.md)は PR #135 でマージ済みです。本書は作成時にこれらを読めていなかったため、A36〜A42 の契約を [training-a36-a42.md](training-a36-a42.md) が扱います。このファイルで「設計正本が扱っていない」と書いた箇所は、その追補を読み直していません(不明)。
 - training-modes-and-backends.md は、Auto を「`fine_tune` または `from_scratch` を実行前に確定する」と定義しています。Issue #112・#133・#134 は、Auto を複数工程の計画として扱う前提で書かれています。この食い違いは各節の要決定に載せました。
-- 設計正本は評価ファイルを `assessment.json` / `train_weights.json` と呼び、Issue は「weight manifest」と呼びます。同一物かは要決定です。
+- 設計正本の `assessment.json` は区間の評価、`train_weights.json` はそこから作る学習用の重み一覧で、Issue の「weight manifest」は後者です。
 - 層ルール(docs/architecture.md、README.md の UPD 図): UI は UI Messenger を介し、Python を直接呼びません。Python worker は `src/process/YourSinger.Process/processing/ml/worker/` 配下に置き、第 4 層にしません。
 - 略記: 「既存」はファイルまたはクラスが存在する、「新規」は存在せず Issue が新設を求める、「不明」は Issue が場所を示さず確認できない。
 - `ml/worker/your_singer_ml/` は `src/process/YourSinger.Process/processing/ml/worker/your_singer_ml/` の省略です。
@@ -98,9 +98,9 @@
 - 完了条件: 指定 mode・weight と実行 report が違えば失敗。空成果物・不正 path は失敗。旧 worker 応答を新仕様の成功に読み替えない。失敗・未検証も履歴に残す。
 - テスト: 自動 `WorkerRunReportTests`(hash 改竄、missing report、mode fallback、bad relative path、exit 0 でも成果物欠損)。実GPU検証はなし(#109/#110 で実施)。
 - 非目標: 子プロセスの停止制御(#102)、品質評価 UI。
-- 実装済み(#101 の契約部): worker の `run_report.py`(`run_manifest.json`: schema_version・job_id・要求された解決済みモード・seed・Trainer終了コード・成果物の相対パスとsha256・観測した初期重み。成果物が欠損・空・出力先の外なら失敗)、C# の `TrainingRunReport` / `TrainingRunReportVerifier`(計画・seed・終了コード・モードfallback・from_scratch での初期重み読込・fine_tune の初期重み不一致・成果物の欠損/空/不正パス/hash改竄を検証。記録なし・旧形式は失敗。初期重みの実読込が未観測なら Verified にせず Unverified)。`StyleBertVits2TrainerService` は payload に `resolved_training_mode`・`seed` を渡し、返却の run_report を照合して `TrainingJobRecord.RunVerification` に残す(Failed は例外)。テスト: `test_run_report.py`・`TrainingRunReportVerifierTests`。未実装: 初期重みの実読込の観測(#93/#94 の worker 側)、DiffSinger 側の run_report 出力、weight manifest hash の照合。
-- 要決定: `run_manifest.json` のフィールド一覧と schema_version の初期値(設計正本は項目のみで型は未定)。
-- 要決定: 「weight manifest」と設計正本の `assessment.json`/`train_weights.json` の対応(同一物か別物か)。
+- 実装済み(#101 の契約部): worker の `run_report.py`(`run_manifest.json`: schema_version・job_id・要求された解決済みモード・seed・Trainer終了コード・成果物の相対パスとsha256・観測した初期重み。成果物が欠損・空・出力先の外なら失敗)、C# の `TrainingRunReport` / `TrainingRunReportVerifier`(計画・seed・終了コード・モードfallback・from_scratch での初期重み読込・fine_tune の初期重み不一致・成果物の欠損/空/不正パス/hash改竄を検証。記録なし・旧形式は失敗。初期重みの実読込が未観測なら Verified にせず Unverified)。`StyleBertVits2TrainerService` は payload に `resolved_training_mode`・`seed` を渡し、返却の run_report を照合して `TrainingJobRecord.RunVerification` に残す(Failed は例外)。照合結果と声質参照の利用記録は、`TrainingJobRunner` が終了状態を保存するときに保存済みジョブへ移す(成功でも失敗でも残る)。テスト: `test_run_report.py`・`TrainingRunReportVerifierTests`。歌唱も `diffsinger_training.py` が初期化計画のある学習で同じ run_report を返し、`DiffSingerTrainerService.TrainAsync` が照合する。評価付きジョブでは、サンプラーが記録した重み一覧の hash がジョブの学習入力の `train_weights.json` と一致し、その一覧のジョブIDと入力 fingerprint がジョブと一致することを要求する(欠落・差し替え・別入力は失敗)。未実装: 初期重みの実読込の観測(#93/#94 の worker 側)、Duration段階の run_report 照合、IPC要求への資源 revision。
+- 解消: `run_manifest.json` は `schema_version` "1" とし、フィールドは `run_report.py` と `TrainingRunReport` を正とする。
+- 解消: 「weight manifest」は学習器へ渡す `train_weights.json` のこと。`assessment.json` はその元になる評価で別の記録([重み付けの契約](../v1-training/contracts-and-weighting.md))。
 - 要決定: 「資源 revision」の表現(固定 commit hash か、lock ファイルの ID か)。
 
 ### #102 A23 Trainerキャンセル・異常終了時の子プロセス回収を実装する
@@ -279,8 +279,6 @@
 - ~~#99 A20: Backend 非対応のとき、別 Issue 化した時点で本 Issue を完了とするか。~~ → (解消 D-09。上の節を参照)
 - ~~#100 A21: 固定 SBV2 に声質条件付けの能力が無い場合、別 Backend を採用するか、unsupported で完了とするか。~~ → (解消 D-09。上の節を参照)
 - #100 A21: 「texture を満たす」の評価指標と基準(#99 と共通化するか)。
-- #101 A22: `run_manifest.json` のフィールド一覧と schema_version の初期値(設計正本は項目のみで型は未定)。
-- #101 A22: 「weight manifest」と設計正本の `assessment.json`/`train_weights.json` の対応(同一物か別物か)。
 - #101 A22: 「資源 revision」の表現(固定 commit hash か、lock ファイルの ID か)。
 - #102 A23: タイムアウト値と猶予時間。
 - #102 A23: 孫プロセス回収の方式(Windows の Job Object か、別の方式か)。

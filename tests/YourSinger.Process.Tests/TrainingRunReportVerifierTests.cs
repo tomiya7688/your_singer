@@ -8,20 +8,29 @@ namespace YourSinger.Process.Tests;
 // worker の実行記録と計画の照合を確認する。初期重みの実読込の観測は worker 側(#93/#94)が未実装のため、未観測の扱いも確認する。
 public sealed class TrainingRunReportVerifierTests : IDisposable
 {
-    private readonly string _output = Path.Combine(Path.GetTempPath(), "YourSinger.Tests", Guid.NewGuid().ToString("N"));
+    private readonly string _input = Path.Combine(Path.GetTempPath(), "YourSinger.Tests", Guid.NewGuid().ToString("N"));
+    private readonly string _output;
 
     public TrainingRunReportVerifierTests()
     {
+        // 実際の配置と同じく、学習出力の親をジョブの学習入力にして重み一覧を置く。
+        _output = Path.Combine(_input, "trainer");
         Directory.CreateDirectory(_output);
+        File.WriteAllText(ManifestPath, Manifest("job-1", "fp"));
         File.WriteAllText(Path.Combine(_output, "m.safetensors"), "weights");
     }
 
     public void Dispose()
     {
-        if (Directory.Exists(_output)) Directory.Delete(_output, true);
+        if (Directory.Exists(_input)) Directory.Delete(_input, true);
     }
 
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+
+    private string ManifestPath => Path.Combine(_input, TrainingWeightManifest.FileName);
+
+    private static string Manifest(string jobId, string fingerprint) =>
+        $$"""{"schema_version":"1","job_id":"{{jobId}}","policy_version":"p","input_fingerprint":"{{fingerprint}}","items":[]}""";
 
     private static TrainingJobRecord Job(string? mode = "fine_tune", int? seed = 7, params (string Name, string Sha)[] components) => new()
     {
@@ -49,7 +58,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
         }
     };
 
-    private static TrainingRunReport Report(string? mode = "fine_tune", int? seed = 7, int exit = 0, string? path = "m.safetensors",
+    private TrainingRunReport Report(string? mode = "fine_tune", int? seed = 7, int exit = 0, string? path = "m.safetensors",
         string? sha = null, TrainingInitialization? observed = null, string schema = "1", string jobId = "job-1",
         string? evidence = TrainingInitializationEvidence.Loaded, bool sampled = true) => new()
         {
@@ -60,7 +69,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             TrainerExitCode = exit,
             InitializationObserved = observed,
             InitializationEvidence = observed is null ? null : evidence,
-            WeightSampling = sampled ? new TrainingWeightSamplingRecord { Applied = true, SamplerVersion = "weighted-bucket-v1", Seed = seed, ItemCount = 1, Iterations = 1 } : null,
+            WeightSampling = sampled ? new TrainingWeightSamplingRecord { Applied = true, SamplerVersion = "weighted-bucket-v1", Seed = seed, ItemCount = 1, Iterations = 1, ManifestSha256 = Hash(Manifest("job-1", "fp")) } : null,
             Artifacts = path is null ? [] : [new TrainingRunArtifact { Kind = "model_weights", Path = path, Sha256 = sha ?? Hash("weights") }]
         };
 
@@ -248,6 +257,45 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             Artifacts = [new TrainingRunArtifact { Kind = "w", Path = "m.safetensors", Sha256 = Hash("weights") }]
         };
         Assert.Equal(TrainingRunVerificationStatus.Failed, TrainingRunReportVerifier.Verify(job, wrongSeed, _output).Status);
+    }
+
+    [Theory]
+    [InlineData(null, "重み一覧(train_weights.json)がありません")]
+    [InlineData("changed", "hashが、ジョブの重み一覧と一致しません")]
+    public void MissingOrChangedWeightManifest_Fails(string? content, string reason)
+    {
+        var job = Job();
+        job.InputFingerprint = "fp";
+        var report = Report();
+        if (content is null) File.Delete(ManifestPath);
+        else File.WriteAllText(ManifestPath, content);
+        var record = TrainingRunReportVerifier.Verify(job, report, _output);
+        Assert.Equal(TrainingRunVerificationStatus.Failed, record.Status);
+        Assert.Contains(record.Problems, x => x.Contains(reason));
+    }
+
+    [Theory]
+    [InlineData("other", "fp")]
+    [InlineData("job-1", "other")]
+    public void WeightManifestOfAnotherInput_Fails(string jobId, string fingerprint)
+    {
+        var content = Manifest(jobId, fingerprint);
+        File.WriteAllText(ManifestPath, content);
+        var job = Job();
+        job.InputFingerprint = "fp";
+        var report = new TrainingRunReport
+        {
+            SchemaVersion = "1",
+            JobId = "job-1",
+            ResolvedMode = "fine_tune",
+            Seed = 7,
+            TrainerExitCode = 0,
+            WeightSampling = new TrainingWeightSamplingRecord { Applied = true, SamplerVersion = "v", Seed = 7, Iterations = 1, ManifestSha256 = Hash(content) },
+            Artifacts = [new TrainingRunArtifact { Kind = "w", Path = "m.safetensors", Sha256 = Hash("weights") }]
+        };
+        var record = TrainingRunReportVerifier.Verify(job, report, _output);
+        Assert.Equal(TrainingRunVerificationStatus.Failed, record.Status);
+        Assert.Contains(record.Problems, x => x.Contains("学習入力のものではありません"));
     }
 
     [Fact]
