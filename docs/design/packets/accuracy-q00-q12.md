@@ -45,6 +45,7 @@
 - 完了条件: 単一sourceの全派生は同一split。異codecや近似重複を同一originと検知。未測定F0を0にしない。schema不正・時刻超過・音声hash変更で失敗。gold集合を再生成可、非公開素材を露出しない。
 - テスト: 自動=schema検証、分割検証、近似重複検知、hash変更。実素材評価=非公開実素材の注釈作業(Gitに含めない)。
 - 非目標: 既存モデルの実行。
+- 実装済み(2026-12-05): 形式・分割検証・公開合成データは `tools/quality` と [gold-set.md](../v1-quality/gold-set.md)。非公開実素材の注釈は未実施。
 - 一部解消: 層の区分は [quality-gates.md §2](../v1-quality/quality-gates.md)。分割は §5 のとおり素材源・録音session・同一動画・同一曲/フレーズ・重複clipをgroupで束ねる。最低件数と分割比率の数値は正本に無い(根拠なし。D-00 に従い設定とversionで持ち、難条件が少ないときは `insufficient_evidence` を明示する)。
 - 解消([quality-gates.md §5](../v1-quality/quality-gates.md)): checksumだけでは足りず、音声fingerprint・時間帯・source lineage でも照合する。fingerprint の具体方式は正本に無い(不明)。
 
