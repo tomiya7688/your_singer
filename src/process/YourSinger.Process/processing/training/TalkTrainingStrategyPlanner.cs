@@ -11,7 +11,7 @@ public sealed record TalkPlanRequest(
 
 public sealed record TalkPlanStage(string StageId, string OperationId, IReadOnlyList<string> DependsOn, IReadOnlyList<string> InputRoles);
 
-// Variant: speech_teacher_based(発話教師を使う) / singing_timbre_reference(歌唱由来の声質参照を使う)。
+// Variant: speech_teacher_based(発話教師だけを使う) / singing_timbre_reference(発話教師の学習に歌唱由来の声質参照を加える)。
 public sealed record TalkPlanCandidate(
     string Variant, TrainingStrategyReference Reference, string DisplayNameJa, string FitOutcome,
     IReadOnlyList<TalkPlanStage> Stages, IReadOnlyList<string> ReferenceSegmentIds, IReadOnlyList<string> Warnings);
@@ -89,8 +89,8 @@ public sealed class TalkTrainingStrategyPlanner(TrainingStrategyRegistry strateg
             }
             candidates.Add(ToCandidate(entry, fit, preset, request.Inventory, referenceIds));
         }
-                var order = StrategyFitEvaluator.Candidates(strategies, request.Inventory, "talk", preset.Preset.PresetId)
-            .Select((x, i) => (x.Entry.Strategy.StrategyId, x.Entry.Strategy.Version, Index: i)).ToDictionary(x => (x.StrategyId, x.Version), x => x.Index);
+        var order = StrategyFitEvaluator.Candidates(strategies, request.Inventory, "talk", preset.Preset.PresetId)
+    .Select((x, i) => (x.Entry.Strategy.StrategyId, x.Entry.Strategy.Version, Index: i)).ToDictionary(x => (x.StrategyId, x.Version), x => x.Index);
         // 成立(met)を先に、次に発話教師を使う案(直接の根拠)を、歌唱由来の案(代替)より先にする。以後は評価器の順。
         candidates = [.. candidates
             .OrderBy(x => x.FitOutcome == StrategyOutcome.Met ? 0 : 1)
@@ -98,9 +98,14 @@ public sealed class TalkTrainingStrategyPlanner(TrainingStrategyRegistry strateg
             .ThenBy(x => order.GetValueOrDefault((x.Reference.StrategyId, x.Reference.Version), int.MaxValue))];
         return new TalkTrainingPlan
         {
-            SpeakerId = request.SpeakerId, PresetId = preset.Preset.PresetId, PresetVersion = preset.Preset.Version,
-            PresetStatus = preset.Status, InventoryRevision = request.Inventory.InventoryRevision,
-            Candidates = candidates, Rejected = rejected, Warnings = warnings
+            SpeakerId = request.SpeakerId,
+            PresetId = preset.Preset.PresetId,
+            PresetVersion = preset.Preset.Version,
+            PresetStatus = preset.Status,
+            InventoryRevision = request.Inventory.InventoryRevision,
+            Candidates = candidates,
+            Rejected = rejected,
+            Warnings = warnings
         };
     }
 
@@ -127,10 +132,10 @@ public sealed class TalkTrainingStrategyPlanner(TrainingStrategyRegistry strateg
     private TalkPlanCandidate ToCandidate(
         TrainingStrategyEntry entry, StrategyFit fit, TexturePresetEntry preset, SpeakerDataInventory inventory, List<string> referenceIds)
     {
-        var usesSpeech = entry.Strategy.Stages.Any(x => x.InputRoles.Contains("speech_teacher"));
+        var usesTimbre = entry.Strategy.Stages.Any(x => x.OperationId == BuiltInTalkStrategies.TimbreStyleOperationId);
         var warnings = fit.Results.Where(x => x.Outcome == StrategyOutcome.Unknown).Select(x => x.Reason).ToList();
         return new TalkPlanCandidate(
-            usesSpeech ? "speech_teacher_based" : "singing_timbre_reference",
+            usesTimbre ? "singing_timbre_reference" : "speech_teacher_based",
             TrainingStrategyRegistry.ReferenceOf(entry, preset, inventory), entry.Strategy.DisplayNameJa, fit.Outcome,
             [.. entry.Strategy.Stages.Select(x => new TalkPlanStage(x.Id, x.OperationId, x.DependsOn, x.InputRoles))],
             referenceIds, warnings);

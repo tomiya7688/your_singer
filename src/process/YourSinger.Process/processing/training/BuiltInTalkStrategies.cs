@@ -14,6 +14,7 @@ public static class BuiltInTalkStrategies
 {
     public const string SpeechTeacherId = "builtin.talk_speech_teacher";
     public const string SingingTimbreId = "builtin.talk_singing_timbre";
+    public const string TimbreStyleOperationId = "builtin.sbv2.timbre_style";
     public const string StyleAdaptationId = "builtin.talk_style_adaptation";
 
     // この版で実在する能力。SBV2 の学習・歌唱由来スタイルの追記(#100)は実装済み。表現軸の条件付けは未実装。
@@ -28,7 +29,7 @@ public static class BuiltInTalkStrategies
     {
         var operations = new OperationRegistry();
         operations.Register("builtin.sbv2.train", ["speech_teacher"], ["tts_base", "talk_model", "model_artifact"]);
-        operations.Register("builtin.sbv2.timbre_style", ["identity_reference", "singing_teacher"], ["speaker_identity", "talk_model", "model_artifact"]);
+        operations.Register(TimbreStyleOperationId, ["identity_reference", "singing_teacher"], ["speaker_identity", "talk_model", "model_artifact"]);
         operations.Register("builtin.sbv2.style_adapt", ["speech_teacher", "texture_reference"], ["talk_model", "model_artifact"]);
         operations.Register("builtin.talk.evaluate", ["speech_teacher", "identity_reference"], ["verification_report"]);
         return operations;
@@ -54,11 +55,13 @@ public static class BuiltInTalkStrategies
             [Stage("speech_base", "builtin.sbv2.train", [], ["speech_teacher"], ["tts_base", "talk_model", "model_artifact"]),
              Stage("evaluate_unseen_text", "builtin.talk.evaluate", ["speech_base"], ["speech_teacher"], ["verification_report"])]);
 
-        // 歌唱しか無くても検討できる経路(T1)。歌唱音声は発話の正解にせず、声質参照の新しいスタイルにだけ使う。
-        yield return Make(SingingTimbreId, "歌唱由来の声質によるトーク", "この話者の歌唱音声から作った声質スタイルを、トークモデルへ追加します(歌唱は発話の教師にしません)。",
+        // 発話教師で学習したモデルへ、歌唱由来の声質スタイルを追加する経路(T1)。歌唱音声は発話の正解にしない。
+        // 発話教師が0件の話者は学習工程が停止理由を持つ(発話0件で作る経路T2は未実装)。
+        yield return Make(SingingTimbreId, "歌唱由来の声質によるトーク", "この話者の発話で学習したトークモデルへ、歌唱音声から作った声質スタイルを追加します(歌唱は発話の教師にしません)。",
             [Req("singing_teacher", "eligible_seconds", 30)],
             [], ["style_bert_vits2_training", "style_vector_from_singing_audio"],
-            [Stage("speaker_timbre_adaptation", "builtin.sbv2.timbre_style", [], ["singing_teacher"], ["speaker_identity", "talk_model", "model_artifact"]),
+            [Stage("speech_base", "builtin.sbv2.train", [], ["speech_teacher"], ["tts_base", "talk_model", "model_artifact"]),
+             Stage("speaker_timbre_adaptation", TimbreStyleOperationId, ["speech_base"], ["singing_teacher"], ["speaker_identity", "talk_model", "model_artifact"]),
              Stage("evaluate_unseen_text", "builtin.talk.evaluate", ["speaker_timbre_adaptation"], ["identity_reference"], ["verification_report"])]);
 
         // 表現軸を持つ質感向け。表現軸の条件付けが未実装の間は unsupported になる。
@@ -83,9 +86,16 @@ public static class BuiltInTalkStrategies
     {
         return new TrainingStrategyDescriptor
         {
-            SchemaVersion = TrainingStrategyDescriptor.CurrentSchemaVersion, StrategyId = id, Version = "1.0.0",
-            DisplayNameJa = name, DescriptionJa = description, SupportedTargets = ["talk"], SupportedPresetIds = [.. presets],
-            Requirements = requirements, RequiredCapabilities = [.. capabilities], Stages = stages,
+            SchemaVersion = TrainingStrategyDescriptor.CurrentSchemaVersion,
+            StrategyId = id,
+            Version = "1.0.0",
+            DisplayNameJa = name,
+            DescriptionJa = description,
+            SupportedTargets = ["talk"],
+            SupportedPresetIds = [.. presets],
+            Requirements = requirements,
+            RequiredCapabilities = [.. capabilities],
+            Stages = stages,
             ExpectedOutputTypes = ["talk_model"]
         };
     }

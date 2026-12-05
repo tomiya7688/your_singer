@@ -10,19 +10,31 @@ public sealed class TrainingModeResolverTests
 
     private static SpeakerDataInventory Inventory(double speech, double singing) => new()
     {
-        SchemaVersion = "1", SpeakerId = "spk_a", DatasetFingerprint = "fp", CalculationVersion = "v", InventoryRevision = "rev",
+        SchemaVersion = "1",
+        SpeakerId = "spk_a",
+        DatasetFingerprint = "fp",
+        CalculationVersion = "v",
+        InventoryRevision = "rev",
         Speech = new SpeechInventory
         {
-            RawSeconds = speech, EligibleSeconds = speech, DistinctRecordings = speech > 0 ? 3 : 0,
-            IndependentUtterances = (int)(speech / 3), TranscriptUsableCount = (int)(speech / 3), PhonemeCoverageCount = 30
+            RawSeconds = speech,
+            EligibleSeconds = speech,
+            DistinctRecordings = speech > 0 ? 3 : 0,
+            IndependentUtterances = (int)(speech / 3),
+            TranscriptUsableCount = (int)(speech / 3),
+            PhonemeCoverageCount = 30
         },
         Singing = new SingingInventory
         {
-            RawSeconds = singing, EligibleSeconds = singing, DistinctRecordings = singing > 0 ? 3 : 0,
-            IndependentPhrases = (int)(singing / 5), PitchBinsObserved = singing > 0 ? 4 : 0
+            RawSeconds = singing,
+            EligibleSeconds = singing,
+            DistinctRecordings = singing > 0 ? 3 : 0,
+            IndependentPhrases = (int)(singing / 5),
+            PitchBinsObserved = singing > 0 ? 4 : 0
         },
         IdentityReference = new IdentityReferenceInventory { EligibleSeconds = speech + singing, DistinctSources = 3 },
-        MeasurementStatus = new() { ["duration"] = ConfidenceStatus.Measured }, DerivedTags = []
+        MeasurementStatus = new() { ["duration"] = ConfidenceStatus.Measured },
+        DerivedTags = []
     };
 
     private static readonly HardwareInfo Gpu = new(true, 12000);
@@ -53,14 +65,12 @@ public sealed class TrainingModeResolverTests
             hardware ?? Gpu, checkpoints ?? [], 7);
 
     [Fact]
-    public void SingingOnly_Talk_ResolvesTheSingingTimbreCandidate_WithNoTrainerStage()
+    public void SingingOnly_Talk_StopsBecauseTheTimbrePathNeedsSpeechTeachers()
     {
         var inventory = Inventory(0, 3000);
-        var plan = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory)));
-        Assert.True(plan.Executable);
-        Assert.Equal("singing_timbre_reference", plan.Chosen!.Variant);
-        Assert.All(plan.Stages, x => Assert.Equal(ResolvedStageMode.NotApplicable, x.Mode));
-        Assert.Equal("talk", plan.Target);
+        var plan = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory), checkpoints: TalkCheckpoints()));
+        Assert.False(plan.Executable);
+        Assert.Contains(plan.Rejected.SelectMany(x => x.Reasons), x => x.Contains("発話教師が空です"));
     }
 
     [Fact]
