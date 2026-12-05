@@ -74,7 +74,7 @@ def _extract_frame_features(
 #   処理: [
 #     1: 無音に近いフレームを除外する
 #     2: FFT自己相関と累積二乗和で各遅延の正規化相関を求める
-#     3: 最大相関の遅延から基本周波数を返す
+#     3: 全体最大に近い山のうち最も短い周期を選び、放物線補間で遅延を補正して基本周波数を返す
 #   ]
 #   引数: [
 #     frame: PCM16音声フレーム
@@ -114,11 +114,76 @@ def _estimate_pitch(frame: array.array, sample_rate: int) -> tuple[float | None,
     correlations = np.divide(
         autocorrelation[lags], denominators, out=np.zeros(len(lags)), where=denominators > 1e-9
     )
-    best_index = int(np.argmax(correlations))
+    best_index = _shortest_period_peak(lags, correlations)
     best_corr = float(correlations[best_index])
     if best_corr < 0.45:
         return None, _clamp(best_corr)
-    return sample_rate / int(lags[best_index]), _clamp(best_corr)
+    # 整数の遅延の量子化による誤差を、頂点の両隣との放物線補間で小さくする。
+    refined_lag = float(lags[best_index]) + _parabolic_offset(correlations, best_index)
+    return sample_rate / refined_lag, _clamp(best_corr)
+
+
+# {
+#   責務: [
+#     _shortest_period_peak: 全体最大の近くにある最も短い周期の山の位置を返す。整数倍の遅延の山を避ける
+#   ]
+#   処理: [
+#     1: 全体最大の90%以上の値を持つ候補を、遅延の短い順に調べる
+#     2: 候補の遅延の±12.5%の範囲で最大となる山だけを採る(雑音による小さな山を除く)
+#     3: 最初に採った山を返す。無ければ全体最大の位置を返す
+#   ]
+#   引数: [
+#     lags: 調べた遅延(サンプル数)の系列, correlations: 遅延ごとの正規化相関の系列
+#   ]
+#   戻り値: [
+#     index: 選んだ山の位置
+#   ]
+# }
+def _shortest_period_peak(lags, correlations) -> int:
+    import numpy as np
+
+    # 倍周期の相関は基音の周期とほぼ同じ高さになるため、全体最大だけでは長い周期が勝つ。
+    # 短い周期の山を優先し、基音の整数倍の周期(低いオクターブ)を選ばないようにする。
+    # 山の判定範囲は遅延の±12.5%とし、2倍の遅延の山とは重ならないようにする。
+    values = np.asarray(correlations, dtype=np.float64)
+    threshold = 0.9 * float(values.max())
+    for index in range(len(values)):
+        value = values[index]
+        if value < threshold or index == 0 or index + 1 == len(values):
+            # 探索範囲の両端は山とみなさない(右下がりの斜面を山と誤認しないため)。
+            continue
+        radius = max(1, int(round(float(lags[index]) * 0.125)))
+        window = values[max(0, index - radius) : index + radius + 1]
+        if value >= window.max():
+            return index
+    return int(np.argmax(values))
+
+
+# {
+#   責務: [
+#     _parabolic_offset: 山の頂点を放物線で補間し、整数の遅延からの小数のずれを求める
+#   ]
+#   処理: [
+#     1: 山の両隣の値から放物線の頂点を求める
+#     2: 両隣が無い、または平坦な場合はずれを0とする
+#   ]
+#   引数: [
+#     correlations: 遅延ごとの正規化相関の系列, index: 山の位置
+#   ]
+#   戻り値: [
+#     offset: 頂点の位置の小数部分。-0.5から0.5の範囲
+#   ]
+# }
+def _parabolic_offset(correlations, index: int) -> float:
+    if index <= 0 or index + 1 >= len(correlations):
+        return 0.0
+    left = float(correlations[index - 1])
+    center = float(correlations[index])
+    right = float(correlations[index + 1])
+    curvature = left - 2.0 * center + right
+    if abs(curvature) < 1e-12:
+        return 0.0
+    return max(-0.5, min(0.5, 0.5 * (left - right) / curvature))
 
 
 # {

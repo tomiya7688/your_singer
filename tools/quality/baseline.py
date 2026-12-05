@@ -27,7 +27,7 @@ TIME_TOLERANCE_SEC = 0.010
 GROSS_PITCH_ERROR_CENTS = 50.0
 # 現行 audio_features.py の F0 推定の設定。変えたら record の config_sha256 も変わる。
 F0_PARAMETERS = {
-    "estimator": "autocorrelation_with_yin_octave_check",
+    "estimator": "autocorrelation_shortest_peak_with_yin_octave_check",
     "frame_ms": 40,
     "hop_ms": 10,
     "min_hz": 60.0,
@@ -35,6 +35,8 @@ F0_PARAMETERS = {
     "rms_floor": 250.0,
     "correlation_threshold": 0.45,
     "confidence_threshold": 0.55,
+    "peak_threshold_ratio": 0.9,
+    "peak_window_ratio": 0.125,
 }
 WORKER_DIR = Path("src/process/YourSinger.Process/processing/ml/worker")
 # 実行器を接続していない区間。記録は未実行として残し、数値を推定で埋めない。
