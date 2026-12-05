@@ -1,7 +1,7 @@
 {
   "schema_version": "1",
   "set_id": "public-synthetic",
-  "set_version": "1",
+  "set_version": "2",
   "items": [
     {
       "item_id": "tone_speech_a",
@@ -37,82 +37,202 @@
           "source": "synthetic_truth",
           "value": [
             {
-              "time": 0.16575,
+              "time": 0.05,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 0.5006875,
+              "time": 0.15,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 0.25,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 0.35,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 0.7684375,
+              "time": 0.45,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.55,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.65,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.75,
               "voiced": true,
               "hz": 130
             },
             {
-              "time": 1.0387499999999998,
-              "voiced": true,
-              "hz": 620
-            },
-            {
-              "time": 1.308125,
-              "voiced": false,
-              "hz": null
-            },
-            {
-              "time": 1.492,
-              "voiced": false,
-              "hz": null
-            },
-            {
-              "time": 1.6389375,
-              "voiced": true,
-              "hz": 440
-            },
-            {
-              "time": 1.8655624999999998,
-              "voiced": true,
-              "hz": 620
-            },
-            {
-              "time": 2.1218125,
-              "voiced": true,
-              "hz": 440
-            },
-            {
-              "time": 2.3973750000000003,
-              "voiced": false,
-              "hz": null
-            },
-            {
-              "time": 2.6813124999999998,
+              "time": 0.85,
               "voiced": true,
               "hz": 130
             },
             {
-              "time": 2.94875,
+              "time": 0.95,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.05,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.15,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.25,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.35,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.45,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.55,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.65,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 1.75,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.85,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.95,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 2.05,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.15,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.25,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.35,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.45,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.55,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.65,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 2.75,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 2.85,
               "voiced": true,
               "hz": 220
             },
             {
-              "time": 3.2175000000000002,
+              "time": 2.95,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 3.05,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 3.15,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 3.44275,
+              "time": 3.25,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.35,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 3.6397500000000003,
+              "time": 3.45,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 3.85575,
+              "time": 3.55,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 3.65,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 3.75,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.85,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.95,
               "voiced": true,
               "hz": 440
             }
@@ -240,77 +360,202 @@
           "source": "synthetic_truth",
           "value": [
             {
-              "time": 0.1241875,
+              "time": 0.05,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 0.376875,
+              "time": 0.15,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 0.25,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 0.647,
+              "time": 0.35,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.45,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.55,
               "voiced": true,
               "hz": 130
             },
             {
-              "time": 0.9070625000000001,
+              "time": 0.65,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 0.75,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 0.85,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 1.1919375,
+              "time": 0.95,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.05,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 1.535875,
+              "time": 1.15,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.25,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.35,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.45,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 1.87375,
+              "time": 1.55,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.65,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.75,
               "voiced": true,
               "hz": 220
             },
             {
-              "time": 2.13675,
+              "time": 1.85,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 1.95,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 2.05,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 2.333375,
+              "time": 2.15,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.25,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 2.5701875000000003,
+              "time": 2.35,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 2.857375,
+              "time": 2.45,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 3.1321874999999997,
+              "time": 2.55,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 3.4339375,
+              "time": 2.65,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.75,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.85,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.95,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.05,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.15,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.25,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.35,
               "voiced": true,
               "hz": 130
             },
             {
-              "time": 3.76975,
+              "time": 3.45,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 3.55,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 3.65,
               "voiced": true,
               "hz": 620
             },
             {
-              "time": 3.9671250000000002,
+              "time": 3.75,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 3.85,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 3.95,
               "voiced": true,
               "hz": 130
             }
@@ -433,82 +678,202 @@
           "source": "synthetic_truth",
           "value": [
             {
-              "time": 0.0734375,
+              "time": 0.05,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 0.32868749999999997,
+              "time": 0.15,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 0.655,
+              "time": 0.25,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 0.35,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 0.45,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 0.55,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 0.8770625,
+              "time": 0.65,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.75,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.85,
               "voiced": true,
               "hz": 620
             },
             {
-              "time": 1.0767499999999999,
+              "time": 0.95,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.05,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 1.3571875,
+              "time": 1.15,
               "voiced": true,
               "hz": 330
             },
             {
-              "time": 1.578125,
+              "time": 1.25,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.35,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.45,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.55,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 1.829875,
+              "time": 1.65,
               "voiced": true,
               "hz": 220
             },
             {
-              "time": 2.179625,
+              "time": 1.75,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 1.85,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 1.95,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 2.05,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 2.5369375,
-              "voiced": false,
-              "hz": null
-            },
-            {
-              "time": 2.8381875,
+              "time": 2.15,
               "voiced": true,
               "hz": 440
             },
             {
-              "time": 2.9949375,
+              "time": 2.25,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.35,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 3.1895,
+              "time": 2.45,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 3.4394375000000004,
+              "time": 2.55,
               "voiced": false,
               "hz": null
             },
             {
-              "time": 3.732,
+              "time": 2.65,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.75,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.85,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.95,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.05,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.15,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.25,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.35,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.45,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.55,
               "voiced": true,
               "hz": 130
             },
             {
-              "time": 3.9585,
+              "time": 3.65,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 3.75,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 3.85,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 3.95,
               "voiced": true,
               "hz": 620
             }

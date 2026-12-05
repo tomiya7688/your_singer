@@ -17,6 +17,8 @@ from gold_audio import sha256_of
 
 RATE = 8000
 SECONDS = 4.0
+# F0 の正解点の間隔(秒)。区間ごとに1点では指標の件数が足りないため、一定間隔で持つ。
+F0_STEP_SECONDS = 0.1
 # item_id, 乱数の種, 内容, 層, 分割
 RECIPE = (
     ("tone_speech_a", 11, "speech", ["clear_speech"], "gold"),
@@ -67,6 +69,21 @@ def write_wav(path: Path, samples: list[float], rate: int = RATE) -> None:
 
 
 # {
+#   "責務": "_f0_points: 合成の区間から一定間隔の F0 の正解点を作る",
+#   "処理": ["各時刻を含む区間の周波数を使う", "無音は無声にする"],
+#   "引数": ["spans: (開始秒, 終了秒, 周波数か None) の一覧"],
+#   "戻り値": ["points: time・voiced・hz の一覧"]
+# }
+def _f0_points(spans: list[tuple[float, float, int | None]]) -> list[dict]:
+    points = []
+    for index in range(round(SECONDS / F0_STEP_SECONDS)):
+        time = round((index + 0.5) * F0_STEP_SECONDS, 3)
+        hz = next(value for start, end, value in spans if start <= time < end)
+        points.append({"time": time, "voiced": hz is not None, "hz": hz})
+    return points
+
+
+# {
 #   "責務": "build: 合成素材と manifest を生成する",
 #   "処理": ["素材を保存する", "合成の既知値を正解として記録する", "書き起こしは正解が無いので注釈不可にする"],
 #   "引数": ["output: 生成先フォルダ"],
@@ -81,10 +98,7 @@ def build(output: Path) -> Path:
         write_wav(path, samples)
         none = {"status": "not_annotatable", "source": None, "value": None}
         truth = {"status": "annotated", "source": "synthetic_truth"}
-        f0 = [
-            {"time": (start + end) / 2, "voiced": hz is not None, "hz": hz}
-            for start, end, hz in spans
-        ]
+        f0 = _f0_points(spans)
         boundaries = [
             {"start": start, "end": end, "label": "silence" if hz is None else "tone"}
             for start, end, hz in spans
@@ -119,7 +133,7 @@ def build(output: Path) -> Path:
     manifest = {
         "schema_version": "1",
         "set_id": "public-synthetic",
-        "set_version": "1",
+        "set_version": "2",
         "items": items,
     }
     manifest_path = output / "manifest.json"
