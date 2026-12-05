@@ -100,8 +100,13 @@
 - テスト: 自動 `WorkerRunReportTests`(hash 改竄、missing report、mode fallback、bad relative path、exit 0 でも成果物欠損)。実GPU検証はなし(#109/#110 で実施)。
 - 非目標: 子プロセスの停止制御(#102)、品質評価 UI。
 - 実装済み(#101 の契約部): worker の `run_report.py`(`run_manifest.json`: schema_version・job_id・要求された解決済みモード・seed・Trainer終了コード・成果物の相対パスとsha256・観測した初期重み。成果物が欠損・空・出力先の外なら失敗)、C# の `TrainingRunReport` / `TrainingRunReportVerifier`(計画・seed・終了コード・モードfallback・from_scratch での初期重み読込・fine_tune の初期重み不一致・成果物の欠損/空/不正パス/hash改竄を検証。記録なし・旧形式は失敗。初期重みの実読込が未観測なら Verified にせず Unverified)。`StyleBertVits2TrainerService` は payload に `resolved_training_mode`・`seed` を渡し、返却の run_report を照合して `TrainingJobRecord.RunVerification` に残す(Failed は例外)。照合結果と声質参照の利用記録は、`TrainingJobRunner` が終了状態を保存するときに保存済みジョブへ移す(成功でも失敗でも残る)。テスト: `test_run_report.py`・`TrainingRunReportVerifierTests`。歌唱も `diffsinger_training.py` が初期化計画のある学習で同じ run_report を返し、`DiffSingerTrainerService.TrainAsync` が照合する。評価付きジョブでは、サンプラーが記録した重み一覧の hash がジョブの学習入力の `train_weights.json` と一致し、その一覧のジョブIDと入力 fingerprint がジョブと一致することを要求する(欠落・差し替え・別入力は失敗)。未実装: 初期重みの実読込の観測(#93/#94 の worker 側)、Duration段階の run_report 照合、IPC要求への資源 revision。
-- 解消: `run_manifest.json` は `schema_version` "1" とし、フィールドは `run_report.py` と `TrainingRunReport` を正とする。
+- 解消: `run_manifest.json` は `schema_version` "2" とし（版1は旧形式として失敗扱い）、フィールドは `run_report.py` と `TrainingRunReport` を正とする。
 - 解消: 「weight manifest」は学習器へ渡す `train_weights.json` のこと。`assessment.json` はその元になる評価で別の記録([重み付けの契約](../v1-training/contracts-and-weighting.md))。
+- 実装済み(#101 追補・版2): `run_manifest.json` の版を `"2"` に上げ、Trainer が実際に使ったモードを `observed_mode` として記録します。DiffSinger は Trainer が保存した `config.yaml` の `finetune_enabled` から、SBV2 は初期化工程で実際に置いた重みの種別から求めます。C# の `TrainingRunReport.ObservedMode` は計画と照合し、未記録・不一致は Failed です。版1の記録は旧形式として Failed にし、新仕様の成功に読み替えません。`TrainingRunVerificationRecord` は版・観測モード・worker が報告した成果物の sha256 を照合結果にかかわらず残し、版なしの旧形式の保存データも例外なく読めることを `TrainingRunRecordSchemaTests` で確認します。
+- 検証(Linux・本環境で実施): tests/worker 333件 OK(skipped 1)、`dotnet test` 691件 合格・9件 skipped。Python の新規テストは実装前に失敗することを確認してから実装しました。C# の新規テストは実装と同時に書いたため、実装前の失敗は確認していません。
+- 未検証・残り: 実GPUでの学習の run_manifest の実物、IPC の要求・応答そのものへの schema_version の付与(現状は run_report の版のみで、`MlWorkerMessage.cs` は未変更)、weight manifest hash の C# 側での照合(現状は `weight_sampling.manifest_sha256` の記録まで)。
+- 要決定: `run_manifest.json` のフィールド一覧と schema_version の初期値(設計正本は項目のみで型は未定)。
+- 要決定: 「weight manifest」と設計正本の `assessment.json`/`train_weights.json` の対応(同一物か別物か)。
 - 要決定: 「資源 revision」の表現(固定 commit hash か、lock ファイルの ID か)。
 
 ### #102 A23 Trainerキャンセル・異常終了時の子プロセス回収を実装する
@@ -117,6 +122,9 @@
 - 要決定: 孫プロセス回収の方式(Windows の Job Object か、別の方式か)。
 - 要決定: PR #56 の知見の取り込み範囲。
 - 実装済み(#102 worker 側): `process_tree.py` の `run_reclaiming` が Trainer を新しいプロセスグループ/セッションで起動し、タイムアウト(`stage_timeout_seconds`)・例外・中断のいずれでも子孫ごと終了する(Windows は `taskkill /T /F`、POSIX は `killpg`)。失敗は `run_failure.json`(kind: canceled / timeout / failed)に残し、`result.json` は書かない(成功として公開しない)。C# の `MlWorkerClient` は既にキャンセル時に `Kill(entireProcessTree: true)` でワーカーごと停止する。tests/worker `test_process_tree.py` で孫プロセスの回収を実プロセスで確認済み。
+- 実装済み(#102 追補・Linux): 作業者(worker)が強制終了・異常終了しても Trainer 本体が残らないよう、Linux では Trainer の起動時に親死亡シグナル(`PR_SET_PDEATHSIG` = SIGKILL)を設定します(`process_tree.py` の `_die_with_parent`)。tests/worker `test_process_tree.py` の `WorkerAbnormalExitTests` で、SIGINT によるキャンセルで Trainer と孫が残らないこと、SIGKILL による作業者の異常終了で Trainer が残らないことを実プロセスで確認します。
+- 既知の制約(#102 追補): 作業者が強制終了されたとき、Trainer の子(孫)は親を失って残り得ます。親死亡シグナルは Trainer 本体だけを対象にするためです。孫の回収は、C# 側の作業者の木ごとの停止(`MlWorkerClient`)に頼る前提で、この組み合わせは本環境では確認していません。
+- 未検証(Windows): `taskkill /T /F` と Job Object による回収、Windows の停止(Kill)の挙動は、この環境では検証していません(Linux のみ実行)。実GPUの Trainer での回収も未確認です。
 - 実装済み(#102 C#側): `TrainingJobRunner.RunAsync` が学習処理を挟み、Running → Succeeded / Failed / Canceled を保存する(取消済みトークンでも終了状態は保存。終了済みjobは再実行不可)。`TrainingJobRunnerTests`。
 - 実装済み(連結): `TrainingExecutionService.ExecuteAsync` が Preflight → 実行可否 → 棚卸し版の照合 → Trainer 実行 → 終了状態の記録を連結する。実行不可は Trainer を起動せず Pending のまま理由を返す(Failed にしない)。`TrainingExecutionServiceTests`。
 - 実装済み(配線): `DiffSingerTrainerService.AsExecution` と `StyleBertVits2TrainerService.AsExecution` が実行デリゲートを返す(計画の無いjobは worker 起動前に拒否。`TrainerExecutionBindingTests`)。
