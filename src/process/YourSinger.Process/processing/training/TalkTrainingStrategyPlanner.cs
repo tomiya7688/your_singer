@@ -89,18 +89,26 @@ public sealed class TalkTrainingStrategyPlanner(TrainingStrategyRegistry strateg
             }
             candidates.Add(ToCandidate(entry, fit, preset, request.Inventory, referenceIds));
         }
-                var order = StrategyFitEvaluator.Candidates(strategies, request.Inventory, "talk", preset.Preset.PresetId)
+        var order = StrategyFitEvaluator.Candidates(strategies, request.Inventory, "talk", preset.Preset.PresetId)
             .Select((x, i) => (x.Entry.Strategy.StrategyId, x.Entry.Strategy.Version, Index: i)).ToDictionary(x => (x.StrategyId, x.Version), x => x.Index);
         // 成立(met)を先に、次に発話教師を使う案(直接の根拠)を、歌唱由来の案(代替)より先にする。以後は評価器の順。
         candidates = [.. candidates
             .OrderBy(x => x.FitOutcome == StrategyOutcome.Met ? 0 : 1)
             .ThenBy(x => x.Variant == "speech_teacher_based" ? 0 : 1)
             .ThenBy(x => order.GetValueOrDefault((x.Reference.StrategyId, x.Reference.Version), int.MaxValue))];
+        // 質感が必要とする能力を、候補の戦略が提供しない場合は完全対応とみなさないことを警告する。
+        var provided = candidates.SelectMany(x => strategies.Find(x.Reference.StrategyId, x.Reference.Version)?.Strategy.RequiredCapabilities ?? []);
+        warnings.AddRange(StrategyFitEvaluator.MissingRequiredTags(preset.Preset, provided).Select(tag => StrategyFitEvaluator.MissingTagWarning(preset.Preset, tag)));
         return new TalkTrainingPlan
         {
-            SpeakerId = request.SpeakerId, PresetId = preset.Preset.PresetId, PresetVersion = preset.Preset.Version,
-            PresetStatus = preset.Status, InventoryRevision = request.Inventory.InventoryRevision,
-            Candidates = candidates, Rejected = rejected, Warnings = warnings
+            SpeakerId = request.SpeakerId,
+            PresetId = preset.Preset.PresetId,
+            PresetVersion = preset.Preset.Version,
+            PresetStatus = preset.Status,
+            InventoryRevision = request.Inventory.InventoryRevision,
+            Candidates = candidates,
+            Rejected = rejected,
+            Warnings = warnings
         };
     }
 
