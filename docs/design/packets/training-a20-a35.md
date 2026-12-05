@@ -103,7 +103,7 @@
 - 解消: `run_manifest.json` は `schema_version` "2" とし（版1は旧形式として失敗扱い）、フィールドは `run_report.py` と `TrainingRunReport` を正とする。
 - 解消: 「weight manifest」は学習器へ渡す `train_weights.json` のこと。`assessment.json` はその元になる評価で別の記録([重み付けの契約](../v1-training/contracts-and-weighting.md))。
 - 実装済み(#101 追補・版2): `run_manifest.json` の版を `"2"` に上げ、Trainer が実際に使ったモードを `observed_mode` として記録します。DiffSinger は Trainer が保存した `config.yaml` の `finetune_enabled` から、SBV2 は初期化工程で実際に置いた重みの種別から求めます。C# の `TrainingRunReport.ObservedMode` は計画と照合し、未記録・不一致は Failed です。版1の記録は旧形式として Failed にし、新仕様の成功に読み替えません。`TrainingRunVerificationRecord` は版・観測モード・worker が報告した成果物の sha256 を照合結果にかかわらず残し、版なしの旧形式の保存データも例外なく読めることを `TrainingRunRecordSchemaTests` で確認します。
-- 検証(Linux・本環境で実施): tests/worker 333件 OK(skipped 1)、`dotnet test` 691件 合格・9件 skipped。Python の新規テストは実装前に失敗することを確認してから実装しました。C# の新規テストは実装と同時に書いたため、実装前の失敗は確認していません。
+- 検証(Linux・本環境で実施): 統合後の再実行（main取り込み・#105・#101/#102 を含む）で tests/worker 379件 OK(skipped 1)、tests/quality 45件 OK、`dotnet test` 802件 合格・9件 skipped・失敗0。Python の新規テストは実装前に失敗することを確認してから実装しました。C# の新規テストは実装と同時に書いたため、実装前の失敗は確認していません。
 - 未検証・残り: 実GPUでの学習の run_manifest の実物、IPC の要求・応答そのものへの schema_version の付与(現状は run_report の版のみで、`MlWorkerMessage.cs` は未変更)、weight manifest hash の C# 側での照合(現状は `weight_sampling.manifest_sha256` の記録まで)。
 - 要決定: `run_manifest.json` のフィールド一覧と schema_version の初期値(設計正本は項目のみで型は未定)。
 - 要決定: 「weight manifest」と設計正本の `assessment.json`/`train_weights.json` の対応(同一物か別物か)。

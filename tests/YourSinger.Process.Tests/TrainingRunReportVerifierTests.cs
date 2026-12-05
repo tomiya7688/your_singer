@@ -288,9 +288,10 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
         job.InputFingerprint = "fp";
         var report = new TrainingRunReport
         {
-            SchemaVersion = "1",
+            SchemaVersion = "2",
             JobId = "job-1",
             ResolvedMode = "fine_tune",
+            ObservedMode = "fine_tune",
             Seed = 7,
             TrainerExitCode = 0,
             WeightSampling = new TrainingWeightSamplingRecord { Applied = true, SamplerVersion = "v", Seed = 7, Iterations = 1, ManifestSha256 = Hash(content) },
