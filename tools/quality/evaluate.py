@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -50,7 +51,9 @@ def evaluate(manifest_path: Path, predictions: dict) -> dict:
         audio = item["audio"]
         # 派生や同じ音声を重ねて数えると、同じ収録の誤りが集計を偏らせる。
         pooled = audio["derived_from"] is None and audio["sha256"] not in seen
-        seen.add(audio["sha256"])
+        # 派生を登録すると、後ろに並ぶ同じ内容の元音声が集計から外れる。
+        if audio["derived_from"] is None:
+            seen.add(audio["sha256"])
         scored = {task: _score(task, item, outputs.get(item["item_id"], {})) for task in TASKS}
         results.append(
             {"item_id": item["item_id"], "split": item["split"], "pooled": pooled, "tasks": scored}
@@ -131,7 +134,8 @@ def _check_frames(item_id: str, frames: object) -> None:
         valid = isinstance(frame, dict) and isinstance(frame.get("time"), (int, float))
         valid = valid and frame["time"] > previous and isinstance(frame.get("voiced"), bool)
         if valid and frame["voiced"]:
-            valid = isinstance(frame.get("hz"), (int, float)) and frame["hz"] > 0
+            hz = frame.get("hz")
+            valid = isinstance(hz, (int, float)) and math.isfinite(hz) and hz > 0
         if not valid:
             raise ValueError(f"{item_id}: 予測の F0 frames が不正です。")
         previous = frame["time"]

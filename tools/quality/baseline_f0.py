@@ -6,6 +6,7 @@ import argparse
 import json
 import platform
 import sys
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,7 +44,7 @@ def run_baseline(manifest_path: Path, time_reference: str = "window_start") -> d
                 manifest_path.parent / item["audio"]["path"]
             )
             f0, _, voicing = audio_features._extract_frame_features(samples, rate)
-        except (OSError, ValueError, EOFError) as error:
+        except (OSError, ValueError, EOFError, wave.Error) as error:
             items[item["item_id"]] = {"f0": {"status": "failed", "error": type(error).__name__}}
             continue
         frames = [

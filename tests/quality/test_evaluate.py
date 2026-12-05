@@ -122,6 +122,14 @@ class EvaluateTests(unittest.TestCase):
         self.assertFalse(report["items"][-1]["pooled"])
         self.assertEqual(1.0, report["splits"]["gold"]["f0"]["rates"]["raw_pitch_accuracy"])
 
+    def test_derivative_listed_first_does_not_drop_the_original(self):
+        copy = json.loads(json.dumps(self.manifest["items"][0]))
+        copy["item_id"] = "copy"
+        copy["audio"].update(derivation="reencoded", derived_from=FIRST)
+        self.manifest["items"].insert(0, copy)
+        items = self.report()["items"]
+        self.assertEqual([False, True], [x["pooled"] for x in items[:2]])
+
     def test_config_hash_ignores_key_order_and_changes_with_values(self):
         first = self.report(run={"a": 1, "b": 2})["config_hash"]
         self.assertEqual(first, self.report(run={"b": 2, "a": 1})["config_hash"])
@@ -129,7 +137,8 @@ class EvaluateTests(unittest.TestCase):
 
     def test_invalid_inputs_are_rejected(self):
         broken = {"f0": {"status": "ok", "frames": [{"time": 1}]}}
-        for items in ({"unknown": {}}, {FIRST: broken}, {FIRST: {"f0": "ok"}}):
+        endless = self.perfect(float("inf"))
+        for items in ({"unknown": {}}, {FIRST: broken}, {FIRST: {"f0": "ok"}}, {FIRST: endless}):
             with self.assertRaises(ValueError):
                 self.report(items)
         output = io.StringIO()
@@ -145,6 +154,15 @@ class EvaluateTests(unittest.TestCase):
         report = evaluate.evaluate(self.path, first)
         self.assertEqual("measured", report["items"][0]["tasks"]["f0"]["status"])
         self.assertIn("transcription", report["run"]["stages_not_run"])
+
+    @unittest.skipIf(numpy is None, "numpy がありません")
+    def test_baseline_keeps_going_after_a_broken_wav(self):
+        import baseline_f0
+
+        (self.path.parent / self.manifest["items"][0]["audio"]["path"]).write_bytes(b"x" * 64)
+        outputs = baseline_f0.run_baseline(self.path)["items"]
+        self.assertEqual("failed", outputs[FIRST]["f0"]["status"])
+        self.assertEqual("ok", outputs[self.manifest["items"][1]["item_id"]]["f0"]["status"])
 
 
 if __name__ == "__main__":
