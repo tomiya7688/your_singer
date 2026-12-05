@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import re
 import subprocess
+import wave
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .audio_quality import AudioQualityAnalyzer
+from .audio_features import _load_pcm16_mono
+from .candidate_routing import diagnose_audio, plan_candidates
 from .vocal_separation import DemucsVocalSeparator
 from .voice_activity_segmentation import VoiceActivitySegmenter
 
@@ -48,12 +51,21 @@ def preprocess_audio(payload: dict) -> dict:
     cleaned_path = cleaned_dir / f"{source_id}.wav"
     history: list[dict] = []
 
-    # 混合音声を歌声として誤用しないよう、分離に失敗したらここで中止する。
-    _separate_vocals(input_path, separated_path)
-    history.append(_history("separation", "demucs-v4", separated_path, workspace))
+    # 原音を診断し、会話寄りの素材では分離を掛けず、原音に軽整音だけを行う。
+    diagnosis = _diagnose_source(input_path)
+    plan = plan_candidates(diagnosis)
+    if "separated" in plan["candidates"]:
+        # 混合音声を歌声として誤用しないよう、分離に失敗したらここで中止する。
+        _separate_vocals(input_path, separated_path)
+        history.append(_history("separation", "demucs-v4", separated_path, workspace))
+        cleaning_source = separated_path
+        separated_output = separated_path
+    else:
+        cleaning_source = input_path
+        separated_output = None
 
-    # 歌声トラックをノイズ低減・音量正規化して保存する。
-    _clean_audio(separated_path, cleaned_path)
+    # 歌声または原音をノイズ低減・音量正規化して保存する。
+    _clean_audio(cleaning_source, cleaned_path)
     history.append(
         _history("denoise_normalize", "ffmpeg-afftdn-loudnorm-v1", cleaned_path, workspace)
     )
@@ -71,7 +83,7 @@ def preprocess_audio(payload: dict) -> dict:
     # 波形指標を専用分析器へ渡し品質レポートを作る。
     quality = AudioQualityAnalyzer.analyze(
         input_path,
-        separated_path,
+        separated_output,
         cleaned_path,
     )
 
@@ -80,13 +92,18 @@ def preprocess_audio(payload: dict) -> dict:
         "source_id": source_id,
         "stage_version": stage_version,
         "raw_audio_path": _relative(input_path, workspace),
-        "separated_audio_path": _relative(separated_path, workspace),
+        "separated_audio_path": _relative(separated_output, workspace)
+        if separated_output
+        else None,
+        "diagnosis": diagnosis,
+        "candidate_plan": plan,
         "cleaned_audio_path": _relative(cleaned_path, workspace),
         "segments": segments,
         "quality": quality,
         "history": history,
         "error_message": None,
     }
+
 
 # {
 #   責務: [
@@ -99,6 +116,7 @@ def preprocess_audio(payload: dict) -> dict:
 # }
 def _separate_vocals(input_path: Path, output_path: Path) -> None:
     DemucsVocalSeparator.separate_vocals(input_path, output_path)
+
 
 # {
 #   責務: [_clean_audio: 歌声WAVへ帯域制限・ノイズ低減・音量正規化を適用する]
@@ -179,3 +197,27 @@ def _history(stage: str, version: str, output: Path, workspace: Path) -> dict:
         "completed_at": datetime.now(timezone.utc).isoformat(),
         "output_path": _relative(output, workspace),
     }
+
+
+# {
+#   責務: [
+#     _diagnose_source: 原音を診断する。読めない形式は判定不能として、分離を含む従来経路を選ぶ
+#   ]
+#   処理: [
+#     1: PCM16 WAVとして読む 2: candidate_routingで診断する 3: 読めなければ判定失敗として残す
+#   ]
+#   引数: [input_path: 原音WAV]
+#   戻り値: [diagnosis: 診断結果(判定失敗時はunknown)]
+# }
+def _diagnose_source(input_path: Path) -> dict:
+    try:
+        sample_rate, samples = _load_pcm16_mono(input_path)
+    except (ValueError, wave.Error, OSError) as error:
+        return {
+            "kind": "unknown",
+            "duration_sec": 0.0,
+            "silence_ratio": 0.0,
+            "tonal_fraction": 0.0,
+            "reasons": [f"診断できませんでした: {error}"],
+        }
+    return diagnose_audio(samples, sample_rate)

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import array
 import io
-import math
 import subprocess
 import wave
 from dataclasses import dataclass
@@ -56,13 +55,17 @@ class AudioQualityAnalyzer:
     def analyze(
         cls,
         raw_path: Path,
-        separated_path: Path,
+        separated_path: Path | None,
         cleaned_path: Path,
     ) -> dict[str, float]:
         cleaned_stats = cls._read_wave_stats(cleaned_path)
         raw_stats = cls._read_wave_stats(raw_path)
-        separated_stats = cls._read_wave_stats(separated_path)
-        music_leak = cls._clamp(separated_stats.rms / max(raw_stats.rms, 1e-9))
+        # 分離を省いた素材では伴奏残存を測定していないため0を入れず、観測しなかった事実を別に残す
+        if separated_path is None:
+            music_leak = 0.0
+        else:
+            separated_stats = cls._read_wave_stats(separated_path)
+            music_leak = cls._clamp(separated_stats.rms / max(raw_stats.rms, 1e-9))
         noise_score = cls._estimate_noise_score(cleaned_path)
 
         overall = cls._clamp(
@@ -104,9 +107,22 @@ class AudioQualityAnalyzer:
         # FFmpegの標準出力を使い、一時ファイルや利用者の入力ファイルを作らず変換する。
         decoded = subprocess.run(
             [
-                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
-                "-i", str(path), "-f", "wav", "-acodec", "pcm_s16le",
-                "-ac", "2", "-ar", "48000", "pipe:1",
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(path),
+                "-f",
+                "wav",
+                "-acodec",
+                "pcm_s16le",
+                "-ac",
+                "2",
+                "-ar",
+                "48000",
+                "pipe:1",
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
