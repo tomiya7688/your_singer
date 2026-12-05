@@ -6,6 +6,8 @@ import math
 import wave
 from pathlib import Path
 
+from .pitch_period import select_period
+
 
 # {
 #   責務: [
@@ -100,15 +102,15 @@ def _estimate_pitch(frame: array.array, sample_rate: int) -> tuple[float | None,
     autocorrelation = np.fft.irfft(spectrum * spectrum.conjugate(), n=fft_size)
     # 遅延ごとに異なる左右区間のエネルギーも、再走査せず累積和で正規化する。
     squared_prefix = np.concatenate(([0.0], np.cumsum(centered * centered)))
-    lags = np.arange(min_lag, max_lag + 1)
+    # 範囲の端の山も判定できるように、両隣の遅延まで相関を求める。
+    lags = np.arange(max(1, min_lag - 1), min(len(centered) - 2, max_lag + 1) + 1)
     energy_product = squared_prefix[len(centered) - lags] * (squared_prefix[-1] - squared_prefix[lags])
     denominators = np.sqrt(np.maximum(energy_product, 0.0))
     correlations = np.divide(autocorrelation[lags], denominators, out=np.zeros(len(lags)), where=denominators > 1e-9)
-    best_index = int(np.argmax(correlations))
-    best_corr = float(correlations[best_index])
+    lag, best_corr = select_period(correlations.tolist(), int(lags[0]), min_lag, max_lag)
     if best_corr < 0.45:
         return None, _clamp(best_corr)
-    return sample_rate / int(lags[best_index]), _clamp(best_corr)
+    return sample_rate / lag, _clamp(best_corr)
 
 
 # {

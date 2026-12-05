@@ -5,6 +5,8 @@ import wave
 from array import array
 from pathlib import Path
 
+from .pitch_period import select_period
+
 
 def classify_content(payload: dict) -> dict:
     stage_version = str(payload["stage_version"])
@@ -137,10 +139,11 @@ def _estimate_pitch(frame: array, sample_rate: int) -> float | None:
     if energy <= 1e-9:
         return None
 
-    best_lag = 0
-    best_corr = 0.0
+    # 範囲の端の山も判定できるように、両隣の遅延まで相関を求める。
+    first_lag = max(1, min_lag - 1)
+    correlations: list[float] = []
 
-    for lag in range(min_lag, max_lag + 1):
+    for lag in range(first_lag, min(len(frame) - 2, max_lag + 1) + 1):
         numerator = 0.0
         denominator_a = 0.0
         denominator_b = 0.0
@@ -154,18 +157,13 @@ def _estimate_pitch(frame: array, sample_rate: int) -> float | None:
             denominator_b += b * b
 
         denominator = math.sqrt(denominator_a * denominator_b)
-        if denominator <= 1e-9:
-            continue
+        correlations.append(numerator / denominator if denominator > 1e-9 else 0.0)
 
-        correlation = numerator / denominator
-        if correlation > best_corr:
-            best_corr = correlation
-            best_lag = lag
-
-    if best_lag == 0 or best_corr < 0.55:
+    lag, best_corr = select_period(correlations, first_lag, min_lag, max_lag)
+    if best_corr < 0.55:
         return None
 
-    return sample_rate / best_lag
+    return sample_rate / lag
 
 
 def _pitch_stability(values: list[float]) -> float:

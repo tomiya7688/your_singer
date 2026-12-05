@@ -17,7 +17,7 @@ sys.path.insert(0, str(WORKER))
 
 from evaluate import PREDICTION_SCHEMA_VERSION  # noqa: E402
 from gold_audio import sha256_of  # noqa: E402
-from your_singer_ml import audio_features  # noqa: E402
+from your_singer_ml import audio_features, pitch_period  # noqa: E402
 
 # 現行の特徴は窓の開始時刻を time_sec に保存する。評価では解析した窓の中央と対応させる設定も選べる。
 WINDOW_SECONDS = 0.040
@@ -60,6 +60,7 @@ def run_baseline(manifest_path: Path, time_reference: str = "window_start") -> d
         "pipeline": "baseline-v1-autocorrelation-f0",
         "revisions": {
             "audio_features_sha256": sha256_of(Path(audio_features.__file__)),
+            "pitch_period_sha256": sha256_of(Path(pitch_period.__file__)),
             "numpy": numpy.__version__,
             "python": platform.python_version(),
         },
