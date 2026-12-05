@@ -29,7 +29,7 @@ public sealed class AudioCanonicalAudio
 
 // {
 //   責務: [AudioCandidate: 元音声または派生音声の1候補。来歴と時間軸を持つ]
-//   フィールド: [CandidateId: プロジェクト内で一意な候補ID, ParentCandidateId: 親候補, Method: 生成方法, ModelId/ModelRevision: 使用モデル, AudioPath: 音声のパス, AudioSha256: 音声のhash, SampleRate/ChannelLayout: 形式, TimeTransform: 基準時刻への変換, Metrics: 指標(未計測はnull), Status: valid|invalid]
+//   フィールド: [CandidateId: プロジェクト内で一意な候補ID, ParentCandidateId: 親候補, Method: 生成方法, ModelId/ModelRevision: 使用モデル, AudioPath: 音声のパス, AudioSha256: 音声のhash, SampleRate/ChannelLayout: 形式, TimeTransform: 基準時刻への変換, Metrics: 指標(未計測はnull), Status: valid|invalid, InvalidReason: 無効の理由(無効な場合のみ)]
 // }
 public sealed class AudioCandidate
 {
@@ -45,6 +45,8 @@ public sealed class AudioCandidate
     public AudioTimeTransform TimeTransform { get; init; } = new();
     public Dictionary<string, double?> Metrics { get; init; } = [];
     public string Status { get; set; } = "valid";
+    // 無効と判定した理由。旧記録には無いため null を既定にする。
+    public string? InvalidReason { get; set; }
 }
 
 // {
@@ -61,11 +63,15 @@ public sealed class AudioTimeTransform
 
 // {
 //   責務: [AudioTaskDecision: 用途(ASR・話者・F0・学習など)ごとに選んだ候補と理由]
-//   フィールド: [CandidateId: 選んだ候補, Decision: supported|needs_comparison|unknown, Reasons: 理由(日本語の識別子)]
+//   フィールド: [CandidateId: 選んだ候補, Decision: supported|needs_comparison|unknown, Reasons: 理由(識別子), SecondBestCandidateId: 次点の候補(無ければnull), AlternativeCandidateIds: 比べた他の候補, RuleVersion: 採用条件の版]
+//   補足: [比較の結果を読み直しても同じ判断を再現できるよう、次点・代替・規則版を保存する。旧記録にはこれらが無いため既定値を持つ]
 // }
 public sealed class AudioTaskDecision
 {
     public required string CandidateId { get; init; }
     public required string Decision { get; init; }
     public List<string> Reasons { get; init; } = [];
+    public string? SecondBestCandidateId { get; init; }
+    public List<string> AlternativeCandidateIds { get; init; } = [];
+    public string? RuleVersion { get; init; }
 }

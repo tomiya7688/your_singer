@@ -49,7 +49,8 @@ class AudioQualityAnalyzer:
     #   責務: [analyze: 分離・整音結果から音声品質指標を集計する]
     #   処理: [1: 3種類の波形統計を読み込む 2: BGM漏れ・ノイズ・総合値を計算する]
     #   引数: [raw_path: 元音声, separated_path: 分離音声, cleaned_path: 整音音声]
-    #   戻り値: [quality: ノイズ・BGM漏れ・残響・クリッピング・無音の品質値]
+    #   戻り値: [quality: ノイズ・BGM漏れ(旧キー)・残響・クリッピング・無音の品質値。分離を測った場合は separated_energy_ratio を含む]
+    #   補足: [music_leak と separated_energy_ratio は分離後のRMS比であり、伴奏残存の正解率ではない]
     # }
     @classmethod
     def analyze(
@@ -61,11 +62,14 @@ class AudioQualityAnalyzer:
         cleaned_stats = cls._read_wave_stats(cleaned_path)
         raw_stats = cls._read_wave_stats(raw_path)
         # 分離を省いた素材では伴奏残存を測定していないため0を入れず、観測しなかった事実を別に残す
+        # music_leak は旧記録との互換のため残すが、中身は分離後の残留エネルギー比であり伴奏残存ではない。
+        energy_ratio: float | None = None
         if separated_path is None:
             music_leak = 0.0
         else:
             separated_stats = cls._read_wave_stats(separated_path)
-            music_leak = cls._clamp(separated_stats.rms / max(raw_stats.rms, 1e-9))
+            energy_ratio = cls._clamp(separated_stats.rms / max(raw_stats.rms, 1e-9))
+            music_leak = energy_ratio
         noise_score = cls._estimate_noise_score(cleaned_path)
 
         overall = cls._clamp(
@@ -78,7 +82,7 @@ class AudioQualityAnalyzer:
                 + 0.10 * cleaned_stats.silence_ratio
             )
         )
-        return {
+        quality = {
             "overall": overall,
             "noise": noise_score,
             "music_leak": music_leak,
@@ -86,6 +90,10 @@ class AudioQualityAnalyzer:
             "clipping": cleaned_stats.clipping_ratio,
             "silence": cleaned_stats.silence_ratio,
         }
+        # 実際に測った場合だけ残留エネルギー比を入れる。未測定をnullや0で表さない。
+        if energy_ratio is not None:
+            quality["separated_energy_ratio"] = energy_ratio
+        return quality
 
     # {
     #   責務: [_read_wave_stats: 音声ファイルから長さ・振幅・クリッピング・無音・残響を測る]

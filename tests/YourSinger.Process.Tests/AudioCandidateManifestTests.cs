@@ -188,4 +188,95 @@ public sealed class AudioCandidateManifestTests : IDisposable
         var reasons = AudioCandidateManifestService.Validate(manifest, _root);
         Assert.Contains(reasons, r => r.Value.Any(x => x.Contains("選択先の候補が存在しません")));
     }
+
+    // {
+    //   責務: [InvalidCandidate_CannotBeChosenByTaskDecision: 無効になった候補を用途の採用先にできないことを確認する]
+    //   処理: [1: 分離候補を invalid にする 2: その候補を採用先にした判定が理由つきで報告されることを確認する]
+    // }
+    [Fact]
+    public void InvalidCandidate_CannotBeChosenByTaskDecision()
+    {
+        var manifest = BuildValid();
+        manifest.Candidates[1].Status = "invalid";
+        var reasons = AudioCandidateManifestService.Validate(manifest, _root);
+        Assert.Contains(reasons, r => r.Value.Any(x => x.Contains("無効な候補は採用できません")));
+    }
+
+    // {
+    //   責務: [InvalidCandidate_IsAllowedWhenDecisionIsUnknown: 採用せず不明とする判定では無効候補を指せることを確認する]
+    //   処理: [1: 分離候補を invalid にし unknown の判定で指す 2: 採用ではないため報告されないことを確認する]
+    // }
+    [Fact]
+    public void InvalidCandidate_IsAllowedWhenDecisionIsUnknown()
+    {
+        var manifest = BuildValid();
+        manifest.Candidates[1].Status = "invalid";
+        manifest.TaskDecisions["asr"] = new AudioTaskDecision { CandidateId = "sep-A", Decision = "unknown" };
+        var reasons = AudioCandidateManifestService.Validate(manifest, _root);
+        Assert.DoesNotContain(reasons, r => r.Value.Any(x => x.Contains("無効な候補は採用できません")));
+    }
+
+    // {
+    //   責務: [UnknownDecisionName_IsReported: 定義されていない判定名を黙って受け入れないことを確認する]
+    //   処理: [1: 判定名を未定義の値にする 2: 判定名の理由が報告されることを確認する]
+    // }
+    [Fact]
+    public void UnknownDecisionName_IsReported()
+    {
+        var manifest = BuildValid();
+        manifest.TaskDecisions["asr"] = new AudioTaskDecision { CandidateId = "raw-0", Decision = "maybe" };
+        var reasons = AudioCandidateManifestService.Validate(manifest, _root);
+        Assert.Contains(reasons, r => r.Value.Any(x => x.Contains("判定の値が不正です")));
+    }
+
+    // {
+    //   責務: [SecondBest_MustExistAndDiffer: 第2候補と代替候補が存在し、採用候補と別であることを確認する]
+    //   処理: [1: 第2候補を採用候補と同じIDにする 2: 存在しない代替候補IDも加える 3: それぞれ報告されることを確認する]
+    // }
+    [Fact]
+    public void SecondBest_MustExistAndDiffer()
+    {
+        var manifest = BuildValid();
+        manifest.TaskDecisions["asr"] = new AudioTaskDecision
+        {
+            CandidateId = "sep-A",
+            Decision = "needs_comparison",
+            SecondBestCandidateId = "sep-A",
+            AlternativeCandidateIds = ["ghost"],
+        };
+        var reasons = AudioCandidateManifestService.Validate(manifest, _root);
+        Assert.Contains(reasons, r => r.Value.Any(x => x.Contains("第2候補が採用候補と同じか存在しません")));
+        Assert.Contains(reasons, r => r.Value.Any(x => x.Contains("代替候補が存在しないか")));
+    }
+
+    // {
+    //   責務: [SelectionFields_AreSavedInSnakeCase: 比較の結果・規則版・無効理由が保存形式に残ることを確認する]
+    //   処理: [1: 新しい項目を入れて保存する 2: snake_caseの項目名で書かれ、読み直しても同じ値になることを確認する]
+    // }
+    [Fact]
+    public async Task SelectionFields_AreSavedInSnakeCase()
+    {
+        var manifest = BuildValid();
+        manifest.Candidates[1].InvalidReason = null;
+        manifest.TaskDecisions["asr"] = new AudioTaskDecision
+        {
+            CandidateId = "raw-0",
+            Decision = "needs_comparison",
+            Reasons = ["score_margin_small"],
+            SecondBestCandidateId = "sep-A",
+            AlternativeCandidateIds = ["sep-A"],
+            RuleVersion = "q04-provisional-1",
+        };
+        var path = Path.Combine(_root, "metadata", "audio-candidates", "src_a.json");
+        await AudioCandidateManifestService.SaveAsync(path, manifest, _root, TestContext.Current.CancellationToken);
+
+        var text = File.ReadAllText(path);
+        Assert.Contains("\"second_best_candidate_id\"", text);
+        Assert.Contains("\"alternative_candidate_ids\"", text);
+        Assert.Contains("\"rule_version\": \"q04-provisional-1\"", text);
+
+        var loaded = await AudioCandidateManifestService.TryLoadAsync(path, TestContext.Current.CancellationToken);
+        Assert.Equal("sep-A", loaded!.TaskDecisions["asr"].SecondBestCandidateId);
+        Assert.Equal(["sep-A"], loaded.TaskDecisions["asr"].AlternativeCandidateIds);
+    }
 }

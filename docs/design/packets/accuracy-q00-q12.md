@@ -118,6 +118,26 @@
 - 解消(D-23): 閾値は Baseline 測定の後に定める。スコア統合の係数は gold set で固定する([candidate-audio-routing.md §5](../v1-quality/candidate-audio-routing.md))。
 - 根拠なし: 正本は選択理由・代替候補の保存([candidate-audio-routing.md §3-5](../v1-quality/candidate-audio-routing.md))を定めるが、UI表示は定めていない。
 
+#### #121 の実装状況（Q04）
+
+本節は、合成データで検証できる範囲を実装した結果です。Q00 gold set と Baseline が無いため、採用条件の閾値と重みは暫定値であり、実素材での校正は未実施です。
+
+- **実装した範囲**: 用途別の候補選択を `W/candidate_selection.py` に追加しました。用途は asr・speaker・f0・acoustic_training の4つです。採用条件の版は `q04-provisional-1` です。
+  - 無効(invalid)・未実行(not_run、低GPUで実行していない候補)・測定欠損・範囲外の値・未校正の指標は、採用の根拠にせず除外理由を残します。測定欠損を0として扱いません。
+  - 声が消えた候補(speech_preservation が下限未満)は、他の指標が良くても採用しません。
+  - 上位2候補の差が小さい場合、主指標で大きく負ける候補がある場合、測定できなかった候補が残る場合は、確定せず `needs_comparison` にし、第2候補と代替候補を残します。候補が無いときは `unknown` にします。
+  - 候補の保存順に結果が依存しないようにしています。
+- **伴奏残存の扱い**: 既存の `music_leak` は分離後のRMS比であり、伴奏残存の測定ではありません。新しく `separated_energy_ratio` を分離を測った場合だけ出力します。`music_leak` は旧記録との互換のため残しています。伴奏残存を表す `music_residual` は、校正済みの場合にだけ採用根拠になります。
+- **C#側の保存と検証**: `AudioCandidate` に `InvalidReason` を、`AudioTaskDecision` に `SecondBestCandidateId`・`AlternativeCandidateIds`・`RuleVersion` を追加しました。検証では、無効な候補を採用・比較待ちの判定先にすること、未定義の判定名、第2候補と代替候補の不整合を報告します。
+- **テスト**: raw勝ち、sep勝ち、音声消失、無効候補、未校正、測定欠損、範囲外・真偽値、低GPU(budget_limited)、僅差、主指標の不一致、保存順への非依存、用途ごとの別候補、source単位の判定、全候補が無効の場合を、合成値で確認しています。
+
+**未実施・残件**（確認済みとは書きません）:
+
+- Python の選択結果を、前処理の出力や C# の manifest 書き出しへ接続していません。候補の指標(ASR・話者・F0の測定値)を作る処理は、本節の範囲外です。
+- 閾値(`SPEECH_LOSS_FLOOR`・`SCORE_MARGIN`・`PRIMARY_GAP`)と用途別の重みは暫定値です。D-23 に従い Baseline の測定後に定め、Q00 gold set で固定します。
+- 退行ケースの評価は、Q00 gold set が無いため未実施です(ローカルの非公開素材で要確認)。
+- 伴奏残存の校正(`CALIBRATION_REQUIRED` の指標)は未実施です。校正前は採用根拠にならないため、用途によっては `unknown` になります。
+
 ### #122 Q05 話者同定を複数窓・overlap検知・スコア由来区別で強化する
 
 - 目的: 複数窓とoverlap検知で話者同定を強化し、スコアの意味を区別する。

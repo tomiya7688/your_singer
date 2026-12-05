@@ -104,10 +104,32 @@ public static class AudioCandidateManifestService
                 Report(reasons, id, "音声ファイルのhashが一致しません(改変または取り違えの可能性)。");
         }
 
+        // 用途ごとの判定を、候補の状態と照合する。無効な候補を採用先にすることを防ぐ。
+        var byId = manifest.Candidates
+            .GroupBy(x => x.CandidateId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var candidate in manifest.Candidates)
+        {
+            if (candidate.Status is not ("valid" or "invalid"))
+                Report(reasons, candidate.CandidateId, "候補の状態が不正です(valid/invalidのみ許可します)。");
+        }
         foreach (var (taskName, decision) in manifest.TaskDecisions)
         {
+            var key = "(task:" + taskName + ")";
             if (!known.Contains(decision.CandidateId))
-                Report(reasons, "(task:" + taskName + ")", "タスクの選択先の候補が存在しません。");
+                Report(reasons, key, "タスクの選択先の候補が存在しません。");
+            if (decision.Decision is not ("supported" or "needs_comparison" or "unknown"))
+                Report(reasons, key, "判定の値が不正です(supported/needs_comparison/unknownのみ許可します)。");
+            // 採用・比較待ちの判定は、有効な候補だけを指せる。unknownは無効候補を指すことを許す。
+            if (decision.Decision != "unknown" && byId.TryGetValue(decision.CandidateId, out var chosen) && chosen.Status == "invalid")
+                Report(reasons, key, "無効な候補は採用できません。");
+            if (decision.SecondBestCandidateId is { } second && (second == decision.CandidateId || !known.Contains(second)))
+                Report(reasons, key, "第2候補が採用候補と同じか存在しません。");
+            foreach (var alternative in decision.AlternativeCandidateIds)
+            {
+                if (alternative == decision.CandidateId || !known.Contains(alternative))
+                    Report(reasons, key, "代替候補が存在しないか、採用候補と同じです。");
+            }
         }
 
         foreach (var (key, value) in reasons) result[key] = value;
