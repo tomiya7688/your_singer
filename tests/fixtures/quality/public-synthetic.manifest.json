@@ -1,0 +1,606 @@
+{
+  "schema_version": "1",
+  "set_id": "public-synthetic",
+  "set_version": "1",
+  "items": [
+    {
+      "item_id": "tone_speech_a",
+      "source_id": "synthetic_11",
+      "session_id": "synthetic_session_11",
+      "phrase_group": null,
+      "speaker_id": null,
+      "content": "speech",
+      "strata": ["clear_speech"],
+      "split": "gold",
+      "visibility": "public_synthetic",
+      "audio": {
+        "path": "tone_speech_a.wav",
+        "sha256": "06be056552262139cb4ff1f9392153ec0e688da57ed4656d8f5af76d10e5659a",
+        "duration_seconds": 4.0,
+        "codec": "pcm_s16le",
+        "derivation": "raw",
+        "derived_from": null
+      },
+      "annotations": {
+        "transcript": {
+          "status": "not_annotatable",
+          "source": null,
+          "value": null
+        },
+        "reading": {
+          "status": "not_annotatable",
+          "source": null,
+          "value": null
+        },
+        "f0": {
+          "status": "annotated",
+          "source": "synthetic_truth",
+          "value": [
+            {
+              "time": 0.16575,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 0.5006875,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.7684375,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 1.0387499999999998,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.308125,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.492,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.6389375,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 1.8655624999999998,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 2.1218125,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.3973750000000003,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.6813124999999998,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 2.94875,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 3.2175000000000002,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.44275,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 3.6397500000000003,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 3.85575,
+              "voiced": true,
+              "hz": 440
+            }
+          ]
+        },
+        "boundaries": {
+          "status": "annotated",
+          "source": "synthetic_truth",
+          "value": [
+            {
+              "start": 0.0,
+              "end": 0.3315,
+              "label": "tone"
+            },
+            {
+              "start": 0.3315,
+              "end": 0.669875,
+              "label": "tone"
+            },
+            {
+              "start": 0.669875,
+              "end": 0.867,
+              "label": "tone"
+            },
+            {
+              "start": 0.867,
+              "end": 1.2105,
+              "label": "tone"
+            },
+            {
+              "start": 1.2105,
+              "end": 1.40575,
+              "label": "silence"
+            },
+            {
+              "start": 1.40575,
+              "end": 1.57825,
+              "label": "silence"
+            },
+            {
+              "start": 1.57825,
+              "end": 1.699625,
+              "label": "tone"
+            },
+            {
+              "start": 1.699625,
+              "end": 2.0315,
+              "label": "tone"
+            },
+            {
+              "start": 2.0315,
+              "end": 2.212125,
+              "label": "tone"
+            },
+            {
+              "start": 2.212125,
+              "end": 2.582625,
+              "label": "silence"
+            },
+            {
+              "start": 2.582625,
+              "end": 2.78,
+              "label": "tone"
+            },
+            {
+              "start": 2.78,
+              "end": 3.1175,
+              "label": "tone"
+            },
+            {
+              "start": 3.1175,
+              "end": 3.3175,
+              "label": "tone"
+            },
+            {
+              "start": 3.3175,
+              "end": 3.568,
+              "label": "tone"
+            },
+            {
+              "start": 3.568,
+              "end": 3.7115,
+              "label": "tone"
+            },
+            {
+              "start": 3.7115,
+              "end": 4.0,
+              "label": "tone"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "item_id": "tone_singing_b",
+      "source_id": "synthetic_23",
+      "session_id": "synthetic_session_23",
+      "phrase_group": null,
+      "speaker_id": null,
+      "content": "singing",
+      "strata": ["bgm_live"],
+      "split": "validation",
+      "visibility": "public_synthetic",
+      "audio": {
+        "path": "tone_singing_b.wav",
+        "sha256": "40fe219dcfbffdd4a4b8351f48c37954c454ae368d3906247116c36d5d693f13",
+        "duration_seconds": 4.0,
+        "codec": "pcm_s16le",
+        "derivation": "raw",
+        "derived_from": null
+      },
+      "annotations": {
+        "transcript": {
+          "status": "not_annotatable",
+          "source": null,
+          "value": null
+        },
+        "reading": {
+          "status": "not_annotatable",
+          "source": null,
+          "value": null
+        },
+        "f0": {
+          "status": "annotated",
+          "source": "synthetic_truth",
+          "value": [
+            {
+              "time": 0.1241875,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 0.376875,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.647,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 0.9070625000000001,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.1919375,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.535875,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.87375,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 2.13675,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.333375,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.5701875000000003,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.857375,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.1321874999999997,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 3.4339375,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 3.76975,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 3.9671250000000002,
+              "voiced": true,
+              "hz": 130
+            }
+          ]
+        },
+        "boundaries": {
+          "status": "annotated",
+          "source": "synthetic_truth",
+          "value": [
+            {
+              "start": 0.0,
+              "end": 0.248375,
+              "label": "silence"
+            },
+            {
+              "start": 0.248375,
+              "end": 0.505375,
+              "label": "tone"
+            },
+            {
+              "start": 0.505375,
+              "end": 0.788625,
+              "label": "tone"
+            },
+            {
+              "start": 0.788625,
+              "end": 1.0255,
+              "label": "tone"
+            },
+            {
+              "start": 1.0255,
+              "end": 1.358375,
+              "label": "silence"
+            },
+            {
+              "start": 1.358375,
+              "end": 1.713375,
+              "label": "tone"
+            },
+            {
+              "start": 1.713375,
+              "end": 2.034125,
+              "label": "tone"
+            },
+            {
+              "start": 2.034125,
+              "end": 2.239375,
+              "label": "silence"
+            },
+            {
+              "start": 2.239375,
+              "end": 2.427375,
+              "label": "tone"
+            },
+            {
+              "start": 2.427375,
+              "end": 2.713,
+              "label": "tone"
+            },
+            {
+              "start": 2.713,
+              "end": 3.00175,
+              "label": "tone"
+            },
+            {
+              "start": 3.00175,
+              "end": 3.262625,
+              "label": "tone"
+            },
+            {
+              "start": 3.262625,
+              "end": 3.60525,
+              "label": "tone"
+            },
+            {
+              "start": 3.60525,
+              "end": 3.93425,
+              "label": "tone"
+            },
+            {
+              "start": 3.93425,
+              "end": 4.0,
+              "label": "tone"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "item_id": "tone_speech_c",
+      "source_id": "synthetic_37",
+      "session_id": "synthetic_session_37",
+      "phrase_group": null,
+      "speaker_id": null,
+      "content": "speech",
+      "strata": ["low_data"],
+      "split": "holdout",
+      "visibility": "public_synthetic",
+      "audio": {
+        "path": "tone_speech_c.wav",
+        "sha256": "a6ca82cc32761fb5d7d3397c53f8b0d79db861328c6c54998232bbd6293b3891",
+        "duration_seconds": 4.0,
+        "codec": "pcm_s16le",
+        "derivation": "raw",
+        "derived_from": null
+      },
+      "annotations": {
+        "transcript": {
+          "status": "not_annotatable",
+          "source": null,
+          "value": null
+        },
+        "reading": {
+          "status": "not_annotatable",
+          "source": null,
+          "value": null
+        },
+        "f0": {
+          "status": "annotated",
+          "source": "synthetic_truth",
+          "value": [
+            {
+              "time": 0.0734375,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 0.32868749999999997,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 0.655,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 0.8770625,
+              "voiced": true,
+              "hz": 620
+            },
+            {
+              "time": 1.0767499999999999,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.3571875,
+              "voiced": true,
+              "hz": 330
+            },
+            {
+              "time": 1.578125,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 1.829875,
+              "voiced": true,
+              "hz": 220
+            },
+            {
+              "time": 2.179625,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.5369375,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 2.8381875,
+              "voiced": true,
+              "hz": 440
+            },
+            {
+              "time": 2.9949375,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.1895,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.4394375000000004,
+              "voiced": false,
+              "hz": null
+            },
+            {
+              "time": 3.732,
+              "voiced": true,
+              "hz": 130
+            },
+            {
+              "time": 3.9585,
+              "voiced": true,
+              "hz": 620
+            }
+          ]
+        },
+        "boundaries": {
+          "status": "annotated",
+          "source": "synthetic_truth",
+          "value": [
+            {
+              "start": 0.0,
+              "end": 0.146875,
+              "label": "tone"
+            },
+            {
+              "start": 0.146875,
+              "end": 0.5105,
+              "label": "silence"
+            },
+            {
+              "start": 0.5105,
+              "end": 0.7995,
+              "label": "tone"
+            },
+            {
+              "start": 0.7995,
+              "end": 0.954625,
+              "label": "tone"
+            },
+            {
+              "start": 0.954625,
+              "end": 1.198875,
+              "label": "tone"
+            },
+            {
+              "start": 1.198875,
+              "end": 1.5155,
+              "label": "tone"
+            },
+            {
+              "start": 1.5155,
+              "end": 1.64075,
+              "label": "silence"
+            },
+            {
+              "start": 1.64075,
+              "end": 2.019,
+              "label": "tone"
+            },
+            {
+              "start": 2.019,
+              "end": 2.34025,
+              "label": "tone"
+            },
+            {
+              "start": 2.34025,
+              "end": 2.733625,
+              "label": "silence"
+            },
+            {
+              "start": 2.733625,
+              "end": 2.94275,
+              "label": "tone"
+            },
+            {
+              "start": 2.94275,
+              "end": 3.047125,
+              "label": "silence"
+            },
+            {
+              "start": 3.047125,
+              "end": 3.331875,
+              "label": "silence"
+            },
+            {
+              "start": 3.331875,
+              "end": 3.547,
+              "label": "silence"
+            },
+            {
+              "start": 3.547,
+              "end": 3.917,
+              "label": "tone"
+            },
+            {
+              "start": 3.917,
+              "end": 4.0,
+              "label": "tone"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
