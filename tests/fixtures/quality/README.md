@@ -12,4 +12,6 @@ python tools/quality/build_synthetic_gold.py artifacts/quality/public-synthetic
 python tools/quality/gold_set.py artifacts/quality/public-synthetic/manifest.json --public-only
 ```
 
+- `baseline-public-synthetic.json`: 上の合成素材に現行F0を当てたBaseline記録です([現行単一路線のBaseline](../../../docs/design/v1-quality/gold-baseline.md))。
+
 非公開の実素材と、その注釈は、このフォルダにもGitにも置きません。

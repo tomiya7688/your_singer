@@ -61,6 +61,11 @@
 - 一部解消: 指標の一覧は [quality-gates.md §3](../v1-quality/quality-gates.md)。baseline が重大エラーで完走できない場合も失敗率として保存する(§6)。評価不能を分母に含めるかは正本に無い(根拠なし。D-00 の `unavailable` と区別して記録する)。
 - 解消(D-22、[quality-gates.md §7](../v1-quality/quality-gates.md)): CI は合成fixtureと権利的に公開できる小規模正解付きテストだけ。非公開の実素材の評価はローカルGPUで行い、CIとログに出さない。
 
+- 実装済み(2026-12-05): 評価runner・Baseline記録の形式は `tools/quality/baseline.py` と [gold-baseline.md](../v1-quality/gold-baseline.md)。現行F0の記録は `tests/fixtures/quality/baseline-public-synthetic.json`(公開合成素材3件・47点)。実行設定hashと、欠損・重複・not_run・時刻対応の試験は `tests/quality/test_baseline.py`。
+- 未実装: 文字起こし(CER)・話者(DER)・境界の実行器と測定、非公開の実素材の注釈と実測、実GPUでの実行。
+- 来歴: 素材は公開合成素材だけです。外部のOSS素材は未使用です(Zenodoへは接続が拒否され、Hugging Faceの`gilkeyio/ptdb-tug`は再配布条件を確認できませんでした)。
+- 系統の注意: この記録は現行F0(#223の修正前)を固定しています。#222(F0のBaseline)と#229(分離のBaseline)は別の系統にあり、このブランチには含めていません。統合時は、この記録と両者の値を照合してください。
+
 ### #118 Q01 元音声/派生音声のCandidate manifest・時間軸・キャッシュを保存する
 
 - 目的: raw/sep/denoised 候補の manifest と時間軸変換を保存する。
