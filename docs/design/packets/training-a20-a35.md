@@ -134,8 +134,8 @@
 - 完了条件: 空 checkpoint・dummy WAV で合格しない。未学習日本語文の実読み上げが確認できる。検証不可・失敗は not_run/failed で、passed と表示しない。
 - テスト: 自動(fake 推論は契約のみ): `TalkInferenceVerifierTests`(破損 wav、空 wav、runtime 欠損、句読点・拗音)。実GPU検証: 実 runtime による未学習文の読み上げ。
 - 非目標: 自動 checkpoint ランキング(#105)、UI(#114)。
-- 要決定: 無音・長さ・短文例外の閾値(設計正本は「config/version で固定」とするのみ)。
-- 要決定: 検証に使う日本語文の数と出所(固定リストか、生成か)。
+- 決定: 無音・長さ・短文例外の閾値と試験文は固定し、版を記録する(値は verification-and-release.md の「トークモデルの検証」)。固定リストにしたのは、同じ基準で何度でも比べられるためです。
+- 実装済み(#103): worker の `verify_talk_model`(固定版の専用runtimeを子プロセスごと管理して起動し、WAVと `report.json` を残す)、C# の `TalkInferenceVerifier`・`TalkSampleInspector`・`TalkVerificationPlan`(保存されたWAVと重みを実ファイルで検査し、`verification.json` を保存)。`TalkTrainingPipeline` は学習成功後に検証し、検証の失敗・取消で学習の成功を取り消さない。テスト: `TalkInferenceVerifierTests`・`test_style_bert_vits2_inference.py`(推論は偽物で、契約と失敗境界のみ)。実runtimeでは合成音声の小さなモデルで読み上げ経路を確認済み(verification-and-release.md)。画面からの操作と、実素材の話者モデルでの読み上げ品質は未確認。
 
 ### #104 A25 歌唱モデルの実レンダリングとOpenUtau互換性検証を実装する
 
@@ -285,8 +285,8 @@
 - #102 A23: タイムアウト値と猶予時間。
 - #102 A23: 孫プロセス回収の方式(Windows の Job Object か、別の方式か)。
 - #102 A23: PR #56 の知見の取り込み範囲。
-- #103 A24: 無音・長さ・短文例外の閾値(設計正本は「config/version で固定」とするのみ)。
-- #103 A24: 検証に使う日本語文の数と出所(固定リストか、生成か)。
+- ~~#103 A24: 無音・長さ・短文例外の閾値。~~ → (解消。#103 の節を参照)
+- ~~#103 A24: 検証に使う日本語文の数と出所。~~ → (解消。#103 の節を参照)
 - #104 A25: F0 追従・破綻の測定指標と閾値(設計正本は「測定できる範囲」)。
 - ~~#104 A25: OpenUtau 実機検証を自動化するか、手動記録のみか。~~ → (解消 D-15 暫定。上の節を参照)
 - #105 A26: 指標の一覧、各指標の重み、比較方法 version の形式(設計正本は「Backend 固定の評価設定と weight を文書化」と述べるのみ)。

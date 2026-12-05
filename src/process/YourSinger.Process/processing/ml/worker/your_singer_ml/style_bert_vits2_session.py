@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 from pathlib import Path
 
 from .run_report import sha256_file
+from .style_bert_vits2_runtime import isolated_environment
 from .style_bert_vits2_weighted_sampler import load_weight_manifest
 from .style_bert_vits2_bundle import StyleBertVits2Bundle
 
@@ -350,49 +350,7 @@ class StyleBertVits2TrainingSession:
     #   エラー: [環境領域を作成できない場合に失敗する]
     # }
     def environment(self) -> dict[str, str]:
-        environment = os.environ.copy()
-        for name in ("PYTHONHOME", "PYTHONPATH", "PYTHONPYCACHEPREFIX", "OPEN_JTALK_DICT_DIR"):
-            environment.pop(name, None)
-        directories = {
-            "TEMP": "temp",
-            "TMP": "temp",
-            "HOME": "home",
-            "USERPROFILE": "home",
-            "APPDATA": "app-data",
-            "LOCALAPPDATA": "local-app-data",
-            "HF_HOME": "cache/huggingface",
-            "TORCH_HOME": "cache/torch",
-            "XDG_CACHE_HOME": "cache",
-            "NUMBA_CACHE_DIR": "cache/numba",
-            "MPLCONFIGDIR": "cache/matplotlib",
-            "PYTHONPYCACHEPREFIX": "cache/bytecode",
-        }
-        for name, relative in directories.items():
-            directory = self.output / relative
-            directory.mkdir(parents=True, exist_ok=True)
-            environment[name] = str(directory)
-        # 学習中に不足資源をダウンロードせず、配布資源の欠落として失敗させる。
-        environment.update(
-            PYTHONUTF8="1",
-            HF_HUB_OFFLINE="1",
-            TRANSFORMERS_OFFLINE="1",
-            HF_HUB_DISABLE_TELEMETRY="1",
-        )
-        environment["PYTHONPATH"] = str(self.trainer)
-        # 取得済みモデルだけを共有し、音声由来の特徴と一時ファイルはジョブ内へ保存する。
-        environment["HF_HUB_CACHE"] = str(self.trainer / "model-cache" / "huggingface" / "hub")
-        environment["HUGGINGFACE_HUB_CACHE"] = environment["HF_HUB_CACHE"]
-        environment["PYANNOTE_CACHE"] = str(self.trainer / "model-cache" / "torch" / "pyannote")
-        for name in ("MASTER_ADDR", "MASTER_PORT", "WORLD_SIZE", "LOCAL_RANK", "RANK"):
-            environment.pop(name, None)
-        environment["PATH"] = os.pathsep.join(
-            (
-                str(self.python.parent),
-                str(self.python.parent / "Scripts"),
-                environment.get("PATH", ""),
-            )
-        )
-        return environment
+        return isolated_environment(self.output, self.trainer, self.python)
 
     # {
     #   責務: [require_training_features: 前処理後の音声・BERT・スタイル特徴を確認する]

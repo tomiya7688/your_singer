@@ -22,6 +22,7 @@ Style-Bert-VITS2 2.7.0の学習では、PyTorch・NumPy・日本語辞書APIの�
 | NumPy                               | 1.26.4                                                            |
 | Transformers / Accelerate           | 4.44.2 / 0.34.2                                                   |
 | 日本語辞書API                       | pyopenjtalk-dict 0.3.4.dev2                                       |
+| 読み上げAPIが要求する依存           | pyworld-prebuilt 0.3.6.post1(無いruntimeは読み上げ検証が利用不可) |
 | その他のPython依存                  | `tools/style-bert-vits2-training-requirements.lock.txt`の全固定版 |
 | モデルのリビジョン・サイズ・SHA-256 | `resources/style-bert-vits2-training.lock.json`                   |
 
