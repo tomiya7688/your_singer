@@ -48,10 +48,13 @@ public sealed class DiffSingerExporter
             string.Join(Environment.NewLine, phonemes) + Environment.NewLine,
             generated);
 
+        WriteCharacterTxt(request.SingerName, outputDirectory, generated);
+
         WriteText(
             Path.Combine(outputDirectory, "character.yaml"),
             $"name: {YamlScalar(request.SingerName)}{Environment.NewLine}" +
             $"singer_type: diffsinger{Environment.NewLine}" +
+            $"text_file_encoding: utf-8{Environment.NewLine}" +
             $"version: your_singer-v1{Environment.NewLine}",
             generated);
 
@@ -141,6 +144,26 @@ public sealed class DiffSingerExporter
             File.Copy(file, target, overwrite: true);
             generated.Add(target);
         }
+    }
+
+    // {
+    //   責務: [WriteCharacterTxt: OpenUtauが声庫を検出するcharacter.txtをUTF-8で書き出す]
+    //   処理: [name行を1行に整形し、character.yamlのtext_file_encoding: utf-8で読み方を宣言する]
+    //   引数: [singerName: 歌手名, outputDirectory: 出力先, generated: 生成物の記録]
+    //   戻り値: [なし]
+    //   副作用: [outputDirectory/character.txt を作成し generated へ追加する]
+    //   補足: [OpenUtau 0.1.565 は character.txt を見つけて声庫を登録し、宣言が無いと shift_jis で読む]
+    // }
+    private static void WriteCharacterTxt(string singerName, string outputDirectory, List<string> generated)
+    {
+        // 改行を含む名前は1行のname=にできないため、空白へ置き換える。
+        var singleLineName = string.Join(
+            " ",
+            singerName.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+        WriteText(
+            Path.Combine(outputDirectory, "character.txt"),
+            $"name={singleLineName}{Environment.NewLine}",
+            generated);
     }
 
     private static void WriteText(string path, string content, List<string> generated)
