@@ -76,6 +76,8 @@
 - 完了条件: 原音・既存 sep/cleaned の参照を維持。条件違いの候補を衝突させない。不正音声・時刻逆転・領域外pathは理由付き invalid。44.1k→16k や切り出し時刻のずれを検出。
 - テスト: 自動=JSON往復、header WAV、時間軸変換、copy/symlink安全性、hash改竄、旧記録再解析。
 - 非目標: 新しい分離モデル、自動選択。
+- 実装状況(2026-12-05、基点 d730e95): **未実装（このブランチ）**。候補manifest（candidate_id・parent・method・model revision・音声hash・time_transform）、atomic保存、キャッシュ無効化は、このブランチには含めていません。ローカルの `origin/main`（5d800dd）には #225・#227 として入っています。統合前に `origin/main` と照合してください。
+- 未実施: 44.1k→16kや切り出し時刻のずれを実素材で測ること、旧プロジェクトの再解析。
 - 解消([candidate-audio-routing.md §2](../v1-quality/candidate-audio-routing.md)): `offset_samples` と `scale_num`/`scale_den` の組。区間ごとの対応表は正本に無い。
 - 解消([candidate-audio-routing.md §2](../v1-quality/candidate-audio-routing.md)): `source id + parent hash + method + model version + settings` で決定的に生成し、保存順・表示順に依存させない。既存IDを使い回さない。JSON例の `raw-0` は例示。
 
@@ -89,6 +91,11 @@
 - テスト: 自動=clear speech、music speech、live歌唱、zero audio、短clip、モデル未同梱、時刻ずれ。実素材=分岐判定の妥当性(未検証と明記)。
 - 非目標: 第2分離モデル(Q03)。
 - 根拠なし: [candidate-audio-routing.md §3](../v1-quality/candidate-audio-routing.md) は診断の順序(原音から先に評価)を定めるが、閾値は無い。D-23 に従い Baseline 測定後に定める。
+- 実装済み(2026-12-05、基点 d730e95): 原音の簡易診断(`candidate_routing.py`、無音の割合と調性の割合)と分岐(会話寄り=分離なしで原音に軽整音、音楽混入・判定不能=分離、無音=分離なし)。試験は `tests/worker/test_preprocessing_routing.py`(合成音のみ)。
+- 未実装: 音声・BGM・雑音の個別診断、小さすぎる分離音と声の欠けの判定、分離で声が消えた場合の invalid 判定、音声生成のstage/model hashと時刻対応を持つ候補manifest、分離が失敗したときに原音と失敗理由を残す処理(このブランチでは分離の例外で前処理全体が失敗します)、既存APIへの既定候補の投影。
+- 未実施: BGM付き歌唱・live歌唱・clear speechの実素材での分岐確認、「BGM付き歌唱では複数音声が残る」の確認。合成音では確認していません。
+- 閾値: 診断の閾値(無音RMS 250、調性比 12、調性の割合 0.5)は暫定値で、実素材で校正していません。分岐の閾値は D-23 に従い #117 の Demucs Baseline の後に定めます。
+- 注意: 窓単位の歌唱・音声判定(#123)は前処理結果 `window_segments` に記録するだけで、分岐には使っていません。
 
 ### #130 Q03a 第2音声分離モデルの再配布条件・実行資源・比較候補を固定する
 
@@ -168,6 +175,11 @@
 - 非目標: 話者モデル、トーク/歌唱Trainerの書換え。
 - 一部解消: ライセンス確認の経路は D-21(各Issueで調査記録を残し、ゲートを通る前に配布物へ入れない)。分類器の候補名は正本に無い(根拠なし。[speaker-content-transcript.md §2](../v1-quality/speaker-content-transcript.md) は「既存ヒューリスティック+独立系統の分類器/特徴」とだけ述べる)。
 - 根拠なし: [speaker-content-transcript.md §2](../v1-quality/speaker-content-transcript.md) は短時間windowと `ambiguous` の保存を定めるが、window長・閾値は無い。D-23 に従い Baseline 後に定める。
+- 実装済み(2026-12-05、基点 d730e95・暫定値): `window_classifier.py` が1.0秒窓・0.5秒刻みで singing/speech/ambiguous/silence を判定し、連続区間にまとめます(`classify_windows` / `merge_windows`)。前処理はこれを原音と同じサンプルから行い、結果を `window_segments`(schema 1、任意項目)として記録します。音声サンプルが読めない入力は null、サンプルレートが8000Hz未満は `unavailable` と理由を残します。既存の前処理キャッシュ(`StageVersion` 据え置き)は null のままです。C#は `AudioPreprocessingRecord.WindowSegments` として読みます(旧JSONの読込と新JSONの読込を試験)。
+- 試験: 合成信号の単体テスト `tests/worker/test_window_classifier.py`、前処理への接続 `tests/worker/test_preprocessing_routing.py`(持続音は singing、雑音は ambiguous)、C#の読込 `AudioCandidateManifestBuilderTests`。実素材での確認は未実施です。
+- 未実装: 独立系統の音響分類器と追加特徴(`score_kind`)、`mixed` 区分(MC→歌唱の途中変化、ラップ、息声、短歌唱)、既存 `content_classification.py` との比較と接続、`ContentClassificationRecord.cs` への接続、ユーザーoverrideによる後段だけの再処理、分類の結果による分岐。
+- 未実施: gold setでの speech⇔singing の誤投入率、MC＋歌唱・短歌唱・ラップ・BGM付きMC・window境界の実素材試験。
+- 閾値: 窓長1.0秒・移動0.5秒と各判定閾値(`window_classifier.py` の定数)は暫定で、未校正です。根拠は正本に無く、D-23 に従い Baseline 後に校正します。
 
 ### #124 Q07 文字起こしの複数候補と音素整合を保存・選択する
 
@@ -291,4 +303,4 @@
 
 - 解消: #129 近似重複の検知方式 / #117 非公開素材の評価場所 / #118 time_transform・candidate_id / #130 採用の基準値(D-23)/ #121 閾値(D-23)/ #125 #119 を先行に加えない / #126 PR #68 との着手順(D-12)/ #128 #109・#110 の内容
 - 一部解消: #129 層・分割(件数と比率は根拠なし)/ #117 失敗率の定義(分母は根拠なし)/ #122 第2encoder(導入の要否は根拠なし)/ #123 分類器の候補(ライセンス経路は D-21)/ #124 needs_review の基準(数値は根拠なし)/ #125 F0推定器(RMVPE系を優先評価、採用はD-21の後)/ #127 契約フィールド(型は根拠なし)/ #128 重大退行の閾値(D-23)と評価方法
-- 根拠なし: #119 簡易診断の閾値 / #130 資料の置き場 / #120 追加モデル起動の判定主体 / #121 選択理由の可視化先 / #122 窓長とoverlap検知の手法 / #123 window長と ambiguous の閾値 / #124 追加ASR方式 / #126 AP/SP分類の担当Issue / #127 校正の最低ラベル量
+- 根拠なし: #119 簡易診断の閾値 / #130 資料の置き場 / #120 追加モデル起動の判定主体 / #121 選択理由の可視化先 / #122 窓長とoverlap検知の手法 / #123 window長と ambiguous の閾値(暫定値は実装済み・未校正) / #124 追加ASR方式 / #126 AP/SP分類の担当Issue / #127 校正の最低ラベル量

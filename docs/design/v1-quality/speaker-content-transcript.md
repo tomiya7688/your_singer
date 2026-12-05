@@ -116,6 +116,28 @@ Speaker / Content / Text / Phoneme の仮説と来歴を保存
 }
 ```
 
+### 2.1 実装状況（Q06 / #123、基点 d730e95）
+
+本節は `window_classifier.py` の窓判定と、前処理結果への記録を記述します。閾値はすべて暫定値で、実音声での校正は行っていません。合成信号の単体テストだけで確認しており、gold setでの誤投入率と実素材での確認は未実施です。
+
+**実装したこと**
+
+- 1.0秒の窓を0.5秒ずつずらし、窓ごとに `singing` / `speech` / `ambiguous` / `silence` を判定します（`classify_windows`）。特徴は既存のF0推定、有声比、トーン性、スペクトル変化量、ZCR分散です。
+- 同じlabelが続く窓を区間にまとめます（`merge_windows`）。
+- 前処理は原音を1回読み、診断と同じサンプルから窓判定を作って `window_segments` に保存します（`preprocessing.py`）。`schema_version` は1、`threshold_status` は `provisional_uncalibrated` です。
+- 音声サンプルが読めない入力では `window_segments` は `null` です。サンプルレートが8000Hz未満の場合は `status: unavailable` と理由を残します。
+- C#側は `AudioPreprocessingRecord.WindowSegments`（null既定）として読みます。旧記録には無いため `null` になります。
+
+**未実装・未実施**
+
+- 前処理の分岐には使っていません。判定結果は記録のみで、分離の有無や候補の選択には使いません。
+- 独立系統の音響分類器と追加特徴（`score_kind`）は未実装です。判定は窓の音響特徴に対する規則だけで、F0推定は既存の関数を再利用しています。
+- `mixed` の区分は未実装です。MCから歌唱への途中変化、ラップ、息声、短歌唱は、条件が矛盾する窓として `ambiguous` に入ります。
+- `ContentClassificationRecord.cs` と既存の `content_classification.py` との比較・接続は未実装です。窓判定は `AudioPreprocessingRecord` にだけ保存します。
+- ユーザーの修正（override）による後段だけの再処理は未実装です。
+- MC＋歌唱、短歌唱、ラップ、BGM付きMC、手動overrideの実素材での確認は未実施です。gold setでのspeech⇔singingの誤投入率も未測定です。
+- 既存の前処理キャッシュ（`StageVersion` は据え置き）では `window_segments` は `null` のままです。記録を作り直すには前処理を再実行してください。
+
 ## 3. トーク/歌唱文字起こし
 
 現在の `transcription_alignment.py` のfaster-whisperをbaselineとして維持し、次を追加。
