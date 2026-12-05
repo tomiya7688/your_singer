@@ -12,6 +12,7 @@ python tools/quality/build_synthetic_gold.py artifacts/quality/public-synthetic
 python tools/quality/gold_set.py artifacts/quality/public-synthetic/manifest.json --public-only
 ```
 
-- `baseline-public-synthetic.json`: 上の合成素材に現行F0を当てたBaseline記録です([現行単一路線のBaseline](../../../docs/design/v1-quality/gold-baseline.md))。
+- `baseline-public-synthetic.json`: 修正前の現行F0を上の合成素材に当てたBaseline記録です([現行単一路線のBaseline](../../../docs/design/v1-quality/gold-baseline.md))。比較用に残し、現在の基準ではありません。
+- `baseline-public-synthetic-f0-period-fix.json`: 基音の整数分の1の誤りを直した後のBaseline記録です。現在の基準で、上の記録を置き換えます(#125・#223)。
 
 非公開の実素材と、その注釈は、このフォルダにもGitにも置きません。
