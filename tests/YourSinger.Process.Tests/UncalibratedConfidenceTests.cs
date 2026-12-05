@@ -48,13 +48,26 @@ public sealed class UncalibratedConfidenceTests
     }
 
     [Fact]
-    public async Task MeasuredLowAsrConfidenceIsRejected()
+    public async Task MeasuredLowAsrConfidenceIsRetainedAsWeakObserved()
     {
         var segment = new TestProject().Segment("seg_low_asr");
         segment.AsrConfidence = 0.2;
         segment.AsrConfidenceStatus = ConfidenceStatus.Measured;
-        var (view, _) = await RunAsync(segment, true);
+        var (view, corrections) = await RunAsync(segment, true);
+        Assert.Single(view.Segments);
+        Assert.Contains(corrections, x => x.SegmentId == "seg_low_asr" && x.State == CorrectionState.WeakObserved
+            && x.Method == "low-confidence-retained" && x.ApplicationStatus == CorrectionApplicationStatus.NotRequired);
+    }
+
+    [Fact]
+    public async Task MeasuredZeroAsrConfidenceIsRejected()
+    {
+        var segment = new TestProject().Segment("seg_zero_asr");
+        segment.AsrConfidence = 0;
+        segment.AsrConfidenceStatus = ConfidenceStatus.Measured;
+        var (view, corrections) = await RunAsync(segment, true);
         Assert.Empty(view.Segments);
+        Assert.Contains(corrections, x => x.SegmentId == "seg_zero_asr" && x.State == CorrectionState.Rejected);
     }
 
     [Fact]
