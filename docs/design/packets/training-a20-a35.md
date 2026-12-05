@@ -137,6 +137,24 @@
 - 要決定: 無音・長さ・短文例外の閾値(設計正本は「config/version で固定」とするのみ)。
 - 要決定: 検証に使う日本語文の数と出所(固定リストか、生成か)。
 
+- 実装（CPU）: `your_singer_ml/style_bert_vits2_inference.py` を追加した。固定版2.7.0のruntimeと資源を確認し、CPUでモデルを読み、文ごとにWAVを書き、`inspect_wav` で復号・空・有限値・長さ（0.5〜30秒）・無音（RMS -50dBFS）を検査し、`verification.json` を保存する。単体テストは `tests/worker/test_style_bert_vits2_inference.py`（8件、合成WAVと空runtimeの契約のみ。実推論は含まない）。C#の `TalkInferenceVerifier` は未実装。
+- 実行記録（CPU、4コア、15GB。GPUは未使用）:
+  - 実行: `sbv2-venv/bin/python` で `synthesize_sentences` を呼び、文「きょうは、しゅっぱつします。」「駅までは歩いて十分くらいです。」「ありがとうございました、また明日。」の3文を合成した。入力3文、出力WAV 3件、`verification.json` 1件。
+  - 結果: 状態 `passed`、読込 6.8秒、合計 44.8秒（文ごと約12〜14秒）。音声長は 1.49秒、2.13秒、2.17秒で、すべて非無音（RMS -14〜-15dBFS）。
+  - 警告: 3件ともピーク値が 32767（16bit上限）で、クリッピングの可能性がある。今回の検査項目には含めていない。
+  - 単独の推論確認（1エポック検証用checkpoint）では、推論に 19.3秒で音声 2.39秒（44.1kHz）を得た。
+  - 追加した依存: `pyworld-prebuilt` を既存の `sbv2-venv` へ追加した（グローバル導入なし。公式 `requirements-infer.txt` の要求）。
+- モデルと入手元（ライセンスの確認状況を分けて記録する）:
+  - 基底重み: `litagin/Style-Bert-VITS2-1.0-base` revision `56b47b34cb2bbc9f750dfe64504bb6e3e213f1fb`。モデルカードにライセンス宣言が無く、**確認できていない**。
+  - 検証checkpoint: 上の基底重みから、1エポック・7ステップだけ学習した `sbv2smoke_e1_s7.safetensors`（sha256 先頭 `ce4cbaf36dcf9f3c`）。学習音声 `sbv2-smoke` の出典は未確認。
+  - 日本語BERT `ku-nlp/deberta-v2-large-japanese-char-wwm` revision `dfd9b4461979b281b3b9f162e50066cc88f08ed3` は CC-BY-SA-4.0。
+- 未完了（A24の完了条件に対する残件）:
+  - 検証に使ったcheckpointは、ライセンスを確認できる学習データと重みから作られたものではない。このため、A24の「未学習文の実読み上げ」は**動作経路の確認までで、正式な証跡とは扱わない**。
+  - 公開ライセンスの学習データ（Common Voice ja、CC0）だけで学習した checkpoint を作り直し、同じ検査を通すことが必要。これは未実施。
+  - 音質・内容の評価（書き起こし比較など）は未実施。
+  - C#の `TalkInferenceVerifier` と `verification.json` の状態管理の接続は未実施。
+  - 実GPUでの検証は対象外。
+
 ### #104 A25 歌唱モデルの実レンダリングとOpenUtau互換性検証を実装する
 
 - 目的: 歌唱モデルの実レンダリングと OpenUtau 互換性を、独立した状態として検証する。
