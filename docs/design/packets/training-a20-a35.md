@@ -169,11 +169,34 @@
   - `dotnet test tests/YourSinger.Process.Tests/YourSinger.Process.Tests.csproj --configuration Release --nologo --filter "FullyQualifiedName~DiffSingerExportTests" -- RunConfiguration.MaxCpuCount=1`: 6 件、合格。
   - `uv tool run --from ruff==0.14.2 ruff format` と `ruff check`: 対象2ファイル、合格。
 - 未検証（ここで確認していない）:
-  - OpenUtau 0.1.565 での読込・音声生成（OpenUtau 実機がこの環境に無い。互換成功とは表示しない）。
+  - OpenUtau 0.1.565 での音声生成（ヘッドレスのローダー確認は下の「OpenUtau 0.1.565 ローダー確認」節のとおり。GUI・レンダリング・resampler は未確認。互換成功とは表示しない）。
   - 学習に使っていない歌詞＋音符の歌唱レンダリング（歌唱モデルが無いため）。
   - 音素・音声の破綻の測定（今回は測定器を作っただけで、実出力には当てていない）。
   - `SingingInferenceVerifier` と `verification.json`（inference と external_compatibility を分けて保存する部分）は未実装。
   - 上の閾値は暫定。本文の「測定できる範囲」の基準は未決定のまま。
+
+#### OpenUtau 0.1.565 ローダー確認（ヘッドレス、2026-12-05）
+
+- 結論: OpenUtau.Core 0.1.565 のローダーで、本リポジトリの書き出し声庫は**検出されません**。原因は `character.txt` がないことです。`character.txt` を追加すると検出され、`DiffSingerSinger` は音素・dsconfig を読みました。書き出し側の修正は未実施です。OpenUtau での音声生成、GUI、resampler は未確認です。
+- 対象と版: OpenUtau タグ `0.1.565`（commit a60ca5830b9064556157245d4bf8f5920d93e5f8）。比較用に `main`（ca5096d）でも同じハーネスを実行し、検出・読込の結果は同じでした。
+- ライセンス: OpenUtau の LICENSE.txt は **MIT License**（Copyright (c) 2014 StAkira）です。GPL ではありません。ソースは `artifacts/` に clone し、本リポジトリへは複写していません。ハーネスは外部から参照するだけです。
+- 環境: Linux コンテナ、.NET SDK 10.0.114 / runtime 10.0.14。GUI は Windows 専用で、表示環境（DISPLAY）もないため対象外です。
+- 手順:
+  1. `git clone --depth 1 --branch 0.1.565 https://github.com/stakira/OpenUtau artifacts/openutau-0.1.565`
+  2. `dotnet build OpenUtau.Core/OpenUtau.Core.csproj -c Release -p:TreatWarningsAsErrors=false`（リポジトリ直下の Directory.Build.props が親から継承され、`TreatWarningsAsErrors=true` だと OpenUtau 側の nullable 警告で失敗するため、ビルド時に無効化しました。成功）。
+  3. ハーネス `artifacts/harness/`（Git無視・リポジトリへ含めない）を `dotnet build -c Release -p:TreatWarningsAsErrors=false` し、`dotnet artifacts/harness/bin/Release/net10.0/OpenUtauHarness.dll <artifacts の絶対パス>` で実行しました。ハーネスは本リポジトリの `DiffSingerExporter` で合成ファイル（実データ・実モデルなし）から声庫を書き出し、`DiffSingerExportValidator` で検査してから、OpenUtau の `VoicebankLoader.SearchAll` と `DiffSingerSinger` で読みます。
+- 結果（0.1.565、ログ `artifacts/logs/harness-run-0.1.565.log`）:
+  - 本リポジトリの検証器: errors=0。
+  - ケースA（書き出しそのまま）: `character.txt` なし。`SearchAll found=0`。OpenUtau は `VoicebankLoader.kCharTxt` の `character.txt` を探すため、`character.yaml` だけでは検出されません。**互換性の欠陥**です。
+  - ケースB（対照: `character.txt` を追加）: `found=1`、Name=synthetic_singer、SingerType=DiffSinger、Errors=0、phonemes=2（a, k）、dsconfig は phonemes=phonemes.txt、acoustic=acoustic.onnx、vocoder=dsvocoder、predict_dur=True、use_lang_id=False、subbanks=1、otos=2、HasPitchPredictor=False、HasVariancePredictor=False。
+  - dsconfig の `dur` は空です。ルートの dsconfig.yaml に `dur` はなく、`dsdur/dsconfig.yaml` に `dur: dur.onnx` があります。
+  - ケースC（参考: 検出を飛ばして `character.yaml` だけで `DiffSingerSinger` を作成）: Errors=0 で、音素・dsconfig はケースBと同じ値を読みました。
+  - 警告: OpenUtau の Preferences 初期化が `prefs.json` の保存に失敗するログを出します（ヘッドレス環境の副作用で、読込結果には影響しません）。"Avatar can't be found" はアイコン未設定の通知です。
+- 未検証（確認していないこと）:
+  - 書き出し側の `character.txt` 追加（現状は検出されないため、互換成功とは表示しません）。修正は別途 TDD で扱います。
+  - ONNX セッションの生成（acoustic・dur・linguistic・vocoder の実読込）、フォネマイザー（dsdur 経由）、推論・レンダリング、resampler、GUI。合成モデルはダミーのバイト列のため、モデルは読んでいません。
+  - 学習に使っていない歌詞＋音符による歌唱レンダリングと、音素・音声の破綻の測定。
+
 
 ### #105 A26 複数Checkpointを比較して最良候補と根拠を保存する
 
