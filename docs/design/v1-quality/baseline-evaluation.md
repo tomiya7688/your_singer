@@ -1,17 +1,18 @@
 # 現行単一路線のBaseline評価
 
 - 目的: 現行の処理を同じ入力と設定で再実行し、正解付き素材だけを指標にできるようにします(Issue #117)。
-- 状態: 評価スクリプトと現行F0のBaselineは実装済みです。分離・文字起こし・話者・分類のBaselineと、実素材の実GPU評価は未実行です。
+- 状態: 評価スクリプト、現行F0のBaseline、現行の歌声分離のBaselineは実装済みです。文字起こし・話者・分類のBaselineと、実素材の実GPU評価は未実行です。
 - 最終確認日: 2026-12-05
-- 関連: [正解付き評価データ](gold-set.md)、[品質ゲート](quality-gates.md)、[F0の測定記録](../../verification/2026-12-05-baseline-f0.md)
+- 関連: [正解付き評価データ](gold-set.md)、[品質ゲート](quality-gates.md)、[F0の測定記録](../../verification/2026-12-05-baseline-f0.md)、[分離の測定記録](../../verification/2026-12-05-baseline-separation.md)
 
 ## 構成
 
-| ファイル                       | 役割                                                            |
-| ------------------------------ | --------------------------------------------------------------- |
-| `tools/quality/evaluate.py`    | gold と予測を突き合わせ、状態と指標を報告します                 |
-| `tools/quality/metrics.py`     | F0・有声と文字誤り率の定義です                                  |
-| `tools/quality/baseline_f0.py` | 現行workerの自己相関F0を実行して予測を作ります(numpyが必要です) |
+| ファイル                               | 役割                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| `tools/quality/evaluate.py`            | gold と予測を突き合わせ、状態と指標を報告します                         |
+| `tools/quality/metrics.py`             | F0・有声と文字誤り率の定義です                                          |
+| `tools/quality/baseline_f0.py`         | 現行workerの自己相関F0を実行して予測を作ります(numpyが必要です)         |
+| `tools/quality/baseline_separation.py` | 現行workerの歌声分離(Demucs)を実行して分離のBaseline manifestを作ります |
 
 ## 予測の形式(schema_version 1)
 
@@ -61,8 +62,23 @@ python tools/quality/evaluate.py artifacts/quality/public-synthetic/manifest.jso
 
 報告は`item_id`と数値だけを持ち、書き起こしを含めません。非公開素材の報告はGitとCIに置きません。
 
+## 分離のBaseline
+
+Demucsを導入したPythonで実行します。GPUや大量のメモリを使うため、共通キューの`gpu-training`で起動します。
+
+```powershell
+python tools/quality/baseline_separation.py artifacts/quality/public-synthetic/manifest.json artifacts/quality/separation.json artifacts/quality/separated
+```
+
+出力は`run`・`config_hash`・`items`・`summary`です。itemごとの`status`は`ok`・`failed`・`not_run`です。`ok`は出力のhash、標本化周波数、チャンネル数、フレーム数、入力との長さの差、完全な無音かを持ちます。Demucsが無い場合は`not_run`(`model_missing`)で、失敗率を作りません。分離の正解(伴奏の無い参照音声)がgoldの形式に無いため、SDRなどの品質指標は持ちません。
+
+分離音声の保存先が評価音声と同じパスになる場合は、何も書かずに終了します。非公開素材のパスを表示しないように、分離中の標準出力と標準エラーは捨て、失敗は例外の型だけを残します。
+
+Demucsは既定で入力をPythonの乱数でずらします。Baselineはitemごとに乱数の種を固定し、`run`の`settings.shift_seed`に残します。現行workerは種を固定していないため、workerの出力は実行のたびに変わります。
+
 ## 未実行
 
-- Demucs、Faster-Whisper、話者、分類の予測を作る入口
+- Faster-Whisper、話者、分類の予測を作る入口
+- 分離の品質指標と、その正解の形式
 - 非公開の実素材の注釈と、実GPUでのBaseline実行
 - DERの正解の形式と定義
