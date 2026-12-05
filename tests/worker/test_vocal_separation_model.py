@@ -72,14 +72,13 @@ class SeparationSeedTests(unittest.TestCase):
         return output.read_text(encoding="utf-8")
 
     def test_output_repeats_and_caller_random_state_is_kept(self):
-        random.seed(12345)
-        expected = random.Random(12345).random()
         with tempfile.TemporaryDirectory() as folder:
-            first = self.separate(folder, "a.wav")
-            random.random()
             random.seed(12345)
+            first = self.separate(folder, "a.wav")
+            # 呼び出し元の状態を変えても出力が同じであることで、worker の種固定を確かめる。
+            random.seed(999)
             self.assertEqual(first, self.separate(folder, "b.wav"))
-        self.assertEqual(expected, random.random())
+        self.assertEqual(random.Random(999).random(), random.random())
 
 
 if __name__ == "__main__":
