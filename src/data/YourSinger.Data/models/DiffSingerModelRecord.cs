@@ -48,6 +48,8 @@ public sealed class DiffSingerExportRequest
     public required string DurationDictionaryPath { get; init; }
     public string? PitchDirectory { get; init; }
     public string? VarianceDirectory { get; init; }
+    // 感情カーブに対応する感情名。指定するときは VarianceDirectory が必須(emotion_presets.json として書き出す)。
+    public IReadOnlyList<string>? EmotionPresets { get; init; }
     public required string VocoderDirectory { get; init; }
     public required IReadOnlyList<string> Phonemes { get; init; }
 }

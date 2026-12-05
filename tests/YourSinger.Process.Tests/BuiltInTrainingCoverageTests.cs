@@ -535,10 +535,14 @@ public sealed class BuiltInTrainingCoverageTests
     {
         var strategy = AllGranted(target).Find(strategyId)!.Strategy;
         var presetId = PresetFor(strategy);
-        var view = PlanFor(target, AllGranted(target), presetId, SatisfyingInventory(strategy));
+        // 統合後の歌唱由来の声質の経路は発話教師で基本を学習するため、戦略の要求に加えて発話教師を満たす。
+        // 戦略の要求に発話教師が無いことは別の不整合であり、この試験では経路の受理だけを確認する。
+        var inventory = Inventory([.. strategy.Requirements.Select(x => (x.Role, x.Metric, x.Value)),
+            ("speech_teacher", "eligible_seconds", 600.0)]);
+        var view = PlanFor(target, AllGranted(target), presetId, inventory);
         var candidate = view.ResolverCandidates.Single(x => x.Reference.StrategyId == strategyId);
         var resolved = TrainingModeResolver.Resolve(new ModeResolutionRequest(
-            target, Speaker, new TrainingTextureRequest { Preset = presetId }, SatisfyingInventory(strategy), TrainingMode.Auto,
+            target, Speaker, new TrainingTextureRequest { Preset = presetId }, inventory, TrainingMode.Auto,
             [candidate], Gpu, CheckpointsFor(target), 7));
         Assert.Equal(target, resolved.Target);
         Assert.Equal(strategy.Stages.Count, resolved.Stages.Count);

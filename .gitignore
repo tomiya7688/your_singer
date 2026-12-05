@@ -19,3 +19,24 @@ node_modules/
 
 # 並列作業用のworktree（ローカルの作業ツリーのため追跡しない）
 .claude/worktrees/
+
+# ローカルのレビュー用認証情報・非公開資料(コミットしない)
+.review-private/
+.review-work/
+provider-keys.clixml
+provider-keys.clixml.tmp
+
+# 認証情報を含み得るファイル(見本の.env.exampleは残す)
+.env
+.env.*
+!.env.example
+credentials.json
+.secrets/
+secrets/
+*.pem
+*.p12
+*.pfx
+*.jks
+
+# CodeGraphの索引(ローカル生成物)
+.codegraph/

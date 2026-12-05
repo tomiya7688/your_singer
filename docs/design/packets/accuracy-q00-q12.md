@@ -53,11 +53,12 @@
 
 - 目的: 現行の単一路線のBaselineと評価基盤を固定する。モデル改善はしない。
 - 先行: #129。
-- 触るもの: `tests/worker/`(既存)、既存GPU検証手順、`quality-gates.md`。評価スクリプトは新規。
+- 触るもの: `tools/quality/`(評価スクリプト)、`tests/quality/`、既存GPU検証手順、`quality-gates.md`(D-22)。
 - 契約: Baseline manifest(Demucs/自己相関/Faster-Whisper/単一speaker/classifier の revision・設定・失敗率)。評価の入出力JSONとコマンド。状態 `not_run` / `missing`。実行設定hash。
 - 完了条件: 正解付き素材のみ CER/DER/F0 を評価し、正解なしは missing。再実行で同じモデル・入力・指標を取得。非公開音声をリポジトリ・CI artifactへ含めない。
 - テスト: 自動=timebase、session重複排除、label欠損、モデル欠損、not_run、設定hash。実GPU=Baseline実行(未実行区間を明記)。
 - 非目標: モデル改善。
+- 一部実装(2026-12-05): 評価スクリプト、現行F0と歌声分離のBaselineは [baseline-evaluation.md](../v1-quality/baseline-evaluation.md)。文字起こし・話者・分類と実素材の実GPU実行は未実行。
 - 一部解消: 指標の一覧は [quality-gates.md §3](../v1-quality/quality-gates.md)。baseline が重大エラーで完走できない場合も失敗率として保存する(§6)。評価不能を分母に含めるかは正本に無い(根拠なし。D-00 の `unavailable` と区別して記録する)。
 - 解消(D-22、[quality-gates.md §7](../v1-quality/quality-gates.md)): CI は合成fixtureと権利的に公開できる小規模正解付きテストだけ。非公開の実素材の評価はローカルGPUで行い、CIとログに出さない。
 

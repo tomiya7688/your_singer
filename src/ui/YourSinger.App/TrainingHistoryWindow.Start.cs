@@ -36,6 +36,7 @@ public sealed partial class TrainingHistoryWindow
         }
         await RunAsync(async token =>
         {
+            string result;
             using var training = CancellationTokenSource.CreateLinkedTokenSource(token);
             _training = training;
             CancelTrainingButton.IsEnabled = true;
@@ -44,9 +45,10 @@ public sealed partial class TrainingHistoryWindow
                 HistoryStatusText.Text = "学習の条件を確認しています…";
                 var outcome = await CreatePipeline().RunAsync(workspace, row.Batch.BatchId, job.JobId,
                     trainerRoot, lockPath, training.Token);
-                HistoryStatusText.Text = outcome.State switch
+                result = outcome.State switch
                 {
-                    TrainingJobState.Succeeded => "学習が完了しました。モデルの品質検証は未実施です。",
+                    TrainingJobState.Succeeded => outcome.VerificationError
+                        ?? "学習が完了しました。読み上げ検証の結果は詳細欄で確認してください。品質評価は未実施です。",
                     TrainingJobState.Failed => "学習に失敗しました。ログを確認してください。",
                     TrainingJobState.Canceled => "学習を取り消しました。",
                     _ => "学習を始められません: " + string.Join(" / ", outcome.StopReasons)
@@ -58,6 +60,8 @@ public sealed partial class TrainingHistoryWindow
                 CancelTrainingButton.IsEnabled = false;
             }
             await RefreshHistoryAsync(row.Batch.BatchId, CancellationToken.None);
+            // 一覧の更新は状態欄を件数で上書きするため、学習と検証の結果はその後に表示する。
+            HistoryStatusText.Text = result;
         });
     }
 
@@ -83,6 +87,7 @@ public sealed partial class TrainingHistoryWindow
         var checkpoints = Path.Combine(AppContext.BaseDirectory, "workers", "diffsinger-checkpoints");
         await RunAsync(async token =>
         {
+            string result;
             using var training = CancellationTokenSource.CreateLinkedTokenSource(token);
             _training = training;
             CancelTrainingButton.IsEnabled = true;
@@ -91,7 +96,7 @@ public sealed partial class TrainingHistoryWindow
                 HistoryStatusText.Text = "学習の条件を確認しています…";
                 var outcome = await CreateSingingPipeline().RunAsync(workspace, row.Batch.BatchId, job.JobId,
                     trainerRoot, checkpoints, training.Token);
-                HistoryStatusText.Text = outcome.State switch
+                result = outcome.State switch
                 {
                     TrainingJobState.Succeeded => "学習が完了しました。モデルの品質検証は未実施です。",
                     TrainingJobState.Failed => "学習に失敗しました。ログを確認してください。",
@@ -105,6 +110,8 @@ public sealed partial class TrainingHistoryWindow
                 CancelTrainingButton.IsEnabled = false;
             }
             await RefreshHistoryAsync(row.Batch.BatchId, CancellationToken.None);
+            // 一覧の更新は状態欄を件数で上書きするため、学習と検証の結果はその後に表示する。
+            HistoryStatusText.Text = result;
         });
     }
 
@@ -147,6 +154,7 @@ public sealed partial class TrainingHistoryWindow
         return new TalkTrainingPipeline(
             new SpeakerInventoryProvider(correction, new ContentClassificationRepository()),
             new TrainingExecutionService(preflight, new TrainingJobRunner(planning), _jobs),
-            new StyleBertVits2DatasetBuilder(dataset), new StyleBertVits2TrainerService(worker), _jobs);
+            new StyleBertVits2DatasetBuilder(dataset), new StyleBertVits2TrainerService(worker), _jobs,
+            verifier: new TalkInferenceVerifier(worker));
     }
 }

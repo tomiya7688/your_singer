@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using YourSinger.Data.Models;
 using YourSinger.Data.Processing;
 
@@ -35,6 +37,8 @@ public sealed class DiffSingerExporter
 
         if (!string.IsNullOrWhiteSpace(request.VarianceDirectory))
             CopyDirectory(request.VarianceDirectory, Path.Combine(outputDirectory, "dsvariance"), generated);
+
+        WriteEmotionPresets(request, outputDirectory, generated);
 
         CopyDirectory(request.VocoderDirectory, Path.Combine(outputDirectory, "dsvocoder"), generated);
 
@@ -105,6 +109,43 @@ public sealed class DiffSingerExporter
 
         if (request.Phonemes.Count == 0)
             throw new InvalidOperationException("phoneme定義がありません。");
+        ValidateEmotionPresets(request);
+    }
+
+    // {
+    //   責務: [ValidateEmotionPresets: 感情名の宣言を検査する]
+    //   引数: [request: 書き出し要求]
+    //   戻り値: [なし]
+    //   エラー: [感情名が空・重複、または variance が無いのに宣言があるとき InvalidOperationException]
+    // }
+    private static void ValidateEmotionPresets(DiffSingerExportRequest request)
+    {
+        var presets = request.EmotionPresets;
+        if (presets is null || presets.Count == 0)
+            return;
+        if (string.IsNullOrWhiteSpace(request.VarianceDirectory))
+            throw new InvalidOperationException(
+                "感情名を宣言するには variance モデルが必要です(variance が無いモデルは感情カーブを使えません)。");
+        if (presets.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException("感情名は空でない文字列にしてください。");
+        if (presets.Distinct(StringComparer.Ordinal).Count() != presets.Count)
+            throw new InvalidOperationException("感情名が重複しています。");
+    }
+
+    // {
+    //   責務: [WriteEmotionPresets: 対応する感情名を emotion_presets.json に書き出す]
+    //   引数: [request: 書き出し要求(検査済み), outputDirectory: 出力先, generated: 生成物の記録]
+    //   戻り値: [なし。宣言が無ければ何も書かない(書かない=感情カーブ非対応)]
+    // }
+    private static void WriteEmotionPresets(
+        DiffSingerExportRequest request, string outputDirectory, List<string> generated)
+    {
+        if (request.EmotionPresets is not { Count: > 0 } presets)
+            return;
+        var json = JsonSerializer.Serialize(
+            new { emotions = presets },
+            new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        WriteText(Path.Combine(outputDirectory, SingingEmotionPresetCatalog.FileName), json + "\n", generated);
     }
 
     private static void ValidateOptionalPredictorDirectory(string? path, string label)

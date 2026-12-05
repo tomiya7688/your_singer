@@ -37,3 +37,5 @@ loguru==0.7.3
 tqdm==4.66.5
 matplotlib==3.9.2
 psutil==6.0.0
+# 公式の推論API(tts_model)が読み込み時に要求します。読み上げ検証で使います。
+pyworld-prebuilt==0.3.6.post1

@@ -1,114 +1,162 @@
-import math
-import struct
+import json
+import subprocess
 import tempfile
 import unittest
 import wave
 from pathlib import Path
+from unittest.mock import patch
 
 from your_singer_ml import style_bert_vits2_inference as inference
+from your_singer_ml import style_bert_vits2_inference_entry as entry
 
 
 # {
-#   責務: [write_pcm: テスト用のモノラル16bit WAVを書く(実音声ではない合成波形)]
-#   引数: [path: 出力先, samples: 16bitの標本列, rate: サンプリング周波数]
+#   責務: [FakeTts: 指定の文だけ失敗する偽の推論器(実モデルではない)]
+#   フィールド: [failing: 失敗させる文]
 # }
-def write_pcm(path: Path, samples, rate: int = 22050) -> None:
-    with wave.open(str(path), "wb") as writer:
-        writer.setnchannels(1)
-        writer.setsampwidth(2)
-        writer.setframerate(rate)
-        writer.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+class FakeTts:
+    # { 責務: [__init__: 失敗させる文を保持する] }
+    def __init__(self, failing: str):
+        self.failing = failing
+
+    # { 責務: [infer: 短い固定波形を返す] 引数: [text: 文] 戻り値: [rate と波形] }
+    def infer(self, text: str, **_):
+        import numpy as np
+
+        if text == self.failing:
+            raise RuntimeError("synthesis failed")
+        return 22050, np.arange(0, 2205, dtype=np.int16)
 
 
 # {
-#   責務: [InspectWavTests: 出力WAVの検査が破損・空・無音・長さ外れを不合格にすることを確認する]
-#   処理: [1: 一時ディレクトリにWAVを作る 2: 検査結果の状態を確認する]
+#   責務: [StyleBertVits2InferenceTests: 読み上げ検証の起動契約と失敗境界を確認する(推論は偽物)]
 # }
-class InspectWavTests(unittest.TestCase):
-    # { 責務: [setUp: 一時ディレクトリを用意する] }
+class StyleBertVits2InferenceTests(unittest.TestCase):
+    # { 責務: [setUp: 合成の重みと空の同梱資源を用意する] }
     def setUp(self):
-        self._dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._dir.cleanup)
-        self.root = Path(self._dir.name)
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        root = Path(self.temporary.name).resolve()
+        self.trainer, self.model, self.output = root / "bundle", root / "model", root / "run"
+        self.model.mkdir()
+        self.weights = self.model / "m_e1_s1.safetensors"
+        self.weights.write_bytes(b"synthetic")
+        self.payload = dict(
+            trainer_root=str(self.trainer),
+            model_dir=str(self.model),
+            weights_path=str(self.weights),
+            output_dir=str(self.output),
+            sentences=[dict(id="short", text="はい。")],
+        )
 
-    # { 責務: [tone: 指定秒数の正弦波の標本列を作る(テスト専用の合成信号)] }
-    @staticmethod
-    def tone(seconds: float, rate: int = 22050, amplitude: int = 8000):
-        return [
-            int(amplitude * math.sin(2 * math.pi * 220 * i / rate))
-            for i in range(int(seconds * rate))
-        ]
+    # { 責務: [_with_runtime: runtimeの形だけを置き、固定版の照合を差し替える] }
+    def _with_runtime(self):
+        for relative in ("runtime/python.exe", "style_bert_vits2/constants.py"):
+            path = self.trainer / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"synthetic")
+        (self.trainer / inference.BERT_DIRECTORY).mkdir(parents=True)
+        (self.trainer / inference.PYWORLD_DIRECTORY).mkdir(parents=True)
+        check = patch.object(inference.StyleBertVits2Bundle, "validate")
+        check.start()
+        self.addCleanup(check.stop)
 
-    # { 責務: [test_valid_tone_passes: 十分な長さと音量の信号は全項目合格にする] }
-    def test_valid_tone_passes(self):
-        path = self.root / "ok.wav"
-        write_pcm(path, self.tone(1.0))
-        result = inference.inspect_wav(path)
-        self.assertTrue(result["passed"], result)
-        self.assertTrue(all(result["checks"].values()))
+    def test_missing_runtime_is_unavailable_and_creates_nothing(self):
+        result = inference.verify_talk_model(self.payload)
 
-    # { 責務: [test_broken_file_fails: WAVでない内容は復号不能として不合格にする] }
-    def test_broken_file_fails(self):
-        path = self.root / "broken.wav"
-        path.write_bytes(b"not a riff file at all")
-        result = inference.inspect_wav(path)
-        self.assertFalse(result["passed"])
-        self.assertFalse(result["checks"]["decodable"])
+        self.assertEqual("runtime_unavailable", result["status"])
+        self.assertFalse(self.output.exists())
 
-    # { 責務: [test_empty_wav_fails: 標本が0件のWAVは空として不合格にする] }
-    def test_empty_wav_fails(self):
-        path = self.root / "empty.wav"
-        write_pcm(path, [])
-        result = inference.inspect_wav(path)
-        self.assertFalse(result["passed"])
-        self.assertTrue(result["checks"]["decodable"])
-        self.assertFalse(result["checks"]["nonempty"])
+    def test_runtime_without_pyworld_is_unavailable(self):
+        self._with_runtime()
+        (self.trainer / inference.PYWORLD_DIRECTORY).rmdir()
 
-    # { 責務: [test_silent_wav_fails: 無音のWAVはほぼ無音として不合格にする] }
-    def test_silent_wav_fails(self):
-        path = self.root / "silent.wav"
-        write_pcm(path, [0] * 22050)
-        result = inference.inspect_wav(path)
-        self.assertFalse(result["passed"])
-        self.assertFalse(result["checks"]["not_silent"])
+        result = inference.verify_talk_model(self.payload)
 
-    # { 責務: [test_too_short_fails: 短すぎる出力は既定の短文例外の下限を満たさないため不合格にする] }
-    def test_too_short_fails(self):
-        path = self.root / "short.wav"
-        write_pcm(path, self.tone(0.1))
-        result = inference.inspect_wav(path)
-        self.assertFalse(result["passed"])
-        self.assertFalse(result["checks"]["duration"])
+        self.assertEqual("runtime_unavailable", result["status"])
+        self.assertIn("pyworld", result["reason"])
 
+    def test_nonzero_exit_is_failure(self):
+        self._with_runtime()
+        with patch.object(
+            inference, "run_reclaiming", return_value=subprocess.CompletedProcess([], 1)
+        ):
+            result = inference.verify_talk_model(self.payload)
 
-# {
-#   責務: [RuntimeContractTests: 固定版runtimeと資源の欠落で実推論へ進まないことを確認する]
-#   処理: [1: 一時的な空runtimeを作る 2: 欠落を例外として確認する]
-# }
-class RuntimeContractTests(unittest.TestCase):
-    # { 責務: [test_missing_runtime_is_rejected: runtimeが無い場合は推論前に失敗する] }
-    def test_missing_runtime_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(FileNotFoundError):
-                inference.check_runtime(Path(directory), Path(directory), "talk")
+        self.assertEqual("inference_failed", result["status"])
+        self.assertTrue(Path(result["log_path"]).is_file())
 
-    # { 責務: [test_wrong_version_is_rejected: 版が2.7.0以外なら拒否する] }
-    def test_wrong_version_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "style_bert_vits2").mkdir()
-            (root / "style_bert_vits2" / "constants.py").write_text('VERSION = "2.6.0"\n', encoding="utf-8")
-            with self.assertRaises(RuntimeError):
-                inference.check_runtime(root, root, "talk")
+    def test_timeout_is_failure(self):
+        self._with_runtime()
+        with patch.object(inference, "run_reclaiming", side_effect=TimeoutError("timeout")):
+            result = inference.verify_talk_model(self.payload)
 
-    # { 責務: [test_missing_model_is_rejected: 版は合う場合でもモデル・BERTが無ければ失敗する] }
-    def test_missing_model_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "style_bert_vits2").mkdir()
-            (root / "style_bert_vits2" / "constants.py").write_text('VERSION = "2.7.0"\n', encoding="utf-8")
-            with self.assertRaises(FileNotFoundError):
-                inference.check_runtime(root, root, "talk")
+        self.assertEqual("inference_failed", result["status"])
+
+    def test_report_is_returned_with_isolated_environment(self):
+        self._with_runtime()
+        seen = {}
+
+        def run(command, **arguments):
+            seen.update(arguments, command=command)
+            (self.output / "report.json").write_text(
+                json.dumps(dict(device="cpu", sentences=[])), encoding="utf-8"
+            )
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(inference, "run_reclaiming", side_effect=run):
+            result = inference.verify_talk_model(self.payload)
+
+        self.assertEqual("completed", result["status"])
+        self.assertEqual("1", seen["env"]["HF_HUB_OFFLINE"])
+        self.assertTrue(seen["env"]["TEMP"].startswith(str(self.output)))
+        self.assertTrue(seen["command"][1].endswith("style_bert_vits2_inference_entry.py"))
+
+    def test_unsafe_sentence_id_and_outside_weights_are_rejected(self):
+        for change in (
+            dict(sentences=[dict(id="../x", text="a")]),
+            dict(sentences=[]),
+            dict(weights_path=str(self.model.parent / "other.safetensors")),
+        ):
+            with self.assertRaises(ValueError):
+                inference.verify_talk_model(dict(self.payload, **change))
+
+    def test_each_sentence_records_its_own_result(self):
+        self.output.mkdir()
+        results = entry.synthesize_all(
+            FakeTts("だめ"),
+            0,
+            [dict(id="a", text="はい"), dict(id="b", text="だめ")],
+            self.output,
+        )
+
+        self.assertIsNone(results[0]["error"])
+        self.assertIsNone(results[1]["file"])
+        with wave.open(str(self.output / "a.wav")) as stream:
+            self.assertEqual(2205, stream.getnframes())
+
+    def test_non_finite_or_empty_audio_is_not_saved(self):
+        import numpy as np
+
+        self.output.mkdir()
+        for audio in (np.array([], dtype=np.int16), np.array([np.nan], dtype=np.float32)):
+            with self.assertRaises(ValueError):
+                entry.write_sample(self.output / "x.wav", 22050, audio)
+        self.assertFalse((self.output / "x.wav").exists())
+
+    def test_checkpoint_missing_inference_weights_is_rejected(self):
+        expected = ["dec.conv_post.weight", "enc_q.pre.weight"]
+
+        entry.require_complete_weights(expected, ["dec.conv_post.weight", "iteration"])
+        with self.assertRaisesRegex(RuntimeError, "dec.conv_post.weight"):
+            entry.require_complete_weights(expected, ["enc_q.pre.weight"])
+
+    def test_speaker_is_never_guessed(self):
+        self.assertEqual(3, entry.select_speaker({"a": 3}, None))
+        with self.assertRaises(ValueError):
+            entry.select_speaker({"a": 0, "b": 1}, None)
+        with self.assertRaises(ValueError):
+            entry.select_speaker({"a": 0}, "b")
 
 
 if __name__ == "__main__":

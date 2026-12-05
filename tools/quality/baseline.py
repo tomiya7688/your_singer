@@ -85,12 +85,18 @@ def git_head() -> str:
 #   "戻り値": ["module: 読み込んだモジュールか None", "error: 失敗の種類名か None"]
 # }
 def load_pipeline(worker_dir: Path) -> tuple[object | None, str | None]:
+    # 指定フォルダに現行モジュールが無ければ、読み込み済みの別フォルダのモジュールを返さない。
+    package_file = worker_dir / "your_singer_ml" / "audio_features.py"
+    if not package_file.is_file():
+        return None, "FileNotFoundError"
     if str(worker_dir) not in sys.path:
         sys.path.insert(0, str(worker_dir))
     try:
         module = importlib.import_module("your_singer_ml.audio_features")
     except Exception as error:  # 依存の欠損を含め、実行環境の詳細は記録しない。
         return None, type(error).__name__
+    if Path(str(module.__file__)).resolve() != package_file.resolve():
+        return None, "WorkerMismatch"
     return module, None
 
 

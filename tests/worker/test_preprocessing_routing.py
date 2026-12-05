@@ -101,16 +101,17 @@ class PreprocessingRoutingTests(unittest.TestCase):
         return result, separate, clean
 
     # {
-    #   責務: [test_speech_skips_separation_and_cleans_the_original: 会話寄りは分離を呼ばず、原音に軽整音だけを掛ける]
+    #   責務: [test_speech_plan_is_recorded_and_separation_still_runs: 会話寄りでも分離は常に行い、候補計画を記録する。分離の要否は後段の候補選択に委ねる(統合時の変更)]
     # }
-    def test_speech_skips_separation_and_cleans_the_original(self):
+    def test_speech_plan_is_recorded_and_separation_still_runs(self):
         path = self.write_wav("speech.wav", self.speech())
         result, separate, clean = self.execute(path)
-        separate.assert_not_called()
-        clean.assert_called_once()
-        self.assertEqual(path.resolve(), Path(clean.call_args.args[0]).resolve())
-        self.assertIsNone(result["separated_audio_path"])
+        separate.assert_called_once()
         self.assertEqual(["raw", "light_cleaned"], result["candidate_plan"]["candidates"])
+        # 原音の軽整音(raw候補)とは別に、分離音から作る整音が呼ばれる。
+        self.assertEqual(
+            Path(result["separated_audio_path"]).name, Path(clean.call_args_list[-1].args[0]).name
+        )
 
     # {
     #   責務: [test_music_mixture_runs_separation: 音楽混入は分離を呼び、分離音を整音の入力にする]
@@ -133,12 +134,12 @@ class PreprocessingRoutingTests(unittest.TestCase):
         self.assertEqual("unknown", result["diagnosis"]["kind"])
 
     # {
-    #   責務: [test_silence_does_not_run_separation: 無音は分離を呼ばず原音だけを残す]
+    #   責務: [test_silence_plan_is_recorded_and_separation_still_runs: 無音でも分離は常に行い、判定結果だけを記録する(統合時の変更)]
     # }
-    def test_silence_does_not_run_separation(self):
+    def test_silence_plan_is_recorded_and_separation_still_runs(self):
         path = self.write_wav("silence.wav", array.array("h", [0] * RATE * 2))
         result, separate, _ = self.execute(path)
-        separate.assert_not_called()
+        separate.assert_called_once()
         self.assertEqual("no_signal", result["diagnosis"]["kind"])
 
 

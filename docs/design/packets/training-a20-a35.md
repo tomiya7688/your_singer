@@ -11,7 +11,7 @@
 - 依存順の正本 [implementation-plan.md](../v1-training/implementation-plan.md)(A01〜A35)は PR #115 でマージ済みです。本書の「依存一覧」はこれに合わせてあり、食い違いはパケットを直します([D-26](../decisions.md))。A36〜A42 の追加条件は `goal-texture-data-planner.md` §10 にあります。
 - 追補(goal-texture-data-planner.md、data-profile-strategy-selection.md、texture-preset-taxonomy.md、strategy-plugin-api.md)は PR #135 でマージ済みです。本書は作成時にこれらを読めていなかったため、A36〜A42 の契約を [training-a36-a42.md](training-a36-a42.md) が扱います。このファイルで「設計正本が扱っていない」と書いた箇所は、その追補を読み直していません(不明)。
 - training-modes-and-backends.md は、Auto を「`fine_tune` または `from_scratch` を実行前に確定する」と定義しています。Issue #112・#133・#134 は、Auto を複数工程の計画として扱う前提で書かれています。この食い違いは各節の要決定に載せました。
-- 設計正本は評価ファイルを `assessment.json` / `train_weights.json` と呼び、Issue は「weight manifest」と呼びます。同一物かは要決定です。
+- 設計正本の `assessment.json` は区間の評価、`train_weights.json` はそこから作る学習用の重み一覧で、Issue の「weight manifest」は後者です。
 - 層ルール(docs/architecture.md、README.md の UPD 図): UI は UI Messenger を介し、Python を直接呼びません。Python worker は `src/process/YourSinger.Process/processing/ml/worker/` 配下に置き、第 4 層にしません。
 - 略記: 「既存」はファイルまたはクラスが存在する、「新規」は存在せず Issue が新設を求める、「不明」は Issue が場所を示さず確認できない。
 - `ml/worker/your_singer_ml/` は `src/process/YourSinger.Process/processing/ml/worker/your_singer_ml/` の省略です。
@@ -87,7 +87,8 @@
 - 要決定: 「texture を満たす」の評価指標と基準(#99 と共通化するか)。
 - 実装済み(#100 T1 の部品): `TalkTimbreAdaptationService`(同一話者の歌唱区間から参照音声を選ぶ。発話教師が0件でも作れる。別話者・話者不明・除外・確認待ち・発話区間は含めない。無効/参照なしは `Used=false` と理由を記録)、`style_bert_vits2_timbre.py`(参照音声の埋め込みを検査し、平均を新しいスタイルとして `style_vectors.npy` と `config.json` の `style2id`/`num_styles` へ原子的に追記)。
 - 実装済み(#100 worker 組み込み): `train_style_bert_vits2` のペイロードに `timbre_references`(ワークスペース内の絶対パス)を受け付け、ジョブ内 `timbre_refs/` へ複製(wav以外・欠落は拒否)、学習成功後に `timbre_style` 工程で pyannote(wespeaker, 公式 style_gen.py と同じ 256 次元)の埋め込みを計算して新スタイルを追記し、`timbre_style_report.json` を残す。使える埋め込みが0件なら学習成功にせず失敗。C# 側は Trainer の報告で追記を確認できた場合だけ `SharedFeatureUsage.Used=true` にする(報告が無ければ失敗)。
-- 未実装・未検証(#100): UI/オーケストレーションからの `timbre` 引数の接続、実日本語読み上げでの ON/OFF 評価(未実施は未検証と記録)。pyannote 実モデルでの追記は実機未実行。
+- 実装済み(#100 学習への接続): `TalkTrainingPipeline` は、解決済み計画に声質の工程(`builtin.sbv2.timbre_style`)がある場合だけ、同一話者の歌唱区間を参照に選んで Trainer へ渡す。参照が選べなければ失敗にする。方式「歌唱由来の声質によるトーク」は発話の学習工程を持ち、発話教師が0件の話者は理由つきで実行不可になる(以前は工程が無いまま実行可能になり、声質を渡さずに成功と記録していた)。
+- 未実装・未検証(#100): 発話0件の話者向けの経路(T2)。現在は用途別の素材が無いためジョブ作成の時点で断る。実日本語読み上げでの ON/OFF 評価と、pyannote 実モデルでの追記は実機未実行。
 
 ### #101 A22 Workerが実際の学習モード・重み使用・成果物Hashを記録する
 
@@ -98,9 +99,9 @@
 - 完了条件: 指定 mode・weight と実行 report が違えば失敗。空成果物・不正 path は失敗。旧 worker 応答を新仕様の成功に読み替えない。失敗・未検証も履歴に残す。
 - テスト: 自動 `WorkerRunReportTests`(hash 改竄、missing report、mode fallback、bad relative path、exit 0 でも成果物欠損)。実GPU検証はなし(#109/#110 で実施)。
 - 非目標: 子プロセスの停止制御(#102)、品質評価 UI。
-- 実装済み(#101 の契約部): worker の `run_report.py`(`run_manifest.json`: schema_version・job_id・要求された解決済みモード・seed・Trainer終了コード・成果物の相対パスとsha256・観測した初期重み。成果物が欠損・空・出力先の外なら失敗)、C# の `TrainingRunReport` / `TrainingRunReportVerifier`(計画・seed・終了コード・モードfallback・from_scratch での初期重み読込・fine_tune の初期重み不一致・成果物の欠損/空/不正パス/hash改竄を検証。記録なし・旧形式は失敗。初期重みの実読込が未観測なら Verified にせず Unverified)。`StyleBertVits2TrainerService` は payload に `resolved_training_mode`・`seed` を渡し、返却の run_report を照合して `TrainingJobRecord.RunVerification` に残す(Failed は例外)。テスト: `test_run_report.py`・`TrainingRunReportVerifierTests`。未実装: 初期重みの実読込の観測(#93/#94 の worker 側)、DiffSinger 側の run_report 出力、weight manifest hash の照合。
-- 要決定: `run_manifest.json` のフィールド一覧と schema_version の初期値(設計正本は項目のみで型は未定)。
-- 要決定: 「weight manifest」と設計正本の `assessment.json`/`train_weights.json` の対応(同一物か別物か)。
+- 実装済み(#101 の契約部): worker の `run_report.py`(`run_manifest.json`: schema_version・job_id・要求された解決済みモード・seed・Trainer終了コード・成果物の相対パスとsha256・観測した初期重み。成果物が欠損・空・出力先の外なら失敗)、C# の `TrainingRunReport` / `TrainingRunReportVerifier`(計画・seed・終了コード・モードfallback・from_scratch での初期重み読込・fine_tune の初期重み不一致・成果物の欠損/空/不正パス/hash改竄を検証。記録なし・旧形式は失敗。初期重みの実読込が未観測なら Verified にせず Unverified)。`StyleBertVits2TrainerService` は payload に `resolved_training_mode`・`seed` を渡し、返却の run_report を照合して `TrainingJobRecord.RunVerification` に残す(Failed は例外)。照合結果と声質参照の利用記録は、`TrainingJobRunner` が終了状態を保存するときに保存済みジョブへ移す(成功でも失敗でも残る)。テスト: `test_run_report.py`・`TrainingRunReportVerifierTests`。歌唱も `diffsinger_training.py` が初期化計画のある学習で同じ run_report を返し、`DiffSingerTrainerService.TrainAsync` が照合する。評価付きジョブでは、サンプラーが記録した重み一覧の hash がジョブの学習入力の `train_weights.json` と一致し、その一覧のジョブIDと入力 fingerprint がジョブと一致することを要求する(欠落・差し替え・別入力は失敗)。未実装: 初期重みの実読込の観測(#93/#94 の worker 側)、Duration段階の run_report 照合、IPC要求への資源 revision。
+- 解消: `run_manifest.json` は `schema_version` "1" とし、フィールドは `run_report.py` と `TrainingRunReport` を正とする。
+- 解消: 「weight manifest」は学習器へ渡す `train_weights.json` のこと。`assessment.json` はその元になる評価で別の記録([重み付けの契約](../v1-training/contracts-and-weighting.md))。
 - 要決定: 「資源 revision」の表現(固定 commit hash か、lock ファイルの ID か)。
 
 ### #102 A23 Trainerキャンセル・異常終了時の子プロセス回収を実装する
@@ -134,8 +135,8 @@
 - 完了条件: 空 checkpoint・dummy WAV で合格しない。未学習日本語文の実読み上げが確認できる。検証不可・失敗は not_run/failed で、passed と表示しない。
 - テスト: 自動(fake 推論は契約のみ): `TalkInferenceVerifierTests`(破損 wav、空 wav、runtime 欠損、句読点・拗音)。実GPU検証: 実 runtime による未学習文の読み上げ。
 - 非目標: 自動 checkpoint ランキング(#105)、UI(#114)。
-- 要決定: 無音・長さ・短文例外の閾値(設計正本は「config/version で固定」とするのみ)。
-- 要決定: 検証に使う日本語文の数と出所(固定リストか、生成か)。
+- 決定: 無音・長さ・短文例外の閾値と試験文は固定し、版を記録する(値は verification-and-release.md の「トークモデルの検証」)。固定リストにしたのは、同じ基準で何度でも比べられるためです。
+- 実装済み(#103): worker の `verify_talk_model`(固定版の専用runtimeを子プロセスごと管理して起動し、WAVと `report.json` を残す)、C# の `TalkInferenceVerifier`・`TalkSampleInspector`・`TalkVerificationPlan`(保存されたWAVと重みを実ファイルで検査し、`verification.json` を保存)。`TalkTrainingPipeline` は学習成功後に検証し、検証の失敗・取消で学習の成功を取り消さない。テスト: `TalkInferenceVerifierTests`・`test_style_bert_vits2_inference.py`(推論は偽物で、契約と失敗境界のみ)。実runtimeでは合成音声の小さなモデルで読み上げ経路を確認済み(verification-and-release.md)。画面からの操作と、実素材の話者モデルでの読み上げ品質は未確認。
 
 - 実装（CPU）: `your_singer_ml/style_bert_vits2_inference.py` を追加した。固定版2.7.0のruntimeと資源を確認し、CPUでモデルを読み、文ごとにWAVを書き、`inspect_wav` で復号・空・有限値・長さ（0.5〜30秒）・無音（RMS -50dBFS）を検査し、`verification.json` を保存する。単体テストは `tests/worker/test_style_bert_vits2_inference.py`（8件、合成WAVと空runtimeの契約のみ。実推論は含まない）。C#の `TalkInferenceVerifier` は未実装。
 - 実行記録（CPU、4コア、15GB。GPUは未使用）:
@@ -248,10 +249,13 @@
 - 触るもの: `tests/YourSinger.Process.Tests/`(既存。学習統合テストは新規ファイル)。`tests/worker/`(既存)。`.github/workflows/build.yml`(既存。既存構成内で確認)。
 - 契約: 合成 fixture(混在音声、複数話者、低品質だが希少な音素)で、ジョブ生成から weight manifest、backend 要求、結果検証状態まで通す。
 - 完了条件: 契約破損と偽成功を CI が検出する。Source/Manual override 更新で必要な後段以外を再実行しない。各失敗が利用者向け状態に保存される。fake worker の成功を実モデル生成と説明しない。
-- テスト: 自動 `TrainingContractE2ETests`(train_weight 変更で snapshot 変更、mode 違いで fingerprint 変更、replay、malformed response、cancel、未知 confidence、未校正 MFA、誤話者、破損、除外)。外部 GPU 学習は CI から分離し、実GPU検証は #109/#110。
+- テスト(目標の一覧。現状は下の「実装済み」を参照): 自動(train_weight 変更で snapshot 変更、mode 違いで fingerprint 変更、replay、malformed response、cancel、未知 confidence、未校正 MFA、誤話者、破損、除外)。外部 GPU 学習は CI から分離し、実GPU検証は #109/#110。
 - 非目標: 実 GPU での学習完走(Issue 本文は「A29 へ分離」と記載)。
 - 解消(D-10): 実GPU完走の実体は #109・#110・#111(A30〜A32)。
-- 要決定: CI の追加 job の要否(`build.yml` の既存 job で足りるか)。
+- 解消(#107 の実装): 追加の job は置かず、`build.yml` の既存 dotnet job で実行する。
+- 実装済み(#107 のトーク経路): `TrainingContractE2ETests` が、混在した合成素材(対象話者の発話・歌唱、別話者の発話)からジョブ作成、本番の `TalkTrainingPipeline`、重み一覧、worker要求、実行記録の照合、保存し直したジョブまでを通す。workerだけを代替にし、異常終了・非JSON応答・実行記録なし・別ジョブの記録・モード違い・等重み・別の重み一覧・成果物hash違いは理由つきの失敗、取消は取消、終了したジョブの再実行は拒否になることを確認する。代替workerの成功は初期重み未観測の `unverified` で、実モデルの生成を意味しない。CIは既存の `build.yml` の dotnet job で実行する(追加の job は置かない)。未実装: 歌唱経路の通し、未知 confidence・未校正 MFA・破損素材の通し(個別の単体テストはある)、Source/Manual override 更新後の再実行範囲の確認。
+- 代替しているもの(#107): worker、GPU情報、初期重みファイルの棚卸し。棚卸し本体は `TalkCheckpointInventoryTests` が確認する。
+- `TrainingContractE2ETests` で未確認(#107): train_weight 変更による snapshot 変更と mode 違いによる fingerprint 変更(単体の `TrainingInputFingerprintTests`・`TrainingJobSettingsTests` にはあるが、通しではない)、未知 confidence、未校正 MFA、破損素材。
 
 ### #108 A29 実GPUとクリーンWindows配布物で歌唱・トーク両モードをE2E検証する
 
@@ -373,14 +377,12 @@ artifacts/sbv2-venv/bin/python tools/dev/sbv2_cpu_completion_run.py \
 - ~~#99 A20: Backend 非対応のとき、別 Issue 化した時点で本 Issue を完了とするか。~~ → (解消 D-09。上の節を参照)
 - ~~#100 A21: 固定 SBV2 に声質条件付けの能力が無い場合、別 Backend を採用するか、unsupported で完了とするか。~~ → (解消 D-09。上の節を参照)
 - #100 A21: 「texture を満たす」の評価指標と基準(#99 と共通化するか)。
-- #101 A22: `run_manifest.json` のフィールド一覧と schema_version の初期値(設計正本は項目のみで型は未定)。
-- #101 A22: 「weight manifest」と設計正本の `assessment.json`/`train_weights.json` の対応(同一物か別物か)。
 - #101 A22: 「資源 revision」の表現(固定 commit hash か、lock ファイルの ID か)。
 - #102 A23: タイムアウト値と猶予時間。
 - #102 A23: 孫プロセス回収の方式(Windows の Job Object か、別の方式か)。
 - #102 A23: PR #56 の知見の取り込み範囲。
-- #103 A24: 無音・長さ・短文例外の閾値(設計正本は「config/version で固定」とするのみ)。
-- #103 A24: 検証に使う日本語文の数と出所(固定リストか、生成か)。
+- ~~#103 A24: 無音・長さ・短文例外の閾値。~~ → (解消。#103 の節を参照)
+- ~~#103 A24: 検証に使う日本語文の数と出所。~~ → (解消。#103 の節を参照)
 - #104 A25: F0 追従・破綻の測定指標と閾値(設計正本は「測定できる範囲」)。
 - ~~#104 A25: OpenUtau 実機検証を自動化するか、手動記録のみか。~~ → (解消 D-15 暫定。上の節を参照)
 - #105 A26: 指標の一覧、各指標の重み、比較方法 version の形式(設計正本は「Backend 固定の評価設定と weight を文書化」と述べるのみ)。
@@ -388,7 +390,6 @@ artifacts/sbv2-venv/bin/python tools/dev/sbv2_cpu_completion_run.py \
 - #106 A27: 統合テストの自動/手動の分担と、使う実素材。
 - ~~#106 A27: #139(Mod UI)と #136/#137 の画面が統合確認の対象かどうか。~~ → (解消 implementation-plan A27。上の節を参照)
 - ~~#107 A28: 「A29へ分離」の指す先が #108(A29)か #109/#110 か(実 GPU 完走は #109/#110 に当たる)。~~ → (解消 D-10。上の節を参照)
-- #107 A28: CI の追加 job の要否(`build.yml` の既存 job で足りるか)。
 - ~~#108 A29: #128(解析精度の複数モデル協調)を依存に含めるか、完了判定から外すか。~~ → (解消 D-11 暫定。上の節を参照)
 - #108 A29: 実素材(歌唱のみ・発話のみ)の入手元と権利状態の管理方法。
 - #109 A30: 対象 GPU の最低条件(VRAM)と素材量。

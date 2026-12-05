@@ -132,8 +132,32 @@ public static class TrainingVerificationPresenter
         _ => $"不明な状態({state})"
     };
 
-    private static string ReasonLabel(string code) => code switch
+    // { 責務: [ReasonLabel: 理由コードを日本語にする。「文のID:コード」の形はIDを残してコードを訳す] 引数: [code: 理由コード] 戻り値: [label: 表示文] }
+    private static string ReasonLabel(string code)
     {
+        var split = code.IndexOf(':');
+        return split > 0 && split < code.Length - 1 && code[..split].All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+            ? $"{code[..split]}: {CodeLabel(code[(split + 1)..])}"
+            : CodeLabel(code);
+    }
+
+    private static string CodeLabel(string code) => code switch
+    {
+        "too_short" => "音声が短すぎます",
+        "too_long" => "音声が長すぎます",
+        "missing_audio" => "音声が作られていません",
+        "synthesis_error" => "読み上げに失敗",
+        "duplicate_audio" => "別の文と同じ音声です",
+        "inference_failed" => "推論に失敗",
+        "runtime_unavailable" => "専用の実行環境がありません",
+        "worker_error" => "音声処理ワーカーの呼び出しに失敗",
+        "prerequisite_failed" => "前の工程が合格していません",
+        "no_unseen_sentences" => "学習に使っていない試験文がありません",
+        "cancelled" => "取り消されました",
+        "weights_missing" => "重みファイルがありません",
+        "weights_invalid" => "重みファイルが空か壊れています",
+        "weights_changed" => "検証中に重みファイルが変わりました",
+        "metrics_unavailable" => "測定手段がありません",
         "runner_unavailable" => "実行環境がありません",
         "low_intelligibility" => "聞き取りやすさが低め",
         "silent_output" => "ほぼ無音",

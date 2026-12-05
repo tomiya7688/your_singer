@@ -20,7 +20,8 @@ project/
 │  ├─ segments.jsonl
 │  ├─ speakers.json
 │  ├─ styles.json
-│  └─ coverage.json
+│  ├─ coverage.json
+│  └─ audio-candidates/<source-id>.json
 ├─ features/
 │  ├─ phonemes/
 │  ├─ f0/

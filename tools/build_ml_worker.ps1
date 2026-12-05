@@ -89,6 +89,7 @@ $arguments = @(
     "--copy-metadata", "setuptools",
     "--add-data", "$(Join-Path $worker 'your_singer_ml/mfa_entry.py');your_singer_ml",
     "--add-data", "$(Join-Path $worker 'your_singer_ml/style_bert_vits2_entry.py');your_singer_ml",
+    "--add-data", "$(Join-Path $worker 'your_singer_ml/style_bert_vits2_inference_entry.py');your_singer_ml",
     "--distpath", (Join-Path $temp "dist"),
     "--workpath", (Join-Path $temp "work"),
     "--specpath", (Join-Path $temp "spec"),

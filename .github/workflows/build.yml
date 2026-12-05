@@ -24,7 +24,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: 音声入力テスト用FFmpegを導入
         if: runner.os == 'Windows'
-        run: choco install ffmpeg --no-progress -y
+        # 配布元(Chocolatey)の一時的な503で落ちないよう、数回やり直す。入らなければこの工程で失敗にする。
+        run: |
+          $installed = $false
+          foreach ($attempt in 1..4) {
+            choco install ffmpeg --no-progress -y
+            if ($LASTEXITCODE -eq 0) { $installed = $true; break }
+            Write-Host "FFmpegの導入に失敗しました(試行 $attempt/4)。"
+            Start-Sleep -Seconds (15 * $attempt)
+          }
+          if (-not $installed) { throw 'FFmpegを導入できませんでした(配布元の障害の可能性)。再実行してください。' }
       - name: 音声入力テスト用FFmpegを導入
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
