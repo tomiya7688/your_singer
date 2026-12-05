@@ -65,7 +65,9 @@ public sealed class AudioCandidateValidator
         var found = new List<string>();
         if (header.SampleRate != candidate.SampleRate || header.Channels != candidate.Channels || header.Frames != candidate.Frames)
             found.Add("header_mismatch");
-        if (await HashFileAsync(path, cancellationToken) != candidate.AudioSha256) found.Add("hash_mismatch");
+        var hash = await HashFileAsync(path, cancellationToken);
+        if (hash is null) found.Add("unreadable");
+        else if (hash != candidate.AudioSha256) found.Add("hash_mismatch");
         return found;
     }
 
@@ -89,12 +91,19 @@ public sealed class AudioCandidateValidator
     //   "責務": "HashFileAsync: ファイル内容のSHA-256を小文字16進で返す",
     //   "処理": ["1: ストリームで読んでhashを取る"],
     //   "引数": ["path: 対象ファイル", "cancellationToken: 中止指示"],
-    //   "戻り値": ["hash: 16進文字列"]
+    //   "戻り値": ["hash: 16進文字列。読めない場合は null"]
     // }
-    internal static async Task<string> HashFileAsync(string path, CancellationToken cancellationToken)
+    private static async Task<string?> HashFileAsync(string path, CancellationToken cancellationToken)
     {
-        await using var stream = File.OpenRead(path);
-        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     // {
@@ -155,6 +164,8 @@ public sealed class AudioCandidateValidator
 
         if (candidate.ParentCandidateId is null)
         {
+            if (candidate.ParentAudioSha256 is { } declared && declared != manifest.SourceSha256)
+                found.Add("parent_hash_mismatch");
             CheckSpan(candidate, 0, canonical.Frames, found);
             return;
         }

@@ -10,6 +10,10 @@ public sealed record WavHeader(int SampleRate, int Channels, long Frames)
     private const ushort Float = 3;
     private const ushort Extensible = 0xFFFE;
 
+    // 拡張形式のsubformatは、先頭2バイトが形式番号で残りがこの固定値になる。
+    private static readonly byte[] SubFormatSuffix =
+        [0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71];
+
     // {
     //   "責務": "TryRead: WAVヘッダを読み、切り詰めや未対応形式を理由つきで拒否する",
     //   "処理": ["1: RIFFの各chunkを順に読む", "2: dataの宣言長が実体より長ければ拒否する"],
@@ -68,7 +72,7 @@ public sealed record WavHeader(int SampleRate, int Channels, long Frames)
 
     // {
     //   "責務": "ReadFormat: PCM・浮動小数・拡張形式のfmtを読む",
-    //   "処理": ["1: 拡張形式はsubformatの先頭で実形式を判定する", "2: 矛盾する値は拒否する"],
+    //   "処理": ["1: 拡張形式はsubformatのGUID全体を確認して実形式を判定する", "2: 矛盾する値と32・64bit以外の浮動小数は拒否する"],
     //   "引数": ["reader: fmtの先頭にある読取位置", "size: chunkの長さ"],
     //   "戻り値": ["format: 標本化周波数・チャンネル数・block長。未対応は null"]
     // }
@@ -86,9 +90,10 @@ public sealed record WavHeader(int SampleRate, int Channels, long Frames)
             if (size < 40) return null;
             reader.ReadBytes(8);
             tag = reader.ReadUInt16();
+            if (!reader.ReadBytes(SubFormatSuffix.Length).AsSpan().SequenceEqual(SubFormatSuffix)) return null;
         }
 
-        var supported = tag is Pcm or Float;
+        var supported = tag == Pcm || (tag == Float && bits is 32 or 64);
         var consistent = channels > 0 && rate > 0 && bits % 8 == 0 && blockAlign > 0 && blockAlign == channels * bits / 8;
         return supported && consistent ? (rate, channels, blockAlign) : null;
     }

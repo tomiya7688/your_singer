@@ -60,8 +60,8 @@ Source (immutable)
 - `coverage`が`full`の候補は親の全区間と一致し、`slice`は親の区間内に収まる必要があります。親が無い候補は基準音声が親です。端数は基準と候補の1標本ずつまで認めます。手元の素材4件では、分離後(44.1 kHz)を48 kHzへ換算した長さと整音後の長さの差は0〜1標本でした。
 - 候補IDは`source_id`、親音声(無ければ基準音声)のhash、生成方法、モデル名と版、設定hash、時間対応から決めます。保存順や表示順に依存しません。
 - `revision_status`は`recorded`、`legacy_unknown`(旧記録でモデル版が分からない)、`not_applicable`(モデル不使用)です。版を推測で埋めません。
-- パスは作業領域からの相対パスだけを保存します。領域外、絶対パス、リンク先が領域外のものは拒否します。作業領域を複製しても記録は有効です。
-- 検証は記録も音声も書き換えず、状態と理由を返します。理由は`file_missing`、`path_not_relative`、`path_outside_workspace`、`link_outside_workspace`、`not_wav`、`unsupported_format`、`no_format`、`no_data`、`empty`、`truncated`、`partial_frame`、`unreadable`、`header_mismatch`、`hash_mismatch`、`canonical_invalid`、`id_mismatch`、`duplicate_id`、`revision_status_mismatch`、`time_transform_mismatch`、`time_range_mismatch`、`parent_missing`、`parent_hash_mismatch`、`parent_cycle`、`parent_invalid`です。
+- パスは作業領域からの相対パスだけを保存します。領域外、絶対パス、リンク先が領域外のものは拒否します。作業領域を複製しても記録は有効です。リンクは行き先の途中も1段ずつ確認します。検査の後で別の処理がリンクを差し替える場合は防げません(作業領域へ書ける利用者は信頼する前提です)。浮動小数のWAVは32bitか64bit、拡張形式はsubformatがPCMか浮動小数のものだけを受け付けます。
+- 検証は記録も音声も書き換えず、状態と理由を返します。理由は`file_missing`、`path_not_relative`、`path_invalid`、`path_outside_workspace`、`link_outside_workspace`、`not_wav`、`unsupported_format`、`no_format`、`no_data`、`empty`、`truncated`、`partial_frame`、`unreadable`、`header_mismatch`、`hash_mismatch`、`canonical_invalid`、`id_mismatch`、`duplicate_id`、`revision_status_mismatch`、`time_transform_mismatch`、`time_range_mismatch`、`parent_missing`、`parent_hash_mismatch`、`parent_cycle`、`parent_invalid`です。
 - 保存は`.lock`ファイルで排他し、固有名の一時ファイルへ書き切ってから置き換えます。追記は読込から保存まで排他する`UpdateAsync`を使います。壊れた記録は内容の不正として報告します。この記録が無い旧プロジェクトは「未作成」として扱い、`AudioPreprocessingRecord`の形式は変えません。
 - 原素材と旧派生音声は消しません。無効な候補も理由と一緒に残します。
 - 評価値(`metrics`)と用途別の選択(`task_decisions`)は、それを計算する後続Issue(#119、#122以降)で項目を追加します。

@@ -20,11 +20,27 @@ internal static class CandidateLinkFixture
             return;
         }
 
-        var start = new ProcessStartInfo("cmd.exe") { CreateNoWindow = true, RedirectStandardOutput = true };
-        foreach (var argument in new[] { "/c", "mklink", "/J", link, target }) start.ArgumentList.Add(argument);
+        // cmd.exeは引用符の無い&を区切りとして扱うので、両方のパスを常に引用する。
+        var start = new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+        {
+            CreateNoWindow = true,
+            RedirectStandardOutput = true
+        };
         using var process = System.Diagnostics.Process.Start(start)!;
         process.StandardOutput.ReadToEnd();
         process.WaitForExit();
         if (process.ExitCode != 0) throw new InvalidOperationException("junctionを作れませんでした。");
+    }
+
+    // {
+    //   "責務": "Remove: リンク先をたどらずにリンクだけを消す",
+    //   "処理": ["1: Windowsはjunctionをディレクトリとして、その他はファイルとして削除する"],
+    //   "引数": ["link: 消すリンク"],
+    //   "戻り値": []
+    // }
+    internal static void Remove(string link)
+    {
+        if (OperatingSystem.IsWindows()) Directory.Delete(link);
+        else File.Delete(link);
     }
 }

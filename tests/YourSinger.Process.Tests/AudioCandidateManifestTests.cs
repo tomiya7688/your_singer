@@ -6,7 +6,7 @@ using YourSinger.Process.Processing.Audio.Candidates;
 namespace YourSinger.Process.Tests;
 
 // { "責務": "AudioCandidateManifestTests: 候補manifestの保存、WAV検査、時間対応、パス安全性、改ざん検知を検証する" }
-public sealed class AudioCandidateManifestTests : IDisposable
+public sealed partial class AudioCandidateManifestTests : IDisposable
 {
     private const int Pcm = 1;
     private const int Float = 3;
@@ -161,6 +161,7 @@ public sealed class AudioCandidateManifestTests : IDisposable
     [InlineData(Pcm, 10, 100, "truncated")]
     [InlineData(Pcm, 0, 0, "empty")]
     [InlineData(6, 10, 0, "unsupported_format")]
+    [InlineData(Float, 10, 0, "unsupported_format")]
     public void HeaderRejectsBrokenFiles(int tag, int frames, int missing, string expected)
     {
         var path = WriteWav("b.wav", 48_000, Math.Max(frames, frames == 0 ? 0 : 100), tag: tag, missing: missing);
@@ -169,6 +170,47 @@ public sealed class AudioCandidateManifestTests : IDisposable
 
         Assert.Null(header);
         Assert.Equal(expected, reason);
+    }
+
+    [Fact]
+    public void HeaderRejectsUnknownSubFormat()
+    {
+        var path = Path.Combine(project.Workspace.RootPath, WriteWav("g.wav", 48_000, 10, extensible: true));
+        var bytes = File.ReadAllBytes(path);
+        // RIFF(12) + chunk見出し(8) + subformat内の固定部分の位置。
+        bytes[12 + 8 + 30] ^= 0xFF;
+        File.WriteAllBytes(path, bytes);
+
+        Assert.Equal("unsupported_format", WavHeader.TryRead(path).Reason);
+    }
+
+    [Theory]
+    [InlineData("\"candidates\": null")]
+    [InlineData("\"candidates\": [null]")]
+    public async Task MissingContentIsRejected(string replacement)
+    {
+        var repository = new AudioCandidateManifestRepository();
+        await repository.SaveAsync(project.Workspace, Manifest(), TestProject.Token);
+        var path = Path.Combine(project.Workspace.MetadataPath, "audio-candidates", "source-1.json");
+        var json = await File.ReadAllTextAsync(path, TestProject.Token);
+        await File.WriteAllTextAsync(path, json.Replace("\"candidates\": []", replacement), TestProject.Token);
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => repository.LoadAsync(project.Workspace, "source-1", TestProject.Token));
+    }
+
+    [Fact]
+    public async Task RootCandidateCannotClaimAnotherParentAudio()
+    {
+        var manifest = Manifest();
+        var candidate = Candidate(manifest, "cleaned/a.wav", 48_000, 48_000);
+        var claimed = candidate with { ParentAudioSha256 = "other" };
+        manifest.Candidates[0] = claimed with
+        {
+            CandidateId = AudioCandidateIdentity.CreateId(manifest.SourceId, manifest.SourceSha256, claimed)
+        };
+
+        Assert.Equal(["parent_hash_mismatch"], Assert.Single(await Validate(manifest)).InvalidReasons);
     }
 
     [Theory]
@@ -244,81 +286,5 @@ public sealed class AudioCandidateManifestTests : IDisposable
         var reasons = (await Validate(manifest))[1].InvalidReasons;
 
         Assert.Equal(["id_mismatch", "revision_status_mismatch"], reasons);
-    }
-
-    [Theory]
-    [InlineData("../outside.wav", "path_outside_workspace")]
-    [InlineData("cleaned/none.wav", "file_missing")]
-    public async Task UnsafeOrMissingPathsAreRejected(string path, string expected)
-    {
-        var manifest = Manifest();
-        var candidate = Candidate(manifest, "cleaned/a.wav", 48_000, 48_000);
-        manifest.Candidates[0] = candidate with { AudioPath = path };
-
-        Assert.Equal([expected], Assert.Single(await Validate(manifest)).InvalidReasons);
-        manifest.Candidates[0] = candidate with { AudioPath = Path.Combine(project.Workspace.RootPath, candidate.AudioPath) };
-        Assert.Equal(["path_not_relative"], Assert.Single(await Validate(manifest)).InvalidReasons);
-    }
-
-    [Fact]
-    public async Task LinkLeavingTheWorkspaceIsRejected()
-    {
-        var manifest = Manifest();
-        var candidate = Candidate(manifest, "cleaned/a.wav", 48_000, 48_000);
-        using var outside = new TestProject();
-        var directory = Path.Combine(project.Workspace.RootPath, "cleaned");
-        var target = Path.Combine(outside.Workspace.RootPath, "moved");
-        Directory.Move(directory, target);
-        CandidateLinkFixture.LinkDirectory(directory, target);
-        try
-        {
-            Assert.Equal(["link_outside_workspace"], Assert.Single(await Validate(manifest)).InvalidReasons);
-        }
-        finally
-        {
-            // リンクだけを消し、後片付けがリンク先をたどらないようにする。
-            Directory.Delete(directory);
-        }
-    }
-
-    [Fact]
-    public async Task LinkInsideTheWorkspaceStaysValid()
-    {
-        var manifest = Manifest();
-        var candidate = Candidate(manifest, "cleaned/a.wav", 48_000, 48_000);
-        var directory = Path.Combine(project.Workspace.RootPath, "cleaned");
-        var target = Path.Combine(project.Workspace.RootPath, "cache", "moved");
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        Directory.Move(directory, target);
-        CandidateLinkFixture.LinkDirectory(directory, target);
-        try
-        {
-            Assert.Equal(CandidateStatus.Valid, Assert.Single(await Validate(manifest)).Status);
-            Assert.Equal(candidate.AudioPath, manifest.Candidates[0].AudioPath);
-        }
-        finally
-        {
-            Directory.Delete(directory);
-        }
-    }
-
-    [Fact]
-    public async Task CopiedWorkspaceStaysValid()
-    {
-        var manifest = Manifest();
-        Candidate(manifest, "cleaned/a.wav", 48_000, 48_000);
-        await new AudioCandidateManifestRepository().SaveAsync(project.Workspace, manifest, TestProject.Token);
-        using var copy = new TestProject();
-        foreach (var file in Directory.GetFiles(project.Workspace.RootPath, "*", SearchOption.AllDirectories))
-        {
-            var destination = Path.Combine(copy.Workspace.RootPath, Path.GetRelativePath(project.Workspace.RootPath, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(file, destination, overwrite: true);
-        }
-
-        var loaded = await new AudioCandidateManifestRepository().LoadAsync(copy.Workspace, "source-1", TestProject.Token);
-        var results = await validator.ValidateAsync(copy.Workspace, loaded!, TestProject.Token);
-
-        Assert.Equal(CandidateStatus.Valid, Assert.Single(results).Status);
     }
 }

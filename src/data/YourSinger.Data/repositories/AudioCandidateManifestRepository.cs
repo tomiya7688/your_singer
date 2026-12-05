@@ -16,6 +16,7 @@ public sealed partial class AudioCandidateManifestRepository
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
+        RespectNullableAnnotations = true,
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) }
     };
@@ -94,7 +95,10 @@ public sealed partial class AudioCandidateManifestRepository
             throw new InvalidDataException("候補音声の記録を解析できません。", exception);
         }
 
-        if (manifest is null || manifest.SchemaVersion != AudioCandidateManifest.CurrentSchemaVersion || manifest.SourceId != sourceId)
+        // 一覧の要素のnullは型の注釈では拒否されないので、ここで確認する。
+        if (manifest?.Candidates.Any(x => x is null) != false)
+            throw new InvalidDataException("候補音声の記録に欠けた項目があります。");
+        if (manifest.SchemaVersion != AudioCandidateManifest.CurrentSchemaVersion || manifest.SourceId != sourceId)
             throw new InvalidDataException("候補音声の記録の版か元素材が一致しません。");
         return manifest;
     }

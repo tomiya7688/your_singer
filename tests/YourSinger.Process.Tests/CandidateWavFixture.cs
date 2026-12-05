@@ -25,7 +25,13 @@ internal static class CandidateWavFixture
         BinaryPrimitives.WriteInt32LittleEndian(format.AsSpan(8), header.SampleRate * block);
         BinaryPrimitives.WriteUInt16LittleEndian(format.AsSpan(12), (ushort)block);
         BinaryPrimitives.WriteUInt16LittleEndian(format.AsSpan(14), (ushort)bits);
-        if (extensible) BinaryPrimitives.WriteUInt16LittleEndian(format.AsSpan(24), (ushort)tag);
+        if (extensible)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(format.AsSpan(16), 22);
+            BinaryPrimitives.WriteUInt16LittleEndian(format.AsSpan(18), (ushort)bits);
+            new Guid(tag, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71).ToByteArray().CopyTo(format, 24);
+        }
+
         var path = Path.Combine(root, name);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var writer = new BinaryWriter(File.Create(path));
