@@ -5,6 +5,8 @@ import wave
 from array import array
 from pathlib import Path
 
+from .pitch_period import select_period
+
 
 def classify_content(payload: dict) -> dict:
     stage_version = str(payload["stage_version"])
@@ -40,7 +42,7 @@ def _classify_segment(segment_id: str, path: Path) -> dict:
     zero_crossing_values: list[float] = []
 
     for start in range(0, max(1, len(samples) - frame_size + 1), hop_size):
-        frame = samples[start:start + frame_size]
+        frame = samples[start : start + frame_size]
         if len(frame) < frame_size:
             break
 
@@ -117,11 +119,17 @@ def _load_pcm16_mono(path: Path) -> tuple[int, array]:
 
     mono = array("h")
     for index in range(0, len(samples), channels):
-        mono.append(int(sum(samples[index:index + channels]) / channels))
+        mono.append(int(sum(samples[index : index + channels]) / channels))
 
     return sample_rate, mono
 
 
+# {
+#   "責務": "_estimate_pitch: 分類用に1フレームの基本周波数を推定する",
+#   "処理": ["正規化自己相関を求める", "特徴抽出と同じ周期選択を使う", "全体最大の相関が0.55未満なら無声にする"],
+#   "引数": ["frame: PCMフレーム", "sample_rate: サンプルレート"],
+#   "戻り値": ["pitch: 周波数(Hz)か None"]
+# }
 def _estimate_pitch(frame: array, sample_rate: int) -> float | None:
     min_hz = 70.0
     max_hz = 1000.0
@@ -137,10 +145,11 @@ def _estimate_pitch(frame: array, sample_rate: int) -> float | None:
     if energy <= 1e-9:
         return None
 
-    best_lag = 0
-    best_corr = 0.0
+    # 範囲の端の山も判定できるように、両隣の遅延まで相関を求める。
+    first_lag = max(1, min_lag - 1)
+    correlations: list[float] = []
 
-    for lag in range(min_lag, max_lag + 1):
+    for lag in range(first_lag, min(len(frame) - 2, max_lag + 1) + 1):
         numerator = 0.0
         denominator_a = 0.0
         denominator_b = 0.0
@@ -154,29 +163,20 @@ def _estimate_pitch(frame: array, sample_rate: int) -> float | None:
             denominator_b += b * b
 
         denominator = math.sqrt(denominator_a * denominator_b)
-        if denominator <= 1e-9:
-            continue
+        correlations.append(numerator / denominator if denominator > 1e-9 else 0.0)
 
-        correlation = numerator / denominator
-        if correlation > best_corr:
-            best_corr = correlation
-            best_lag = lag
-
-    if best_lag == 0 or best_corr < 0.55:
+    lag, best_corr = select_period(correlations, first_lag, min_lag, max_lag)
+    if best_corr < 0.55:
         return None
 
-    return sample_rate / best_lag
+    return sample_rate / lag
 
 
 def _pitch_stability(values: list[float]) -> float:
     if len(values) < 3:
         return 0.0
 
-    cents = [
-        1200.0 * math.log2(value / 440.0)
-        for value in values
-        if value > 0
-    ]
+    cents = [1200.0 * math.log2(value / 440.0) for value in values if value > 0]
     if len(cents) < 3:
         return 0.0
 
@@ -234,9 +234,7 @@ def _rms(samples: array) -> float:
     if not samples:
         return 0.0
 
-    return math.sqrt(
-        sum(float(value) * float(value) for value in samples) / len(samples)
-    )
+    return math.sqrt(sum(float(value) * float(value) for value in samples) / len(samples))
 
 
 def _result(

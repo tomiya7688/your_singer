@@ -2,7 +2,7 @@
 
 ## 対象と目的
 
-`audio_features.py` は40ms窓・10ms hopの自己相関F0、`universal_features.py` はFaster-WhisperとMFA経路で音素時刻を作る。これらを破壊せず、**歌唱で問題となるオクターブ誤差・BGM混入・息声・ビブラート・母音伸長・歌詞不一致**に対する頑健な抽出を追加する。
+`audio_features.py` は40ms窓・10ms hopの自己相関F0、`universal_features.py` はFaster-WhisperとMFA経路で音素時刻を作る。自己相関F0は、全体最大の0.9倍以上の高さがある山のうち最も短い周期を選び(`pitch_period.py`、歌唱・会話の分類と共用)、有声判定と信頼度には全体最大の相関を使う([測定](../../verification/2026-12-05-f0-period-selection.md))。これらを破壊せず、**歌唱で問題となるオクターブ誤差・BGM混入・息声・ビブラート・母音伸長・歌詞不一致**に対する頑健な抽出を追加する。
 
 v1の狙いは「複数手法の結果を実際に比べて正しい音高・タイミングを得る」ことであり、RMVPE等の単なるバックアップ実装ではない。
 
