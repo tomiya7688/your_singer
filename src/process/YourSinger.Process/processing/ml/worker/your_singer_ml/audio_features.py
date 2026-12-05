@@ -37,7 +37,7 @@ def _extract_frame_features(
     voicing_values: list[dict] = []
 
     for start in range(0, max(1, len(samples) - frame_size + 1), hop_size):
-        frame = samples[start:start + frame_size]
+        frame = samples[start : start + frame_size]
         if len(frame) < frame_size:
             break
 
@@ -104,9 +104,13 @@ def _estimate_pitch(frame: array.array, sample_rate: int) -> tuple[float | None,
     squared_prefix = np.concatenate(([0.0], np.cumsum(centered * centered)))
     # 範囲の端の山も判定できるように、両隣の遅延まで相関を求める。
     lags = np.arange(max(1, min_lag - 1), min(len(centered) - 2, max_lag + 1) + 1)
-    energy_product = squared_prefix[len(centered) - lags] * (squared_prefix[-1] - squared_prefix[lags])
+    energy_product = squared_prefix[len(centered) - lags] * (
+        squared_prefix[-1] - squared_prefix[lags]
+    )
     denominators = np.sqrt(np.maximum(energy_product, 0.0))
-    correlations = np.divide(autocorrelation[lags], denominators, out=np.zeros(len(lags)), where=denominators > 1e-9)
+    correlations = np.divide(
+        autocorrelation[lags], denominators, out=np.zeros(len(lags)), where=denominators > 1e-9
+    )
     lag, best_corr = select_period(correlations.tolist(), int(lags[0]), min_lag, max_lag)
     if best_corr < 0.45:
         return None, _clamp(best_corr)
@@ -139,7 +143,7 @@ def _load_pcm16_mono(path: Path) -> tuple[int, array.array]:
 
     mono = array.array("h")
     for index in range(0, len(samples), channels):
-        mono.append(int(sum(samples[index:index + channels]) / channels))
+        mono.append(int(sum(samples[index : index + channels]) / channels))
 
     return sample_rate, mono
 
@@ -234,9 +238,7 @@ def _stddev(values: list[float]) -> float:
 def _rms(samples: array.array) -> float:
     if not samples:
         return 0.0
-    return math.sqrt(
-        sum(float(value) * float(value) for value in samples) / len(samples)
-    )
+    return math.sqrt(sum(float(value) * float(value) for value in samples) / len(samples))
 
 
 # {

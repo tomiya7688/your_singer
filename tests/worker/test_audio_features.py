@@ -30,8 +30,12 @@ class PitchAutocorrelationTests(unittest.TestCase):
         correlations = []
         for lag in range(first_lag, min(len(frame) - 2, max_lag + 1) + 1):
             left, right = centered[:-lag], centered[lag:]
-            denominator = math.sqrt(sum(sample * sample for sample in left) * sum(sample * sample for sample in right))
-            correlations.append(sum(a * b for a, b in zip(left, right)) / denominator if denominator > 1e-9 else 0.0)
+            denominator = math.sqrt(
+                sum(sample * sample for sample in left) * sum(sample * sample for sample in right)
+            )
+            correlations.append(
+                sum(a * b for a, b in zip(left, right)) / denominator if denominator > 1e-9 else 0.0
+            )
         lag, best = select_period(correlations, first_lag, min_lag, max_lag)
         return (sample_rate / lag if best >= 0.45 else None, max(0.0, min(1.0, best)))
 
@@ -41,9 +45,17 @@ class PitchAutocorrelationTests(unittest.TestCase):
     def test_fft_matches_scalar_normalized_autocorrelation(self):
         generator = random.Random(7)
         for sample_rate in (8000, 12000, 48000):
-            frame = array.array("h", (int(2200 * math.sin(2 * math.pi * 233 * index / sample_rate)
-                    + 700 * math.sin(2 * math.pi * 518 * index / sample_rate) + generator.uniform(-500, 500))
-                    for index in range(int(sample_rate * 0.04))))
+            frame = array.array(
+                "h",
+                (
+                    int(
+                        2200 * math.sin(2 * math.pi * 233 * index / sample_rate)
+                        + 700 * math.sin(2 * math.pi * 518 * index / sample_rate)
+                        + generator.uniform(-500, 500)
+                    )
+                    for index in range(int(sample_rate * 0.04))
+                ),
+            )
             with self.subTest(sample_rate=sample_rate):
                 reference_pitch, reference_confidence = self.reference_pitch(frame, sample_rate)
                 pitch, confidence = _estimate_pitch(frame, sample_rate)
@@ -54,8 +66,12 @@ class PitchAutocorrelationTests(unittest.TestCase):
     #   責務: [test_silence_short_and_invalid_rate_have_no_pitch: 検出できない入力へF0を割り当てない]
     # }
     def test_silence_short_and_invalid_rate_have_no_pitch(self):
-        for frame, rate in ((array.array("h", [0] * 320), 8000), (array.array("h", [1000]), 48000),
-                            (array.array("h", [1000] * 320), 0), (array.array("h", [1000] * 320), 8000)):
+        for frame, rate in (
+            (array.array("h", [0] * 320), 8000),
+            (array.array("h", [1000]), 48000),
+            (array.array("h", [1000] * 320), 0),
+            (array.array("h", [1000] * 320), 8000),
+        ):
             with self.subTest(length=len(frame), rate=rate):
                 self.assertEqual((None, 0.0), _estimate_pitch(frame, rate))
 
@@ -83,7 +99,9 @@ class PitchPeriodTests(unittest.TestCase):
             for hz in (110, 220, 440, 880):
                 frame = tone(rate, hz)
                 with self.subTest(rate=rate, hz=hz):
-                    self.assertAlmostEqual(0, 1200 * math.log2(_estimate_pitch(frame, rate)[0] / hz), delta=50)
+                    self.assertAlmostEqual(
+                        0, 1200 * math.log2(_estimate_pitch(frame, rate)[0] / hz), delta=50
+                    )
                     classified = content_classification._estimate_pitch(frame, rate)
                     self.assertAlmostEqual(0, 1200 * math.log2(classified / hz), delta=50)
 
