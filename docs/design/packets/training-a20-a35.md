@@ -276,6 +276,32 @@
 - 待ち(D-14 暫定): #109・#110 で実測した環境を記録した後に確定する。
 - 解消(D-14 暫定): 公開してよい証跡は hash・指標・環境の要約まで。ログ全文と素材は非公開。
 
+#### CPU完走の実行記録（GPUなし・公開データ・2026-12-05）
+
+- 位置づけ: GPU実機の完走ではない。GPUが無いこの環境で、CPU経路が「学習→チェックポイント→推論」まで完走することを確認した。GPUでの時間・VRAM・実機E2Eは未実施（別途、実GPUで要確認）。
+- 素材: Common Voice 8.0 日本語の `test` 分割（`artifacts/datasets/common_voice_8_ja/test-00000-of-00001.parquet`、4,483件）。CC0と指定されているが、同梱のライセンス文書はなく、HFのデータセットカードはこの環境から取得できなかった（401）。ライセンスは未確認のまま「CC0（利用者指定）」として扱う。
+- 話者: parquetに話者IDが無いため、40件を**単一の話者名 `cv_ja_subset` に割り当てた**（実際は複数話者の混在）。音質の評価ではなく完走確認としてのみ使う。
+- 抽出: 書き起こしが8〜30文字で仮名・漢字・英字を含む発話から、シード109の乱数で40件を選ぶ（`select_indices`）。音声はffmpegで44.1kHz・モノラル・16bitへ変換。
+- 固定資源: 公式ソース `Style-Bert-VITS2 d8148f3090ee5038ca7b4e4b327116c64467f952`（AGPL-3.0）。事前学習重み `litagin/Style-Bert-VITS2-1.0-base`（G_0/D_0/DUR_0）、BERT `ku-nlp/deberta-v2-large-japanese-char-wwm`（cc-by-sa-4.0）、話者埋め込み `pyannote/wespeaker-voxceleb-resnet34-LM`（ライセンス未確認）、WavLM `microsoft/wavlm-base-plus`（カードでのSPDX未確認）。
+- 公開再配布の制約は、この検証のローカル実行には適用しない（配布物へ同梱する場合だけ別途確認する）。素材・話者情報・artifactsはGitへ入れない。
+- 実行コマンド（同じ入力で再現できる）:
+
+```
+artifacts/sbv2-venv/bin/python tools/dev/sbv2_cpu_completion_run.py \
+  --trainer <abs>/artifacts/style-bert-vits2-source/d8148f3090ee5038ca7b4e4b327116c64467f952 \
+  --python <abs>/artifacts/sbv2-venv/bin/python \
+  --parquet <abs>/artifacts/datasets/common_voice_8_ja/test-00000-of-00001.parquet \
+  --root <abs>/artifacts/sbv2-cpu-completion --mode fine_tune|from_scratch --count 40 --epochs 10
+```
+
+- 学習量: 40件・batch_size 2・epochs 10。公式のlength bucketサンプラーで1エポック22バッチとなり、全体220ステップ（`e10_s220`）。
+- 初期化: `fine_tune` は事前学習重み(G_0/D_0/DUR_0)を読み込んだ（train_ms.logで確認）。`from_scratch` は事前学習重みを置かず、data/modelsを空で始めた（train_ms.logに初期重み無しの警告を確認）。
+- 実行時間（CPU 4コア・15GB、GPUなし）: fine_tune 合計962.4秒（うち train_ms.py 929.6秒）。from_scratch 合計716.6秒（うち train_ms.py 683.9秒）。
+- 成果物: `artifacts/sbv2-cpu-completion/<mode>/job/model_assets/cvja_<mode>/cvja_<mode>_e10_s220.safetensors`（約190MB）、`config.json`、`style_vectors.npy`（1,152B）。
+- 推論確認: 公式TTSModel経路でsafetensorsを読み込み（CPU、1.7秒）、「今日は天気がいいので、公園へ散歩に行きました。」を合成。fine_tune は 3.73秒・164,352サンプル・44.1kHz、from_scratch は 2.90秒・128,000サンプル・44.1kHz。NaN/infなし、クリップ率は約6e-6（1サンプル前後）。wav sha256 は fine_tune `37fe2ece…2fb3`、from_scratch `3229788d…03e36`。
+- 注意: 音声の聞き取り評価・話者類似度の評価は未実施。40件・220ステップでは学習量が極めて少なく、from_scratch の音質は実用にならないと見込む（完走の確認のみ）。
+- 未実施: GPU実機の学習（時間・VRAM・ドライバー）、実素材（非公開）での学習、学習後の聴感・品質評価、Windows配布物での実行。
+
 ### #110 A31 実GPUでDiffSingerの追加学習/新規学習と歌唱生成を完走確認する
 
 - 目的: DiffSinger の `fine_tune`/`from_scratch` を実学習し、歌唱 WAV と OpenUtau 実機の互換を確認する。
