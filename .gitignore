@@ -16,3 +16,13 @@ src/process/YourSinger.Process/processing/ml/worker/build/
 
 # 開発用formatterの依存
 node_modules/
+
+
+# ローカルのレビュー用認証情報・非公開資料(コミットしない)
+.review-private/
+.review-work/
+provider-keys.clixml
+provider-keys.clixml.tmp
+
+# CodeGraphの索引(ローカル生成物)
+.codegraph/

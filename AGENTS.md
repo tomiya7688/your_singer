@@ -1,3 +1,17 @@
+<!-- no-copilot-review:2026-11-02 -->
+
+## 最新指示: Copilotへのレビュー依頼を停止
+
+有料契約に伴いCopilotを作業・PRのレビュアーから外し、依頼・証跡・応答を要求しない。旧Copilot必須指示より本指示と E:/projects/REVIEW_OPERATIONS.md の最新版を優先する。PR時のCodeRabbitと残りの6者、無料条件、秘密除外、編集禁止は維持する。Haikuへのレビュー依頼は引き続き停止する。既存のGitHub必須チェック・必須承認や判明済みの指摘は迂回しない。
+<!-- /no-copilot-review:2026-11-02 -->
+
+<!-- no-haiku-review:2026-11-01 -->
+
+## 最新指示: Haikuレビュー依頼を停止
+
+Claudeの利用枠節約のため、作業・PRでHaikuへのレビューを依頼せず、Haiku欄や省略証跡も要求しない。必須の残りはCodex Luna low、Antigravity、Jules、Continue、Qwen Code、Grok。PR時のCopilot・CodeRabbit、追加無料レビュアー、秘密除外・編集禁止・期限と利用不可時の省略は維持する。旧7者・Haiku必須記述よりこの指示と E:/projects/REVIEW_OPERATIONS.md の最新版を優先する。Claudeを主担当とする作業は制限しない。ユーザーが個別にHaikuを明示依頼した場合はその指示に従う。
+<!-- /no-haiku-review:2026-11-01 -->
+
 <!-- shared-review-operations:v2:2026-10-24 -->
 
 ## 全プロジェクトの作業レビューとPRレビュー（最新ユーザー指示）
@@ -43,15 +57,17 @@ Claude Code、Codex、ChatGPT、Copilotと人が共有する正本です。製�
 
 ## 必要なときだけ読む
 
-| 作業                                           | 最初の参照先                                                                                              |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| 担当Issueの設計を読む（実装前）                | [設計書の索引](docs/design/README.md)で担当Issueの実装パケットだけを開く                                  |
-| 作業の進め方（質問・待機・確認の無駄を避ける） | [使用量を無駄にしない作業規則](dev-guidelines/usage-discipline.md)                                        |
-| 設計が食い違う・決められない                   | [決定記録](docs/design/decisions.md)と[着手前チェック](dev-guidelines/implementation-ready.md)の該当節    |
-| 対象の実装・テストを探す                       | [ys-context](.agents/skills/ys-context/SKILL.md)と[作業別の確認先](dev-guidelines/context-map.md)の該当行 |
-| 作業開始・検証・レビュー・コミット・PR/マージ  | [作業フロー](dev-guidelines/workflow.md)の該当工程                                                        |
-| Python・.NET・ML・配布ビルドを実行する         | [実行環境](dev-guidelines/execution.md)                                                                   |
-| 「次」「続けて」・担当交代・中断               | [引き継ぎ](dev-guidelines/handoff.md)と対象Issue/PRの最新記録                                             |
-| 指示やskillを追加・整理する                    | [保守方針と参照元](dev-guidelines/context-maintenance.md)                                                 |
+| 作業                                           | 最初の参照先                                                                                                                                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 担当Issueの設計を読む（実装前）                | [設計書の索引](docs/design/README.md)で担当Issueの実装パケットだけを開く                                                                      |
+| 作業の進め方（質問・待機・確認の無駄を避ける） | [使用量を無駄にしない作業規則](dev-guidelines/usage-discipline.md)                                                                            |
+| 設計が食い違う・決められない                   | [決定記録](docs/design/decisions.md)と[着手前チェック](dev-guidelines/implementation-ready.md)の該当節                                        |
+| 対象の実装・テストを探す                       | [ys-context](.agents/skills/ys-context/SKILL.md)と[作業別の確認先](dev-guidelines/context-map.md)の該当行                                     |
+| 作業開始・検証・レビュー・コミット・PR/マージ  | [作業フロー](dev-guidelines/workflow.md)の該当工程                                                                                            |
+| Python・.NET・ML・配布ビルドを実行する         | [実行環境](dev-guidelines/execution.md)                                                                                                       |
+| 「次」「続けて」・担当交代・中断               | [引き継ぎ](dev-guidelines/handoff.md)と対象Issue/PRの最新記録                                                                                 |
+| 指示やskillを追加・整理する                    | [保守方針と参照元](dev-guidelines/context-maintenance.md)                                                                                     |
+| 検証・完了条件・依存方向を確認する             | [ハーネス・ループ・グラフ整備](docs/ENGINEERING.md)                                                                                           |
+| 無料モデルの追加レビューを使う                 | [Qwen Code・無料モデルの運用](QWEN.md)。CLI操作・証跡の正本はローカルの`E:/projects/REVIEW_OPERATIONS.md`と`E:/projects/EXTRA_FREE_REVIEW.md` |
 
 skillsを自動発見しない環境では、上のリンク先を直接読んでください。ファイルを読めないChatGPTには、依頼者が入口と該当資料を渡してください。リンク先を全件展開せず、今回必要な節から原典へ進みます。
