@@ -40,7 +40,8 @@ public sealed class TrainingExecutionService(TrainingPreflightService preflight,
         // 保存済みのjob(計画が固定されたもの)を読み直し、棚卸しが変わっていないことを確認してから実行する。
         var job = await LoadJobAsync(workspace, batchId, jobId, cancellationToken);
         TrainingPreflightService.RequireExecutable(job, inventory.InventoryRevision);
-        var state = await runner.RunAsync(workspace, batchId, jobId, token => train(job, token), cancellationToken);
+        var state = await runner.RunAsync(workspace, batchId, jobId, token => train(job, token), cancellationToken,
+            observed: job);
         return new TrainingExecutionOutcome(state, plan, []);
     }
 
