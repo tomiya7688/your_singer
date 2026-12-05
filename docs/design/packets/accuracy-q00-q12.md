@@ -174,6 +174,17 @@
 - 根拠なし: [speaker-content-transcript.md §3](../v1-quality/speaker-content-transcript.md) は「異なる ASR backend または辞書/言語制約」とだけ述べ、モデル名は無い。
 - 一部解消: 定性的な基準は [speaker-content-transcript.md §3 の5・§4](../v1-quality/speaker-content-transcript.md)(音が無い箇所を補完しない。歌詞なし/不確かな部分は `needs_review`。すべての候補が不一致なら `unresolved`)。数値の基準は無い(根拠なし)。
 
+#### 実装状況（合成データで検証した範囲）
+
+- 実装: `W/transcript_candidates.py`（新規）。候補記録、入力×方式の収集、読み（音素列）ごとの票数評価、歌詞修正の再解析計画、指紋、文字誤り率（CER）と基準比較。
+- 票数: 同じASR方式（方式IDと版の組）は、入力が違っても1票。単語整合（ASRの時刻から作られる音素整合）は票数に加えない。
+- 判定: 1グループで2方式以上が一致し低SNRでなければ `agreed`、それ以外の単独は `needs_review`。複数グループは多数方式の支持がある候補だけ `needs_review`、同数や全不一致は `unresolved`。
+- 保存値: 生の平均logprobは `calibration_status: uncalibrated` で保存し、確率の名前のキーは作らない。正解率は `accuracy: not_measured`。
+- 歌詞修正: 正規化後の差分と単語の位置から、変わった範囲に重なる単語だけを無効化する。位置を特定できない単語は無効化する。
+- 未実装（分離）: 実faster-whisperの生logprob公開（現行 `_transcribe` はsigmoid変換済みの値を返すため、そのままでは候補記録に使えない）、`universal_features.py` の出力への接続、UVD系recordの投影、`EvidenceConsistencyEvaluator` の C# 側、辞書制約の具体的な方式。
+- 依存の未充足: 本作業の基点は `32f7c8f` で、#117（Baseline）と #119（軽整音候補）の変更を含まない。接続は両者の統合後に行う。
+- 検証: 合成データの単体テスト `tests/worker/test_transcript_candidates.py`（34件）。実日本語CERの比較、低SNRの実音声、実モデルでの一致率は未実施（ローカルの非公開素材とGPUで要確認）。
+
 ### #125 Q08 歌唱F0に複数推定器を適用しオクターブ誤りを検出する
 
 - 目的: 複数F0推定器でオクターブ誤りを検出する。
