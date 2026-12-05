@@ -5,7 +5,7 @@ using YourSinger.Process.Processing.Audio.Candidates;
 
 namespace YourSinger.Process.Tests;
 
-// { 責務: [AudioCandidateManifestTests: 候補manifestの保存、WAV検査、時間対応、パス安全性、改ざん検知を検証する] }
+// { "責務": "AudioCandidateManifestTests: 候補manifestの保存、WAV検査、時間対応、パス安全性、改ざん検知を検証する" }
 public sealed class AudioCandidateManifestTests : IDisposable
 {
     private const int Pcm = 1;
@@ -36,10 +36,10 @@ public sealed class AudioCandidateManifestTests : IDisposable
     }
 
     // {
-    //   責務: [Candidate: 実体と一致する候補を作る]
-    //   処理: [1: WAVを書く 2: hashと時間対応とIDを設定する]
-    //   引数: [manifest: 追加先, name: ファイル名, rate: 標本化周波数, frames: 標本数, parent: 親候補, offset: 開始位置, coverage: 範囲の扱い, settings: 設定hash]
-    //   戻り値: [candidate: 追加した候補]
+    //   "責務": "Candidate: 実体と一致する候補を作る",
+    //   "処理": ["1: WAVを書く", "2: hashと時間対応とIDを設定する"],
+    //   "引数": ["manifest: 追加先", "name: ファイル名", "rate: 標本化周波数", "frames: 標本数", "parent: 親候補", "offset: 開始位置", "coverage: 範囲の扱い", "settings: 設定hash"],
+    //   "戻り値": ["candidate: 追加した候補"]
     // }
     private AudioCandidate Candidate(
         AudioCandidateManifest manifest, string name, int rate, int frames, AudioCandidate? parent = null,
@@ -91,7 +91,7 @@ public sealed class AudioCandidateManifestTests : IDisposable
         Assert.Equal(manifest.CanonicalAudio, loaded.CanonicalAudio);
         Assert.Equal(manifest.Candidates[0] with { InvalidReasons = [] }, loaded.Candidates[0] with { InvalidReasons = [] });
         var directory = Path.Combine(project.Workspace.MetadataPath, "audio-candidates");
-        Assert.Equal(["source-1.json"], Directory.GetFiles(directory).Select(Path.GetFileName));
+        Assert.Equal(["source-1.json", "source-1.json.lock"], Directory.GetFiles(directory).Select(Path.GetFileName).Order());
         var json = await File.ReadAllTextAsync(Path.Combine(directory, "source-1.json"), TestProject.Token);
         Assert.Contains("\"revision_status\": \"recorded\"", json);
         Assert.Contains("\"scale_num\": 1", json);
@@ -117,6 +117,29 @@ public sealed class AudioCandidateManifestTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidDataException>(
             () => repository.LoadAsync(project.Workspace, "source-1", TestProject.Token));
+        await File.WriteAllTextAsync(path, json[..(json.Length / 2)], TestProject.Token);
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => repository.LoadAsync(project.Workspace, "source-1", TestProject.Token));
+    }
+
+    [Fact]
+    public async Task ConcurrentUpdatesKeepEveryCandidate()
+    {
+        var manifest = Manifest();
+        var template = Candidate(manifest, "cleaned/a.wav", 48_000, 48_000);
+        manifest.Candidates.Clear();
+        var repository = new AudioCandidateManifestRepository();
+        await repository.SaveAsync(project.Workspace, manifest, TestProject.Token);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(index => Task.Run(
+            () => repository.UpdateAsync(project.Workspace, "source-1", current =>
+            {
+                current!.Candidates.Add(template with { CandidateId = $"cand-{index}" });
+                return current;
+            }, TestProject.Token), TestProject.Token)));
+
+        var loaded = await repository.LoadAsync(project.Workspace, "source-1", TestProject.Token);
+        Assert.Equal(8, loaded!.Candidates.Select(x => x.CandidateId).Distinct().Count());
     }
 
     [Theory]
@@ -254,6 +277,27 @@ public sealed class AudioCandidateManifestTests : IDisposable
         finally
         {
             // リンクだけを消し、後片付けがリンク先をたどらないようにする。
+            Directory.Delete(directory);
+        }
+    }
+
+    [Fact]
+    public async Task LinkInsideTheWorkspaceStaysValid()
+    {
+        var manifest = Manifest();
+        var candidate = Candidate(manifest, "cleaned/a.wav", 48_000, 48_000);
+        var directory = Path.Combine(project.Workspace.RootPath, "cleaned");
+        var target = Path.Combine(project.Workspace.RootPath, "cache", "moved");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        Directory.Move(directory, target);
+        CandidateLinkFixture.LinkDirectory(directory, target);
+        try
+        {
+            Assert.Equal(CandidateStatus.Valid, Assert.Single(await Validate(manifest)).Status);
+            Assert.Equal(candidate.AudioPath, manifest.Candidates[0].AudioPath);
+        }
+        finally
+        {
             Directory.Delete(directory);
         }
     }

@@ -5,16 +5,16 @@ using YourSinger.Data.Processing;
 namespace YourSinger.Process.Processing.Audio.Candidates;
 
 // {
-//   責務: [AudioCandidateValidator: 候補の実体・来歴・時間対応を照合し、無効な候補に理由を付ける]
-//   フィールド: []
+//   "責務": "AudioCandidateValidator: 候補の実体・来歴・時間対応を照合し、無効な候補に理由を付ける",
+//   "フィールド": []
 // }
 public sealed class AudioCandidateValidator
 {
     // {
-    //   責務: [ValidateAsync: 全候補を検証し、結果を状態と理由に反映した一覧を返す]
-    //   処理: [1: 基準音声を照合する 2: 候補ごとの理由を集める 3: 無効な親を持つ候補も無効にする 4: 記録と音声は書き換えない]
-    //   引数: [workspace: 作業領域, manifest: 検証対象, cancellationToken: 中止指示]
-    //   戻り値: [candidates: 状態と理由を設定した候補]
+    //   "責務": "ValidateAsync: 全候補を検証し、結果を状態と理由に反映した一覧を返す",
+    //   "処理": ["1: 基準音声を照合する", "2: 候補ごとの理由を集める", "3: 無効な親を持つ候補も無効にする", "4: 記録と音声は書き換えない"],
+    //   "引数": ["workspace: 作業領域", "manifest: 検証対象", "cancellationToken: 中止指示"],
+    //   "戻り値": ["candidates: 状態と理由を設定した候補"]
     // }
     public async Task<IReadOnlyList<AudioCandidate>> ValidateAsync(
         ProjectWorkspace workspace, AudioCandidateManifest manifest, CancellationToken cancellationToken = default)
@@ -70,10 +70,10 @@ public sealed class AudioCandidateValidator
     }
 
     // {
-    //   責務: [IsCanonicalValidAsync: 時刻の基準になる音声が記録どおりか確認する]
-    //   処理: [1: 作業領域内か確認する 2: ヘッダとhashを照合する]
-    //   引数: [workspace: 作業領域, manifest: 基準音声を持つ記録, cancellationToken: 中止指示]
-    //   戻り値: [valid: 一致すれば真]
+    //   "責務": "IsCanonicalValidAsync: 時刻の基準になる音声が記録どおりか確認する",
+    //   "処理": ["1: 作業領域内か確認する", "2: ヘッダとhashを照合する"],
+    //   "引数": ["workspace: 作業領域", "manifest: 基準音声を持つ記録", "cancellationToken: 中止指示"],
+    //   "戻り値": ["valid: 一致すれば真"]
     // }
     private static async Task<bool> IsCanonicalValidAsync(
         ProjectWorkspace workspace, AudioCandidateManifest manifest, CancellationToken cancellationToken)
@@ -86,10 +86,10 @@ public sealed class AudioCandidateValidator
     }
 
     // {
-    //   責務: [HashFileAsync: ファイル内容のSHA-256を小文字16進で返す]
-    //   処理: [1: ストリームで読んでhashを取る]
-    //   引数: [path: 対象ファイル, cancellationToken: 中止指示]
-    //   戻り値: [hash: 16進文字列]
+    //   "責務": "HashFileAsync: ファイル内容のSHA-256を小文字16進で返す",
+    //   "処理": ["1: ストリームで読んでhashを取る"],
+    //   "引数": ["path: 対象ファイル", "cancellationToken: 中止指示"],
+    //   "戻り値": ["hash: 16進文字列"]
     // }
     internal static async Task<string> HashFileAsync(string path, CancellationToken cancellationToken)
     {
@@ -97,6 +97,12 @@ public sealed class AudioCandidateValidator
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
     }
 
+    // {
+    //   "責務": "CheckRevision: モデル版の記録状態と値が矛盾しないか確認する",
+    //   "処理": ["1: 状態ごとに必要な値と空であるべき値を比べる"],
+    //   "引数": ["candidate: 対象", "found: 理由の追加先"],
+    //   "戻り値": []
+    // }
     private static void CheckRevision(AudioCandidate candidate, List<string> found)
     {
         var consistent = candidate.RevisionStatus switch
@@ -109,6 +115,12 @@ public sealed class AudioCandidateValidator
         if (!consistent) found.Add("revision_status_mismatch");
     }
 
+    // {
+    //   "責務": "HasParentCycle: 親をたどって同じ候補へ戻るか調べる",
+    //   "処理": ["1: 訪れたIDを記録しながら親をたどる"],
+    //   "引数": ["candidate: 起点", "byId: IDごとの候補"],
+    //   "戻り値": ["cycle: 循環していれば真"]
+    // }
     private static bool HasParentCycle(AudioCandidate candidate, IReadOnlyDictionary<string, AudioCandidate[]> byId)
     {
         var visited = new HashSet<string> { candidate.CandidateId };
@@ -123,10 +135,10 @@ public sealed class AudioCandidateValidator
     }
 
     // {
-    //   責務: [CheckLineage: 時間対応と親子の範囲が矛盾しないか確認する]
-    //   処理: [1: 比が周波数と一致するか見る 2: 親がある場合は親hashと範囲を比べる 3: 親が無い場合は基準音声全体と比べる]
-    //   引数: [manifest: 基準音声を持つ記録, candidate: 対象, byId: IDごとの候補, found: 理由の追加先]
-    //   戻り値: []
+    //   "責務": "CheckLineage: 時間対応と親子の範囲が矛盾しないか確認する",
+    //   "処理": ["1: 比が周波数と一致するか見る", "2: 親がある場合は親hashと範囲を比べる", "3: 親が無い場合は基準音声全体と比べる"],
+    //   "引数": ["manifest: 基準音声を持つ記録", "candidate: 対象", "byId: IDごとの候補", "found: 理由の追加先"],
+    //   "戻り値": []
     // }
     private static void CheckLineage(
         AudioCandidateManifest manifest, AudioCandidate candidate,
@@ -160,6 +172,12 @@ public sealed class AudioCandidateValidator
             AudioCandidateIdentity.ToCanonicalSample(parent.TimeTransform, parent.Frames), found);
     }
 
+    // {
+    //   "責務": "CheckSpan: 候補の時間範囲が親の範囲と合うか確認する",
+    //   "処理": ["1: 候補の両端を基準標本位置へ戻す", "2: 全区間なら両端の一致、一部なら内包を要求する"],
+    //   "引数": ["candidate: 対象", "parentStart: 親の開始位置", "parentEnd: 親の終了位置", "found: 理由の追加先"],
+    //   "戻り値": []
+    // }
     private static void CheckSpan(AudioCandidate candidate, double parentStart, double parentEnd, List<string> found)
     {
         double start = candidate.TimeTransform.OffsetSamples;

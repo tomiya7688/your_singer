@@ -62,7 +62,7 @@ Source (immutable)
 - `revision_status`は`recorded`、`legacy_unknown`(旧記録でモデル版が分からない)、`not_applicable`(モデル不使用)です。版を推測で埋めません。
 - パスは作業領域からの相対パスだけを保存します。領域外、絶対パス、リンク先が領域外のものは拒否します。作業領域を複製しても記録は有効です。
 - 検証は記録も音声も書き換えず、状態と理由を返します。理由は`file_missing`、`path_not_relative`、`path_outside_workspace`、`link_outside_workspace`、`not_wav`、`unsupported_format`、`no_format`、`no_data`、`empty`、`truncated`、`partial_frame`、`unreadable`、`header_mismatch`、`hash_mismatch`、`canonical_invalid`、`id_mismatch`、`duplicate_id`、`revision_status_mismatch`、`time_transform_mismatch`、`time_range_mismatch`、`parent_missing`、`parent_hash_mismatch`、`parent_cycle`、`parent_invalid`です。
-- 保存は固有名の一時ファイルへ書き切ってから置き換えます。この記録が無い旧プロジェクトは「未作成」として扱い、`AudioPreprocessingRecord`の形式は変えません。
+- 保存は`.lock`ファイルで排他し、固有名の一時ファイルへ書き切ってから置き換えます。追記は読込から保存まで排他する`UpdateAsync`を使います。壊れた記録は内容の不正として報告します。この記録が無い旧プロジェクトは「未作成」として扱い、`AudioPreprocessingRecord`の形式は変えません。
 - 原素材と旧派生音声は消しません。無効な候補も理由と一緒に残します。
 - 評価値(`metrics`)と用途別の選択(`task_decisions`)は、それを計算する後続Issue(#119、#122以降)で項目を追加します。
 - 可聴音の喪失の判定は含みません(#119)。

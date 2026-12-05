@@ -4,14 +4,14 @@ using YourSinger.Process.Processing.Audio.Candidates;
 
 namespace YourSinger.Process.Tests;
 
-// { 責務: [CandidateWavFixture: 候補音声の試験に使う無音WAVを作る] }
+// { "責務": "CandidateWavFixture: 候補音声の試験に使う無音WAVを作る" }
 internal static class CandidateWavFixture
 {
     // {
-    //   責務: [Write: 指定した形式の無音WAVを保存し、相対パスを返す]
-    //   処理: [1: fmtとdataを組み立てる 2: 欠けを指定した場合は末尾を書かない]
-    //   引数: [root: 作業領域, name: 相対パス, header: 周波数・チャンネル数・標本数, bits: 量子化幅, tag: 形式, extensible: 拡張形式にするか, missing: 末尾から欠く長さ]
-    //   戻り値: [name: 相対パス]
+    //   "責務": "Write: 指定した形式の無音WAVを保存し、相対パスを返す",
+    //   "処理": ["1: fmtとdataを組み立てる", "2: 欠けを指定した場合は末尾を書かない"],
+    //   "引数": ["root: 作業領域", "name: 相対パス", "header: 周波数・チャンネル数・標本数", "bits: 量子化幅", "tag: 形式", "extensible: 拡張形式にするか", "missing: 末尾から欠く長さ"],
+    //   "戻り値": ["name: 相対パス"]
     // }
     internal static string Write(
         string root, string name, WavHeader header, int bits, int tag, bool extensible, int missing)
