@@ -196,6 +196,12 @@
 - 一部解消: 保存項目は [quality-gates.md §4](../v1-quality/quality-gates.md)(`raw_score`、`score_kind`、`model_revision`、`calibration_status`、`calibration_dataset_id`)。status の語彙の対応は D-20 で確定済み(`calibrated`→`measured` など。変換は #127 が実装する)。フィールドの型は正本に無い(根拠なし)。
 - 根拠なし: [quality-gates.md §4](../v1-quality/quality-gates.md) は「少数サンプルのECEだけで安全だと決めない」とするが、最低ラベル量の数値は無い。D-00 に従う。
 
+#### #127 実装記録（Python worker側の契約・合成データで確認した範囲）
+
+- 実装: `confidence_contract.py` を追加した。`ConfidenceValue`（raw_score・score_kind・calibration_status・model_revision・calibration_dataset_id・calibration_domain）の組合せ検証、旧記録の読込（欠落は `legacy_unknown`、未知の値は `invalid`、D-20の対応表）、同一score_kindのみの比較、UI表示文（未校正を正解率と呼ばない）、重みのQへ渡す値（未校正0はNone、測定済0は0.0）、領域違いでの未校正化（domain shift）、学習ジョブの指紋、Brier・ECE・層別ECE（最低件数未満は `insufficient_labels`）を定めた。
+- 未完了: `src/data/YourSinger.Data/models/` のC#側の型と保存、`TrainingAssessment` への接続、学習weightの数式変更（#83の別policy）は未実施。依存の #122・#124 が未統合のため、実データのscore_kindの配線は行っていない。ECEの最低件数・bin数は根拠が無いため呼出元の引数とし、既定値を置いていない（D-00）。
+- 未検証: 実モデル・実ラベル付き素材での校正誤差は未実施（未計測と表示）。
+
 ### #128 Q11 複数モデル協調の精度改善を実素材・最終音声まで比較検証する
 
 - 目的: 精度改善を実素材と最終生成音声まで比較検証する。
