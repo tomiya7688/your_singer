@@ -114,6 +114,36 @@ samplingはrandom seed、epoch、ジョブfingerprintに対して決定的、学
 
 サンプリング重複が過大な少量区間については、同一ファイル・同一区間の重複管理・最大weightをテストし、過学習リスクを表示する。実装上のサンプラー／損失の方法は別のBackend Issueで固定し、差分テスト（有効な2区間のweightを入れ替えると学習抽出割合またはlossが変化する）を必須とする。
 
+### 4.1 日本語UIの表示規則（#113）
+
+品質タブの区間評価は、`TrainingAssessmentPresenter` が `assessment.json` の値だけから表示用の文字列を作ります。UIは計算をせず、この規則に従って表示します。
+
+- 件数は用途（トーク・歌唱）ごとに、次の4区分で数えます。
+  - 採用: `eligibility` が `eligible` で、低品質に当たらない区間。
+  - 低品質だが採用: `eligible` で、品質が「測定済み」かつ値が **0.5 未満**、かつ `training_weight` が 0 より大きい区間。
+  - 要確認: `needs_review`。重みは0で、採用に数えません。
+  - 除外: `excluded`。
+- 品質だけで除外しません。低品質でも `eligible` で重みが正なら採用に数え、「低品質だが採用」と分けて見せます。有用度が高い区間も、同じ規則で重みを持って残ります。
+- 0.5 は設計正本の定めがないため、表示規則の暫定値として `TrainingAssessmentPresenter` に置きます。変更するときは本節と実装を同じ作業で直します。
+- 測定済みの0は「品質 0%」と表示し、低品質として扱います。
+- 未計測（`unavailable`）は「品質 未計測」、未校正（`uncalibrated`）は「品質 未校正」、旧形式で不明（`legacy_unknown`）は「品質 旧形式(不明)」と表示し、0%とは見せません。未校正・旧形式の値は低品質の判定に使いません。
+- reason_codes は次の日本語で表示します。文言の所有者は本節と `TrainingAssessmentPresenter` です。
+
+| reason_code | 表示 |
+| --- | --- |
+| `user_excluded` | 利用者が除外 |
+| `wrong_speaker` | 別の話者 |
+| `unreadable_audio` | 音声を読み込めない |
+| `no_usable_voice` | 使える声がない |
+| `wrong_content_type` | 用途に合わない種類 |
+| `alignment_required` | 音素の対応付けが必要 |
+| `rare_phoneme` | 珍しい音素を含む |
+| `speaker_unconfirmed` | 話者が未確認 |
+
+- 区間ごとの1行は「区間ID: 区分 / 品質 Q / 有用度 U / 重み W / 理由: …」の形式です。有用度も未計測・未校正の場合は状態名で表示します。
+- 利用者の修正（話者・分類・採用）の導線は、既存の上書きがある項目だけに出します。本節の変更では導線を追加しません。
+- 画面の表示は、自動テスト（`TrainingAssessmentPresenterTests`）で件数と文言を確認しました。実際の画面の見た目は未確認です。
+
 ## 5. 再計算・指紋・キャッシュ
 
 ジョブ入力fingerprintには必ず次を含める。
