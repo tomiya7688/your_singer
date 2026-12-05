@@ -4,6 +4,18 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
+# uv は証明書インシデント対応(#48)の最低版以上を要求する(docs/python-trust-store.md)。
+UV_MINIMUM_VERSION=0.13.4
+if ! command -v uv >/dev/null 2>&1; then
+  echo "[setup_trainer_runtimes] uv が見つかりません。uv ${UV_MINIMUM_VERSION} 以上を導入してください。" >&2
+  exit 1
+fi
+UV_VERSION=$(uv --version | awk '{print $2}')
+if [ "$(printf '%s\n' "$UV_MINIMUM_VERSION" "$UV_VERSION" | sort -V | head -n1)" != "$UV_MINIMUM_VERSION" ]; then
+  echo "[setup_trainer_runtimes] uv ${UV_VERSION} は ${UV_MINIMUM_VERSION} 未満です。更新してから実行してください。" >&2
+  exit 1
+fi
+
 PYTHON_BIN="${SBV2_PYTHON:-/usr/bin/python3.12}"
 VENV=artifacts/sbv2-venv
 LOCK=tools/style-bert-vits2-training-requirements.lock.txt
