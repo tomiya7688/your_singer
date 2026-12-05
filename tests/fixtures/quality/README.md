@@ -12,4 +12,6 @@ python tools/quality/build_synthetic_gold.py artifacts/quality/public-synthetic
 python tools/quality/gold_set.py artifacts/quality/public-synthetic/manifest.json --public-only
 ```
 
+現行F0の評価は[Baseline評価](../../../docs/design/v1-quality/baseline-evaluation.md)を参照してください。
+
 非公開の実素材と、その注釈は、このフォルダにもGitにも置きません。
