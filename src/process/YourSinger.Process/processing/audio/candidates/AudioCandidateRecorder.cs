@@ -14,10 +14,12 @@ public sealed record SeparationModel(string ModelId, string? ModelRevision);
 
 // {
 //   "責務": "AudioCandidateRecorder: 前処理の成果物から候補音声の記録を作り、検証結果を保存する",
-//   "フィールド": ["_repository: 記録の保存先", "_validator: 候補の検証"]
+//   "フィールド": ["RawCleanupStage: 原音の軽整音の段階名", "_repository: 記録の保存先", "_validator: 候補の検証"]
 // }
 public sealed class AudioCandidateRecorder
 {
+    private const string RawCleanupStage = "denoise_normalize_raw";
+
     private readonly AudioCandidateManifestRepository _repository = new();
     private readonly AudioCandidateValidator _validator = new();
 
@@ -65,7 +67,7 @@ public sealed class AudioCandidateRecorder
 
     private static IEnumerable<AudioCandidate?> OutputCandidates(
         AudioCandidateManifest manifest, AudioPreprocessingRecord record) =>
-        new[] { record.SeparatedAudioPath, record.CleanedAudioPath }
+        new[] { SeparationPath(record), record.CleanedAudioPath, OutputPath(record, RawCleanupStage) }
             .OfType<string>()
             .Select(path => manifest.Candidates.LastOrDefault(x => x.AudioPath == path.Replace('\\', '/')));
 
@@ -88,47 +90,90 @@ public sealed class AudioCandidateRecorder
     }
 
     // {
-    //   "責務": "BuildAsync: 抽出音声を基準にして分離と整音の候補を作る",
-    //   "処理": ["1: 3つの音声を読む", "2: 抽出音声を起点の候補にする", "3: 分離候補をその子に、整音候補を分離候補の子にする"],
+    //   "責務": "BuildAsync: 抽出音声を基準にして、作れた成果物の候補を作る",
+    //   "処理": ["1: 抽出音声を起点の候補にする", "2: 分離候補をその子に、整音候補を分離候補の子にする", "3: 原音の軽整音があれば起点の子にする"],
     //   "引数": ["workspace: 作業領域", "record: 前処理の記録", "model: 分離モデル。不明なら null", "cancellationToken: 中止指示"],
     //   "戻り値": ["manifest: 未保存の記録"],
-    //   "エラー": ["音声の指定が無いかWAVとして読めない場合にInvalidDataExceptionを送出する"]
+    //   "エラー": ["成功記録に分離か整音の指定が無い場合や、音声がWAVとして読めない場合にInvalidDataExceptionを送出する"]
     // }
     private static async Task<AudioCandidateManifest> BuildAsync(
         ProjectWorkspace workspace, AudioPreprocessingRecord record, SeparationModel? model,
         CancellationToken cancellationToken)
     {
         var raw = await InspectAsync(workspace, record.RawAudioPath, "抽出音声", cancellationToken);
-        var separated = await InspectAsync(workspace, record.SeparatedAudioPath, "分離音声", cancellationToken);
-        var cleaned = await InspectAsync(workspace, record.CleanedAudioPath, "整音音声", cancellationToken);
         // 抽出音声そのものも候補にし、加工した候補と比べて選べるようにする。
         var original = Create(record, "raw", "raw", raw, raw.Header.SampleRate) with { ParentAudioSha256 = raw.Sha256 };
         original = original with { CandidateId = AudioCandidateIdentity.CreateId(record.SourceId, raw.Sha256, original) };
-        var separation = Create(record, "separation", "vocal_separation", separated, raw.Header.SampleRate) with
+        var candidates = new List<AudioCandidate> { original };
+
+        // 失敗した前処理は作れた成果物だけを記録し、成功記録は分離と整音の両方を必須にする。
+        var failed = record.ErrorMessage is not null;
+        var separatedPath = SeparationPath(record);
+        if (separatedPath is not null || !failed)
         {
-            ParentCandidateId = original.CandidateId,
-            ParentAudioSha256 = raw.Sha256,
-            // 旧記録は処理名しか残っていないため、版を推測で埋めない。
-            ModelId = model?.ModelId ?? History(record, "separation"),
-            ModelRevision = model?.ModelRevision,
-            RevisionStatus = model?.ModelRevision is null ? ModelRevisionStatus.LegacyUnknown : ModelRevisionStatus.Recorded
-        };
-        separation = separation with { CandidateId = AudioCandidateIdentity.CreateId(record.SourceId, raw.Sha256, separation) };
-        var cleanup = Create(record, "denoise_normalize", "denoise_normalize", cleaned, raw.Header.SampleRate) with
+            var separated = await InspectAsync(workspace, separatedPath, "分離音声", cancellationToken);
+            var separation = Derive(record, raw, original, "separation", "vocal_separation", separated) with
+            {
+                // 旧記録は処理名しか残っていないため、版を推測で埋めない。
+                ModelId = model?.ModelId ?? History(record, "separation"),
+                ModelRevision = model?.ModelRevision,
+                RevisionStatus = model?.ModelRevision is null ? ModelRevisionStatus.LegacyUnknown : ModelRevisionStatus.Recorded
+            };
+            separation = Identify(record, raw, separation);
+            candidates.Add(separation);
+            if (record.CleanedAudioPath is not null || !failed)
+            {
+                var cleaned = await InspectAsync(workspace, record.CleanedAudioPath, "整音音声", cancellationToken);
+                candidates.Add(Identify(record, raw,
+                    Derive(record, raw, separation, "denoise_normalize", "denoise_normalize", cleaned)));
+            }
+        }
+
+        if (OutputPath(record, RawCleanupStage) is { } rawCleanupPath)
         {
-            ParentCandidateId = separation.CandidateId,
-            ParentAudioSha256 = separated.Sha256
-        };
-        cleanup = cleanup with { CandidateId = AudioCandidateIdentity.CreateId(record.SourceId, raw.Sha256, cleanup) };
+            var cleaned = await InspectAsync(workspace, rawCleanupPath, "原音の軽整音", cancellationToken);
+            candidates.Add(Identify(record, raw,
+                Derive(record, raw, original, RawCleanupStage, "raw_denoise_normalize", cleaned)));
+        }
+
         return new AudioCandidateManifest
         {
             SchemaVersion = AudioCandidateManifest.CurrentSchemaVersion,
             SourceId = record.SourceId,
             SourceSha256 = raw.Sha256,
             CanonicalAudio = new CanonicalAudio(raw.Path, raw.Header.SampleRate, raw.Header.Frames),
-            Candidates = [original, separation, cleanup]
+            Candidates = candidates
         };
     }
+
+    // {
+    //   "責務": "Derive: 親候補から作った候補の基本形を返す",
+    //   "処理": ["1: 基本形へ親のIDと音声hashを設定する"],
+    //   "引数": ["record: 前処理の記録", "raw: 基準音声", "parent: 親候補", "stage: 履歴の段階名", "method: 生成方法", "audio: 候補の音声"],
+    //   "戻り値": ["candidate: IDを設定する前の候補"]
+    // }
+    private static AudioCandidate Derive(
+        AudioPreprocessingRecord record, AudioFile raw, AudioCandidate parent, string stage, string method, AudioFile audio) =>
+        Create(record, stage, method, audio, raw.Header.SampleRate) with
+        {
+            ParentCandidateId = parent.CandidateId,
+            ParentAudioSha256 = parent.AudioSha256
+        };
+
+    private static AudioCandidate Identify(AudioPreprocessingRecord record, AudioFile raw, AudioCandidate candidate) =>
+        candidate with { CandidateId = AudioCandidateIdentity.CreateId(record.SourceId, raw.Sha256, candidate) };
+
+    // {
+    //   "責務": "SeparationPath: 分離音声の場所を返す",
+    //   "処理": ["1: 公開された指定を使う", "2: 失敗した記録では分離の履歴から探す"],
+    //   "引数": ["record: 前処理の記録"],
+    //   "戻り値": ["path: 分離していなければ null"]
+    // }
+    private static string? SeparationPath(AudioPreprocessingRecord record) =>
+        record.SeparatedAudioPath ?? (record.ErrorMessage is null ? null : OutputPath(record, "separation"));
+
+    private static string? OutputPath(AudioPreprocessingRecord record, string stage) =>
+        record.History.LastOrDefault(x => x.Stage == stage)?.OutputPath;
 
     // {
     //   "責務": "Create: 音声の実体から、モデルを使わない全区間候補の基本形を作る",

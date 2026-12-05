@@ -32,6 +32,7 @@ public sealed class AudioCandidateValidator
             CheckRevision(candidate, found);
             CheckLineage(manifest, candidate, byId, found);
             if (HasParentCycle(candidate, byId)) found.Add("parent_cycle");
+            if (AreVocalsLost(workspace, candidate, byId)) found.Add("digital_silence");
             reasons[candidate] = found;
         }
 
@@ -69,6 +70,23 @@ public sealed class AudioCandidateValidator
         if (hash is null) found.Add("unreadable");
         else if (hash != candidate.AudioSha256) found.Add("hash_mismatch");
         return found;
+    }
+
+    // {
+    //   "責務": "AreVocalsLost: 音のある親から分離した候補が完全な無音になっていないか調べる",
+    //   "処理": ["1: 分離候補だけを対象にする", "2: 候補が完全な無音で親に音がある場合を消失とする"],
+    //   "引数": ["workspace: 作業領域", "candidate: 対象", "byId: IDごとの候補"],
+    //   "戻り値": ["lost: 消失していれば真"]
+    // }
+    private static bool AreVocalsLost(
+        ProjectWorkspace workspace, AudioCandidate candidate, IReadOnlyDictionary<string, AudioCandidate[]> byId)
+    {
+        if (candidate.Method != "vocal_separation" || candidate.ParentCandidateId is not { } parentId ||
+            !byId.TryGetValue(parentId, out var parents)) return false;
+        var (path, _) = WorkspacePathGuard.TryResolve(workspace, candidate.AudioPath);
+        var (parentPath, _) = WorkspacePathGuard.TryResolve(workspace, parents[0].AudioPath);
+        return path is not null && parentPath is not null &&
+            WavHeader.IsDigitalSilence(path) == true && WavHeader.IsDigitalSilence(parentPath) == false;
     }
 
     // {
