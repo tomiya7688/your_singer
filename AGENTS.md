@@ -1,23 +1,9 @@
-<!-- no-copilot-review:2026-11-02 -->
-
-## 最新指示: Copilotへのレビュー依頼を停止
-
-有料契約に伴いCopilotを作業・PRのレビュアーから外し、依頼・証跡・応答を要求しない。旧Copilot必須指示より本指示と E:/projects/REVIEW_OPERATIONS.md の最新版を優先する。PR時のCodeRabbitと残りの6者、無料条件、秘密除外、編集禁止は維持する。Haikuへのレビュー依頼は引き続き停止する。既存のGitHub必須チェック・必須承認や判明済みの指摘は迂回しない。
-<!-- /no-copilot-review:2026-11-02 -->
-
-<!-- no-haiku-review:2026-11-01 -->
-
-## 最新指示: Haikuレビュー依頼を停止
-
-Claudeの利用枠節約のため、作業・PRでHaikuへのレビューを依頼せず、Haiku欄や省略証跡も要求しない。必須の残りはCodex Luna low、Antigravity、Jules、Continue、Qwen Code、Grok。PR時のCopilot・CodeRabbit、追加無料レビュアー、秘密除外・編集禁止・期限と利用不可時の省略は維持する。旧7者・Haiku必須記述よりこの指示と E:/projects/REVIEW_OPERATIONS.md の最新版を優先する。Claudeを主担当とする作業は制限しない。ユーザーが個別にHaikuを明示依頼した場合はその指示に従う。
-<!-- /no-haiku-review:2026-11-01 -->
-
 <!-- shared-review-operations:v2:2026-10-24 -->
 
 ## 全プロジェクトの作業レビューとPRレビュー（最新ユーザー指示）
 
 Eドライブまたは `C:/Users/tomiy/games` にソースコードを持つ全プロジェクトに適用する。Learning language / Learning_language / lenguage_learningは除外する。規模・初期段階・Gitの有無で除外しない。この規則は旧「大規模だけ」と旧Luna/Haiku未実施時の停止条件を置き換える。
-各作業の実装・関連テスト・自己レビュー後に、Codex `gpt-6-luna` low、Claude `haiku` low、Antigravity無料モデル、Jules無料モデル、Continue CLI無料モデル、Qwen Code無料モデル、Grok CLI無料モデルの7者へそれぞれレビューを依頼する。PR作成・更新時にはGitHub CopilotとCodeRabbitの両方にも依頼する。モデル直接API呼出しを指定CLIによる実施と偽らない。
+各作業の実装・関連テスト・自己レビュー後に、Codex `gpt-6-luna` low、Antigravity無料モデル、Jules無料モデル、Continue CLI無料モデル、Qwen Code無料モデル、Grok CLI無料モデルの6者へそれぞれレビューを依頼する。PR作成・更新時にはCodeRabbitにも依頼する。GitHub CopilotとClaude Haikuへのレビュー依頼は停止し、依頼・証跡・応答を要求しない（ユーザー指示。既存のGitHub必須チェック・必須承認と判明済みの指摘は迂回しない）。モデル直接API呼出しを指定CLIによる実施と偽らない。
 全員について枠切れ・未応答・接続失敗・未ログイン・未導入・無料か不明なら理由を1行記録して省略し、作業を続ける。無応答は原則90秒（最大180秒）、非同期Jules/PRは原則10分の確認期限で打ち切り、連続再試行・枠待ち・課金・自動昇格をしない。省略を成功にせず、有効な指摘の修正・必須テスト・CI・承認条件は維持する。
 AntigravityとGrokは、指定された対象・必要な周辺ファイルの読取を許可する。両者を含む全レビュアーに編集・削除・移動・状態変更・別レビュアー起動をさせない。秘密/認証ファイルは読取許可の対象外。`E:/projects/.review-private/` の読取・復号はCodex/Claude主担当だけが行い、秘密をモデル本文・ログ・Gitへ出さない。
 具体的な資料作成、各CLI起動、読取専用設定、タイムアウト、省略、PR依頼、結果記録は `E:/projects/REVIEW_OPERATIONS.md` を参照し、設定済みやdry-runだけで実施済みと報告しない。
@@ -36,7 +22,7 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 
 ## レビュー資料送信の継続許可
 
-ユーザーは今回および今後どのプロジェクトでも、レビュー用コード資料を指定7者の提供元OpenAI・Anthropic・Google・OpenRouter・xAIへ送ってレビューすることを明示許可済み。同じレビュー目的/送信先についてプロジェクトごとに再確認しない。秘密/認証値/利用者の非公開データは送らず、無料枠・モデル指定・編集禁止・Learning languageのレビュー除外は `E:/projects/REVIEW_OPERATIONS.md` に従う。
+ユーザーは今回および今後どのプロジェクトでも、レビュー用コード資料を指定レビュアーの提供元OpenAI・Anthropic・Google・OpenRouter・xAIへ送ってレビューすることを明示許可済み。同じレビュー目的/送信先についてプロジェクトごとに再確認しない。秘密/認証値/利用者の非公開データは送らず、無料枠・モデル指定・編集禁止・Learning languageのレビュー除外は `E:/projects/REVIEW_OPERATIONS.md` に従う。
 <!-- /review-disclosure-authorization -->
 
 # AGENTS.md — 共同作業の入口

@@ -24,5 +24,17 @@ node_modules/
 provider-keys.clixml
 provider-keys.clixml.tmp
 
+# 認証情報を含み得るファイル(見本の.env.exampleは残す)
+.env
+.env.*
+!.env.example
+credentials.json
+.secrets/
+secrets/
+*.pem
+*.p12
+*.pfx
+*.jks
+
 # CodeGraphの索引(ローカル生成物)
 .codegraph/
