@@ -128,7 +128,8 @@ class EvaluateTests(unittest.TestCase):
         self.assertNotEqual(first, self.report(run={"a": 1, "b": 3})["config_hash"])
 
     def test_invalid_inputs_are_rejected(self):
-        for items in ({"unknown": {}}, {FIRST: {"f0": {"status": "ok", "frames": [{"time": 1}]}}}):
+        broken = {"f0": {"status": "ok", "frames": [{"time": 1}]}}
+        for items in ({"unknown": {}}, {FIRST: broken}, {FIRST: {"f0": "ok"}}):
             with self.assertRaises(ValueError):
                 self.report(items)
         output = io.StringIO()

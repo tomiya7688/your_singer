@@ -100,6 +100,8 @@ def _score(task: str, item: dict, output: dict) -> dict:
     if name is None or item["annotations"][name]["status"] != "annotated":
         return {"status": "missing"}
     predicted = output.get(name)
+    if predicted is not None and not isinstance(predicted, dict):
+        raise ValueError(f"{item['item_id']}: 予測の値がオブジェクトではありません。")
     if predicted is None or predicted.get("status") == "not_run":
         return {"status": "not_run"}
     if predicted.get("status") == "failed":
