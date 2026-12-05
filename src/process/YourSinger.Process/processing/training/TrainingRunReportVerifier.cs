@@ -59,25 +59,37 @@ public static class TrainingRunReportVerifier
     {
         var problems = new List<string>();
         if (report is null || report.SchemaVersion != TrainingRunReport.CurrentSchemaVersion)
-            return Failed("workerの実行記録がありません、または旧形式です。新しい仕様の成功としては扱えません。");
+            return Failed(report,
+                $"workerの実行記録がありません、または旧形式です(schema_version {TrainingRunReport.CurrentSchemaVersion} が必要)。新しい仕様の成功としては扱えません。");
         if (report.JobId != job.JobId) problems.Add("実行記録のジョブIDがジョブと一致しません。");
         if (report.TrainerExitCode != 0) problems.Add($"Trainerの終了コードが0ではありません: {report.TrainerExitCode?.ToString() ?? "未記録"}");
         if (job.Seed is { } seed && report.Seed != seed) problems.Add($"seedが指定と違います(指定 {seed}、記録 {report.Seed?.ToString() ?? "なし"})。");
         VerifyMode(job, report, problems);
         VerifyWeightSampling(job, report, outputDirectory, problems);
         VerifyArtifacts(report, outputDirectory, problems);
-        if (problems.Count > 0) return Failed([.. problems]);
+        if (problems.Count > 0) return Failed(report, [.. problems]);
         // 起動前に置いた重みのhash確認(staged)は、Trainerが実際に読み込んだこと(loaded)の確認ではない。
         var unverified = job.ResolvedPlan?.ResolvedTrainingMode is not null &&
             (report.InitializationObserved is null || report.InitializationEvidence != TrainingInitializationEvidence.Loaded);
-        return new TrainingRunVerificationRecord
-        {
-            Status = unverified ? TrainingRunVerificationStatus.Unverified : TrainingRunVerificationStatus.Verified,
-            Problems = !unverified ? [] : report.InitializationObserved is null
-                ? ["初期重みの実際の読込が観測できていないため、指定どおりの初期化は確認できていません。"]
-                : ["初期重みは起動前に置いた状態のhashまで確認しました。Trainerが実際に読み込んだことは未確認です。"]
-        };
+        if (!unverified) return Record(report, TrainingRunVerificationStatus.Verified, []);
+        string reason = report.InitializationObserved is null
+            ? "初期重みの実際の読込が観測できていないため、指定どおりの初期化は確認できていません。"
+            : "初期重みは起動前に置いた状態のhashまで確認しました。Trainerが実際に読み込んだことは未確認です。";
+        return Record(report, TrainingRunVerificationStatus.Unverified, [reason]);
     }
+
+    // {
+    //   責務: [Record: 照合結果を実行記録にする。版・観測モード・報告された成果物のhashを残す]
+    //   引数: [report: worker の記録(版・成果物の確認に使う), status: 照合の結果, problems: 理由(日本語)]
+    // }
+    private static TrainingRunVerificationRecord Record(TrainingRunReport? report, string status, IEnumerable<string> problems) => new()
+    {
+        Status = status,
+        Problems = [.. problems],
+        SchemaVersion = report?.SchemaVersion,
+        ObservedMode = report?.ObservedMode,
+        Artifacts = report is null ? [] : [.. report.Artifacts]
+    };
 
     // 評価付きのジョブ(トークも歌唱も)では、重み付きサンプラーが学習中に実際に使われたことを要求する。
     // 無効・欠落を等重みの成功として扱わない。
@@ -138,6 +150,9 @@ public static class TrainingRunReportVerifier
         if (planned is null) return;
         if (report.ResolvedMode != planned)
             problems.Add($"学習モードが計画と違います(計画 {planned}、記録 {report.ResolvedMode ?? "なし"})。暗黙のfallbackは認めません。");
+        // 実際に使われたモードは、要求値の写しではなく観測値で照合する。未記録は成功にしない。
+        if (report.ObservedMode != planned)
+            problems.Add($"実際の学習モードが計画と違います(計画 {planned}、観測 {report.ObservedMode ?? "未記録"})。");
         var observed = report.InitializationObserved;
         if (observed is null) return;
         if (planned == "from_scratch" && (observed.Type != TrainingJobVocabulary.RandomInitialization || observed.Components.Count > 0))
@@ -176,6 +191,6 @@ public static class TrainingRunReportVerifier
         }
     }
 
-    private static TrainingRunVerificationRecord Failed(params string[] problems) =>
-        new() { Status = TrainingRunVerificationStatus.Failed, Problems = [.. problems] };
+    private static TrainingRunVerificationRecord Failed(TrainingRunReport? report, params string[] problems) =>
+        Record(report, TrainingRunVerificationStatus.Failed, problems);
 }

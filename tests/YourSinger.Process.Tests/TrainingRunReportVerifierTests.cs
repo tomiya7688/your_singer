@@ -58,13 +58,14 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
         }
     };
 
-    private TrainingRunReport Report(string? mode = "fine_tune", int? seed = 7, int exit = 0, string? path = "m.safetensors",
-        string? sha = null, TrainingInitialization? observed = null, string schema = "1", string jobId = "job-1",
+    private static TrainingRunReport Report(string? mode = "fine_tune", int? seed = 7, int exit = 0, string? path = "m.safetensors",
+        string? sha = null, TrainingInitialization? observed = null, string schema = "2", string jobId = "job-1",
         string? evidence = TrainingInitializationEvidence.Loaded, bool sampled = true) => new()
         {
             SchemaVersion = schema,
             JobId = jobId,
             ResolvedMode = mode,
+            ObservedMode = mode,
             Seed = seed,
             TrainerExitCode = exit,
             InitializationObserved = observed,
@@ -204,7 +205,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             request=json.loads(sys.stdin.readline()); payload=request['payload']
             assert payload['resolved_training_mode']=='from_scratch' and payload['job_id']=='job-1' and payload['seed']==7
             assert payload['initialization']['type']=='random_initialization'
-            report=dict(schema_version='1',job_id='job-1',resolved_mode='from_scratch',seed=7,trainer_exit_code=0,
+            report=dict(schema_version='2',job_id='job-1',resolved_mode='from_scratch',observed_mode='from_scratch',seed=7,trainer_exit_code=0,
                         initialization_observed=dict(type='random_initialization',components=[]),initialization_evidence='staged_before_launch',
                         artifacts=[dict(kind='checkpoint',path='checkpoints/job-1/model_ckpt_steps_1.ckpt',sha256='{{sha}}')])
             print(json.dumps(dict(request_id=request['request_id'],status='ok',result=dict(log_path='x.log',run_report=report))))
@@ -237,9 +238,10 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
         Assert.NotEqual(TrainingRunVerificationStatus.Failed, TrainingRunReportVerifier.Verify(job, Report(), _output).Status);
         var unused = new TrainingRunReport
         {
-            SchemaVersion = "1",
+            SchemaVersion = "2",
             JobId = "job-1",
             ResolvedMode = "fine_tune",
+            ObservedMode = "fine_tune",
             Seed = 7,
             TrainerExitCode = 0,
             WeightSampling = new TrainingWeightSamplingRecord { Applied = true, SamplerVersion = "v", Seed = 7, Iterations = 0 },
@@ -248,9 +250,10 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
         Assert.Equal(TrainingRunVerificationStatus.Failed, TrainingRunReportVerifier.Verify(job, unused, _output).Status);
         var wrongSeed = new TrainingRunReport
         {
-            SchemaVersion = "1",
+            SchemaVersion = "2",
             JobId = "job-1",
             ResolvedMode = "fine_tune",
+            ObservedMode = "fine_tune",
             Seed = 7,
             TrainerExitCode = 0,
             WeightSampling = new TrainingWeightSamplingRecord { Applied = true, SamplerVersion = "v", Seed = 8, Iterations = 2 },
