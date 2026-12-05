@@ -65,16 +65,43 @@ public static class TalkSampleInspector
             {
                 var offsets = entry.Value.GetProperty("data_offsets");
                 var (start, end) = (offsets[0].GetInt64(), offsets[1].GetInt64());
-                if (start < 0 || end <= start || end > available) return false;
+                if (start < 0 || end <= start || end > available || end - start != DeclaredBytes(entry.Value)) return false;
                 tensors++;
             }
             return tensors > 0;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
+            or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException
+            or OverflowException)
         {
             return false;
         }
+    }
+
+    // {
+    //   責務: [DeclaredBytes: テンソルのdtypeとshapeが必要とするバイト数を求める]
+    //   引数: [tensor: ヘッダのテンソル記述]
+    //   戻り値: [bytes: 必要なバイト数。未知のdtypeや負の次元は -1]
+    //   エラー: [積が表せない大きさは OverflowException]
+    // }
+    private static long DeclaredBytes(JsonElement tensor)
+    {
+        long bytes = tensor.GetProperty("dtype").GetString() switch
+        {
+            "F64" or "I64" or "U64" => 8,
+            "F32" or "I32" or "U32" => 4,
+            "F16" or "BF16" or "I16" or "U16" => 2,
+            "I8" or "U8" or "BOOL" => 1,
+            _ => -1
+        };
+        if (bytes < 0) return -1;
+        foreach (var dimension in tensor.GetProperty("shape").EnumerateArray())
+        {
+            var size = dimension.GetInt64();
+            if (size < 0) return -1;
+            bytes = checked(bytes * size);
+        }
+        return bytes;
     }
 
     private static bool IsNearSilence(ReadOnlySpan<byte> data)

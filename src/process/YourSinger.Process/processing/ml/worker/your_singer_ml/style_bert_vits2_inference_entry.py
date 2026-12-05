@@ -73,6 +73,20 @@ def select_speaker(speakers: dict, name: str | None) -> int:
 
 
 # {
+#   責務: [require_complete_weights: 推論モデルの重みが、指定のcheckpointから全て読み込まれることを確認する]
+#   処理: [固定版の読み込みは欠けた重みを警告だけで通すため、推論で使わない enc_q 以外の欠落を失敗にする]
+#   引数: [expected: モデルが持つ重みの名前, saved: checkpointにある重みの名前]
+#   戻り値: []
+#   エラー: [欠落があれば RuntimeError(初期値のままの重みで合格させない)]
+# }
+def require_complete_weights(expected, saved) -> None:
+    missing = sorted(set(expected) - set(saved))
+    missing = [name for name in missing if not name.startswith("enc_q")]
+    if missing:
+        raise RuntimeError(f"checkpointに推論用の重みがありません({len(missing)}件): {missing[:3]}")
+
+
+# {
 #   責務: [main: 専用Pythonで固定版モデルを読み込み、依頼された文を読み上げて報告を書く]
 #   処理: [1: 公式ソースの版を確認する 2: BERT・モデル・辞書を準備する 3: 読み上げる 4: report.json を保存する]
 #   引数: []
@@ -115,6 +129,10 @@ def main() -> None:
     torch.manual_seed(int(request["seed"]))
     with entry.isolated_dictionary_worker():
         tts.load()
+        from safetensors import safe_open
+
+        with safe_open(request["weights_path"], framework="pt") as stored:
+            require_complete_weights(tts.net_g.state_dict().keys(), stored.keys())
         speaker = select_speaker(tts.spk2id, request.get("speaker"))
         results = synthesize_all(tts, speaker, request["sentences"], output)
     (output / "report.json").write_text(

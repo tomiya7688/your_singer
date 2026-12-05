@@ -95,6 +95,9 @@ public static class TrainingVerificationStore
             if (record.SchemaVersion != TrainingVerificationRecord.SupportedSchemaVersion)
                 return new(VerificationLoadStatus.Invalid, null, $"検証記録の版 {record.SchemaVersion} には対応していません。", dir);
             if (record.JobId != jobId) return new(VerificationLoadStatus.Invalid, null, "検証記録のジョブが一致しません。", dir);
+            // 手で直された記録のnullは、表示の途中で失敗させず読み取りの段階で不正にする。
+            if (record.Stages is null || record.Stages.Values.Any(x => x?.Reasons is null || x.Reasons.Any(r => r is null)))
+                return new(VerificationLoadStatus.Invalid, null, "検証記録の工程が壊れています。", dir);
             return new(VerificationLoadStatus.Loaded, record, null, dir);
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)

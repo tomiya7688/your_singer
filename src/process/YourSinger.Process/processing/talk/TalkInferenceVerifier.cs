@@ -43,12 +43,14 @@ public sealed partial class TalkInferenceVerifier(MlWorkerClient workerClient)
         var sha256 = await HashAsync(weights);
         var run = new InferenceRun(Stage("not_run", "prerequisite_failed"));
         var cancelled = false;
+        var requested = false;
         if (checkpoint.State == "passed" && export.State == "passed")
         {
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                run = inputs.Any(x => x.Used)
+                requested = inputs.Any(x => x.Used);
+                run = requested
                     ? await InferAsync(directory, trainerRoot, model, weights!, inputs, cancellationToken)
                     : new InferenceRun(Stage("not_run", "no_unseen_sentences"));
             }
@@ -60,6 +62,8 @@ public sealed partial class TalkInferenceVerifier(MlWorkerClient workerClient)
         }
         if (run.Stage.State == "passed" && await HashAsync(weights) != sha256)
             run = run with { Stage = Stage("failed", "weights_changed") };
+        // ワーカーへ渡していない文は、使ったと記録しない。
+        if (!requested) inputs = inputs.Select(x => NotRequested(x, run.Stage.Reasons[0])).ToList();
         var record = BuildRecord(job, weights, sha256, inputs, checkpoint, export, run);
         TrainingVerificationStore.Save(workspace, record);
         if (cancelled) throw new OperationCanceledException(cancellationToken);
@@ -156,6 +160,10 @@ public sealed partial class TalkInferenceVerifier(MlWorkerClient workerClient)
             return new VerificationTestInputRecord { Id = sentence.Id, Text = sentence.Text, Used = reason is null, Reason = reason };
         }).ToList();
     }
+
+    // { "責務": "NotRequested: 推論へ渡さなかった試験文を、理由つきの未使用にする", "処理": ["使う予定の文だけ置き換える"], "引数": ["input: 試験文", "reason: 渡さなかった理由コード"], "戻り値": ["input: 記録する試験文"] }
+    private static VerificationTestInputRecord NotRequested(VerificationTestInputRecord input, string reason) =>
+        input.Used ? new() { Id = input.Id, Text = input.Text, Used = false, Reason = reason } : input;
 
     // { "責務": "HashAsync: 検証対象の重みのSHA-256を求める", "処理": ["ファイルを読んで小文字16進にする"], "引数": ["path: 重みの絶対パス"], "戻り値": ["sha256: 無ければ null"] }
     private static async Task<string?> HashAsync(string? path)

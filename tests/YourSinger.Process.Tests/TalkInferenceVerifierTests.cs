@@ -84,9 +84,9 @@ public sealed class TalkInferenceVerifierTests
         return model;
     }
 
-    private static byte[] Safetensors()
+    private static byte[] Safetensors(string json = """{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}""")
     {
-        var header = Encoding.UTF8.GetBytes("""{"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}""");
+        var header = Encoding.UTF8.GetBytes(json);
         var bytes = new byte[8 + header.Length + 4];
         BinaryPrimitives.WriteUInt64LittleEndian(bytes, (ulong)header.Length);
         header.CopyTo(bytes, 8);
@@ -179,6 +179,32 @@ public sealed class TalkInferenceVerifierTests
         Assert.Empty(record.Artifacts);
     }
 
+    [Theory]
+    [InlineData("""{"w":{"dtype":"F32","shape":[2],"data_offsets":[0,4]}}""")]
+    [InlineData("""{"w":{"dtype":"X9","shape":[1],"data_offsets":[0,4]}}""")]
+    [InlineData("""{"w":{"dtype":"F32","shape":[4611686018427387904,4],"data_offsets":[0,4]}}""")]
+    public void WeightsWhoseTensorSizesDoNotMatchAreInvalid(string header)
+    {
+        using var project = new TestProject();
+        var model = SeedModel(project, weights: Safetensors(header));
+
+        Assert.False(TalkSampleInspector.IsSafetensors(Path.Combine(model, "speaker-model_e1_s2.safetensors")));
+    }
+
+    [Fact]
+    public async Task RecordsWithNullReasonsAreReportedAsInvalid()
+    {
+        using var project = new TestProject();
+        SeedModel(project);
+        await Run(project, "ok");
+        var directory = TrainingVerificationStore.DirectoryOf(project.Workspace, "job-talk")!;
+        var file = Path.Combine(directory, "verification.json");
+        var text = await File.ReadAllTextAsync(file, Token);
+        await File.WriteAllTextAsync(file, text.Replace("\"runner_unavailable\"", "null"), Token);
+
+        Assert.Equal(VerificationLoadStatus.Invalid, TrainingVerificationStore.Load(project.Workspace, "job-talk").Status);
+    }
+
     [Fact]
     public async Task SentencesUsedInTrainingAreNotUsedForVerification()
     {
@@ -208,5 +234,7 @@ public sealed class TalkInferenceVerifierTests
         var load = TrainingVerificationStore.Load(project.Workspace, "job-talk");
         Assert.Equal("not_run", load.Record!.Stages["inference"].State);
         Assert.Equal("cancelled", load.Record.Stages["inference"].Reasons[0]);
+        Assert.All(load.Record.TestInputs, x => Assert.False(x.Used));
+        Assert.All(load.Record.TestInputs, x => Assert.Equal("cancelled", x.Reason));
     }
 }

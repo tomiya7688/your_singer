@@ -144,6 +144,13 @@ class StyleBertVits2InferenceTests(unittest.TestCase):
                 entry.write_sample(self.output / "x.wav", 22050, audio)
         self.assertFalse((self.output / "x.wav").exists())
 
+    def test_checkpoint_missing_inference_weights_is_rejected(self):
+        expected = ["dec.conv_post.weight", "enc_q.pre.weight"]
+
+        entry.require_complete_weights(expected, ["dec.conv_post.weight", "iteration"])
+        with self.assertRaisesRegex(RuntimeError, "dec.conv_post.weight"):
+            entry.require_complete_weights(expected, ["enc_q.pre.weight"])
+
     def test_speaker_is_never_guessed(self):
         self.assertEqual(3, entry.select_speaker({"a": 3}, None))
         with self.assertRaises(ValueError):
