@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import platform
 import random
@@ -33,10 +35,10 @@ Separator = Callable[[Path, Path], None]
 
 # {
 #   "責務": "run_baseline: 全 item に現行の歌声分離を実行し、状態・出力の観測値・失敗率をまとめる",
-#   "処理": ["gold の形式と hash を検証する", "モデルが無ければ実行せず not_run にする", "item ごとに分離して観測する", "派生と同一音声を除いて失敗率を数える"],
+#   "処理": ["gold の形式と hash を検証する", "出力先が評価音声と重ならないことを確認する", "モデルが無ければ実行せず not_run にする", "item ごとに分離して観測する", "派生と同一音声を除いて失敗率を数える"],
 #   "引数": ["manifest_path: gold の manifest.json", "output_dir: 分離音声の保存先", "separator: 分離の関数。省略時は現行 worker の Demucs"],
 #   "戻り値": ["baseline: run・config_hash・items・summary を持つ辞書。正解が無い指標は持たない"],
-#   "エラー": ["gold の検証に失敗した場合 ValueError"]
+#   "エラー": ["gold の検証に失敗した場合と、出力先が評価音声と同じパスになる場合 ValueError"]
 # }
 def run_baseline(manifest_path: Path, output_dir: Path, separator: Separator | None = None) -> dict:
     if gold_set.validate(manifest_path)["status"] == "fail":
@@ -45,6 +47,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, separator: Separator | N
     run = _describe_run()
     available = separator is not None or run["revisions"]["demucs"] is not None
     separator = separator or vocal_separation.DemucsVocalSeparator.separate_vocals
+    targets = _targets(manifest_path, manifest, output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     items, seen = [], set()
     for index, item in enumerate(manifest["items"]):
@@ -55,8 +58,7 @@ def run_baseline(manifest_path: Path, output_dir: Path, separator: Separator | N
         result = {"status": "not_run", "reason": "model_missing"}
         if available:
             source = manifest_path.parent / audio["path"]
-            # item_id を保存名に使わず、順番で一意にする。
-            result = _separate(source, output_dir / f"item{index:04d}.wav", separator)
+            result = _separate(source, targets[index], separator)
         items.append(
             {
                 "item_id": item["item_id"],
@@ -76,6 +78,22 @@ def run_baseline(manifest_path: Path, output_dir: Path, separator: Separator | N
         "items": items,
         "summary": _summarize(items),
     }
+
+
+# {
+#   "責務": "_targets: item ごとの分離音声の保存先を決め、評価音声を上書きしないことを確認する",
+#   "処理": ["item_id を保存名に使わず順番で一意にする", "評価音声と同じパスがあれば何も書く前に拒否する"],
+#   "引数": ["manifest_path: gold の manifest.json", "manifest: 読み込んだ manifest", "output_dir: 分離音声の保存先"],
+#   "戻り値": ["targets: item の順の保存先"],
+#   "エラー": ["保存先が評価音声と重なる場合 ValueError"]
+# }
+def _targets(manifest_path: Path, manifest: dict, output_dir: Path) -> list[Path]:
+    items = manifest["items"]
+    sources = [manifest_path.parent / x["audio"]["path"] for x in items]
+    targets = [output_dir / f"item{index:04d}.wav" for index in range(len(items))]
+    if {x.resolve() for x in sources} & {x.resolve() for x in targets}:
+        raise ValueError("分離音声の保存先が評価音声と重なります。別のフォルダにしてください。")
+    return targets
 
 
 # {
@@ -127,7 +145,7 @@ def _device(torch_version: str | None) -> str | None:
 
 # {
 #   "責務": "_separate: 1件を分離して出力の観測値を返す",
-#   "処理": ["前回の出力を消す", "item の順番に依らないよう毎回乱数の種を固定する", "分離する", "出力の形式・hash・長さの差・完全な無音かを記録する", "失敗は例外の型だけを残す"],
+#   "処理": ["前回の出力を消す", "item の順番に依らないよう毎回乱数の種を固定する", "Demucs が入力パスを表示するので標準出力と標準エラーを捨てて分離する", "出力の形式・hash・長さの差・完全な無音かを記録する", "失敗は例外の型だけを残す"],
 #   "引数": ["source: 入力 WAV", "output: 保存先", "separator: 分離の関数"],
 #   "戻り値": ["result: status が ok か failed の辞書"],
 #   "副作用": ["Python の乱数の状態を固定値にする"]
@@ -136,7 +154,9 @@ def _separate(source: Path, output: Path, separator: Separator) -> dict:
     try:
         output.unlink(missing_ok=True)
         random.seed(SHIFT_SEED)
-        separator(source, output)
+        sink = io.StringIO()
+        with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+            separator(source, output)
         rate, channels, frames = _shape(output)
         input_rate, _, input_frames = _shape(source)
         return {
@@ -180,7 +200,7 @@ def _summarize(items: list[dict]) -> dict:
 
 # {
 #   "責務": "main: 分離の Baseline manifest を作って保存する",
-#   "処理": ["引数を読む", "実行して保存する"],
+#   "処理": ["引数を読む", "実行して保存する", "失敗は例外の本文がパスを含み得るので型だけを表示する"],
 #   "引数": ["argv: コマンドライン引数"],
 #   "戻り値": ["code: 0 は保存完了、2 は入力の不正"]
 # }
@@ -193,7 +213,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         baseline = run_baseline(arguments.manifest, arguments.audio_dir)
     except (OSError, ValueError) as error:
-        print(error, file=sys.stderr)
+        name = type(error).__name__
+        print(f"分離の Baseline を作れませんでした({name})。", file=sys.stderr)
         return 2
     arguments.output.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(baseline, ensure_ascii=False, indent=2)

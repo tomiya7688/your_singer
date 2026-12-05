@@ -69,6 +69,27 @@ class BaselineSeparationTests(unittest.TestCase):
         baseline = self.run_baseline(lambda _, __: None)
         self.assertEqual(3, baseline["summary"]["failed"])
 
+    def test_output_over_evaluation_audio_is_rejected(self):
+        manifest = json.loads(self.path.read_text(encoding="utf-8"))
+        audio = manifest["items"][0]["audio"]
+        (self.path.parent / audio["path"]).rename(self.path.parent / "item0000.wav")
+        audio["path"] = "item0000.wav"
+        self.path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            baseline_separation.run_baseline(self.path, self.path.parent, shutil.copyfile)
+        self.assertTrue((self.path.parent / "item0000.wav").is_file())
+
+    def test_separator_output_with_paths_is_not_shown(self):
+        def noisy(source, output):
+            print(source)
+            print(source, file=sys.stderr)
+            shutil.copyfile(source, output)
+
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown), contextlib.redirect_stderr(shown):
+            self.run_baseline(noisy)
+        self.assertEqual("", shown.getvalue())
+
     def test_missing_model_is_not_run_and_has_no_failure_rate(self):
         with patch.object(baseline_separation, "_version", return_value=None):
             baseline = baseline_separation.run_baseline(self.path, self.root / "out")
@@ -81,11 +102,13 @@ class BaselineSeparationTests(unittest.TestCase):
         builder.write_wav(self.path.parent / manifest["items"][0]["audio"]["path"], [0.0] * 80)
         with self.assertRaises(ValueError):
             self.run_baseline()
-        with contextlib.redirect_stderr(io.StringIO()):
+        shown = io.StringIO()
+        with contextlib.redirect_stderr(shown):
             code = baseline_separation.main(
                 [str(self.path), str(self.root / "b.json"), str(self.root / "out")]
             )
         self.assertEqual(2, code)
+        self.assertNotIn(self.root.name, shown.getvalue())
 
 
 if __name__ == "__main__":

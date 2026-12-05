@@ -72,6 +72,8 @@ python tools/quality/baseline_separation.py artifacts/quality/public-synthetic/m
 
 出力は`run`・`config_hash`・`items`・`summary`です。itemごとの`status`は`ok`・`failed`・`not_run`です。`ok`は出力のhash、標本化周波数、チャンネル数、フレーム数、入力との長さの差、完全な無音かを持ちます。Demucsが無い場合は`not_run`(`model_missing`)で、失敗率を作りません。分離の正解(伴奏の無い参照音声)がgoldの形式に無いため、SDRなどの品質指標は持ちません。
 
+分離音声の保存先が評価音声と同じパスになる場合は、何も書かずに終了します。非公開素材のパスを表示しないように、分離中の標準出力と標準エラーは捨て、失敗は例外の型だけを残します。
+
 Demucsは既定で入力をPythonの乱数でずらします。Baselineはitemごとに乱数の種を固定し、`run`の`settings.shift_seed`に残します。現行workerは種を固定していないため、workerの出力は実行のたびに変わります。
 
 ## 未実行
