@@ -16,3 +16,6 @@ src/process/YourSinger.Process/processing/ml/worker/build/
 
 # 開発用formatterの依存
 node_modules/
+
+# 並列作業用のworktree（ローカルの作業ツリーのため追跡しない）
+.claude/worktrees/
