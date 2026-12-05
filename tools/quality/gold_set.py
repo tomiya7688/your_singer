@@ -84,12 +84,12 @@ def _check_file(root: Path, item: dict) -> tuple[str | None, list | None]:
     if gold_audio.sha256_of(path) != audio["sha256"]:
         return "音声の hash が manifest と一致しません。", None
     try:
-        samples, rate = gold_audio.read_wav(path)
+        frames, seconds = gold_audio.fingerprint_wav(path)
     except ValueError as error:
         return str(error), None
-    if abs(len(samples) / rate - audio["duration_seconds"]) > 0.01:
+    if abs(seconds - audio["duration_seconds"]) > 0.01:
         return "音声の長さが manifest と一致しません。", None
-    return None, gold_audio.fingerprint(samples, rate)
+    return None, frames
 
 
 # {
@@ -118,6 +118,12 @@ def _near_duplicates(prints: dict) -> tuple[list, list]:
 def _group(items: list[dict], duplicates: list) -> list[list[dict]]:
     parent = {x["item_id"]: x["item_id"] for x in items}
 
+    # {
+    #   "責務": "find: item が属する group の代表を返す",
+    #   "処理": ["親をたどり、途中の経路を短くする"],
+    #   "引数": ["key: item_id"],
+    #   "戻り値": ["root: 代表の item_id"]
+    # }
     def find(key: str) -> str:
         while parent[key] != key:
             parent[key] = parent[parent[key]]

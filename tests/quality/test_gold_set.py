@@ -55,6 +55,12 @@ class GoldSetTests(unittest.TestCase):
         self.manifest["items"].append(item)
         return item
 
+    # {
+    #   "責務": "assert_problem: 指定の文を含む問題が報告されることを確認する",
+    #   "処理": ["検証して問題の一覧を調べる"],
+    #   "引数": ["text: 含まれるべき文", "options: validate へ渡す指定"],
+    #   "戻り値": []
+    # }
     def assert_problem(self, text, **options):
         problems = self.report(**options)["problems"]
         self.assertTrue(any(text in x for x in problems), problems)
@@ -77,6 +83,19 @@ class GoldSetTests(unittest.TestCase):
 
     def test_near_duplicate_without_lineage_is_detected_across_gain_and_rate(self):
         self.add_copy("validation", gain=0.4, rate=4000)
+        self.assert_problem("複数の分割")
+
+    def test_lossy_copy_with_unaligned_offset_is_detected(self):
+        samples, _ = builder.synthesize(builder.RECIPE[0][1])
+        # 低域通過、粗い量子化、フレーム境界に合わない 23 ms の遅れで、非可逆の再符号化を模す。
+        smooth = [sum(samples[max(0, i - 2) : i + 1]) / 3 for i in range(len(samples))]
+        delayed = [0.0] * round(builder.RATE * 0.023) + [round(x * 127) / 127 for x in smooth]
+        item = self.add_copy("validation")
+        path = Path(self.folder.name) / item["audio"]["path"]
+        builder.write_wav(path, delayed)
+        item["audio"].update(
+            sha256=gold_audio.sha256_of(path), duration_seconds=len(delayed) / builder.RATE
+        )
         self.assert_problem("複数の分割")
 
     def test_same_split_duplicate_is_one_group_without_problem(self):
@@ -126,6 +145,12 @@ class GoldSetTests(unittest.TestCase):
         self.assertEqual(1, self.exit_code(self.path))
         self.assertEqual(2, self.exit_code(Path(f"{self.path}.missing")))
 
+    # {
+    #   "責務": "exit_code: 出力を捨ててコマンドの終了コードを得る",
+    #   "処理": ["標準出力と標準エラーを退避して main を呼ぶ"],
+    #   "引数": ["path: manifest のパス"],
+    #   "戻り値": ["code: 終了コード"]
+    # }
     def exit_code(self, path):
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
