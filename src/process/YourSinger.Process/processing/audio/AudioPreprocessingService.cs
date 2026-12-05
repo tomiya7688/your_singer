@@ -77,6 +77,13 @@ public sealed class AudioPreprocessingService
             var record = ParseResult(result);
             await _repository.SaveAsync(workspace, record, cancellationToken);
 
+            // 候補の来歴と時間軸を保存する。取り違えを防ぐため、作成できなければ成功扱いにしない
+            var manifest = AudioCandidateManifestBuilder.Build(
+                source.SourceId, workspace.RootPath, record, StageVersion);
+            await AudioCandidateManifestService.SaveAsync(
+                Path.Combine(workspace.RootPath, "metadata", "audio-candidates", source.SourceId + ".json"),
+                manifest, workspace.RootPath, cancellationToken);
+
             progress?.Report(new(
                 source.SourceId,
                 "completed",
