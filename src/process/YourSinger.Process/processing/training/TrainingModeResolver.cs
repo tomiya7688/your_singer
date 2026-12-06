@@ -286,11 +286,19 @@ public static class TrainingModeResolver
     private static ResolvedTrainingPlan Build(
         ModeResolutionRequest request, ResolverCandidate? chosen, ResolvedStage[] stages,
         List<ResolverRejection> rejected, List<string> warnings) => new()
-    {
-        Target = request.Target, SpeakerId = request.SpeakerId, RequestedMode = request.Mode, Texture = request.Texture,
-        InventoryRevision = request.Inventory.InventoryRevision, Seed = request.Seed, Chosen = chosen, Stages = stages,
-        Rejected = rejected, Warnings = warnings, ManifestHash = Hash(request, chosen, stages)
-    };
+        {
+            Target = request.Target,
+            SpeakerId = request.SpeakerId,
+            RequestedMode = request.Mode,
+            Texture = request.Texture,
+            InventoryRevision = request.Inventory.InventoryRevision,
+            Seed = request.Seed,
+            Chosen = chosen,
+            Stages = stages,
+            Rejected = rejected,
+            Warnings = warnings,
+            ManifestHash = Hash(request, chosen, stages)
+        };
 
     // 目的・質感・参考区間・棚卸し・戦略・各工程のモードと初期重みから決まる。順序の影響を受ける要素は正規化する。
     private static string Hash(ModeResolutionRequest request, ResolverCandidate? chosen, ResolvedStage[] stages)

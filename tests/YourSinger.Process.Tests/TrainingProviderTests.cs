@@ -70,8 +70,12 @@ public sealed class TrainingProviderTests : IDisposable
 
     private static TrainingStrategyReference Ref(TrainingProviderEntry entry) => new()
     {
-        StrategyId = "acme.strategy", Version = "1.0.0", Hash = "h", ProviderId = entry.Provider.ProviderId,
-        ProviderVersion = entry.Provider.Version, ProviderHash = entry.Hash
+        StrategyId = "acme.strategy",
+        Version = "1.0.0",
+        Hash = "h",
+        ProviderId = entry.Provider.ProviderId,
+        ProviderVersion = entry.Provider.Version,
+        ProviderHash = entry.Hash
     };
 
     private (TrainingProviderRegistry Registry, TrainingProviderEntry Entry) Enabled(string name = "p")
@@ -307,11 +311,18 @@ public sealed class TrainingProviderTests : IDisposable
     // 実行直前の照合: 登録簿の無効化・登録後の改変を、別のレシピへ戻さず止めることを確認する。
     private static TrainingJobRecord PlanJob(TrainingProviderEntry entry) => new()
     {
-        JobId = "job-1", SpeakerId = "spk_a", Target = TrainingTarget.Talk, DatasetFingerprint = "fp",
+        JobId = "job-1",
+        SpeakerId = "spk_a",
+        Target = TrainingTarget.Talk,
+        DatasetFingerprint = "fp",
         ResolvedPlan = new TrainingResolvedPlanRecord
         {
-            ManifestHash = "m", InventoryRevision = "rev", Executable = true,
-            ProviderId = "acme.provider", ProviderVersion = "1.0.0", ProviderHash = entry.Hash
+            ManifestHash = "m",
+            InventoryRevision = "rev",
+            Executable = true,
+            ProviderId = "acme.provider",
+            ProviderVersion = "1.0.0",
+            ProviderHash = entry.Hash
         }
     };
 

@@ -129,15 +129,21 @@ public sealed class TrainingPreflightService(
 
     private static TrainingResolvedPlanRecord ToRecord(ResolvedTrainingPlan plan, string[] plannerReasons) => new()
     {
-        ManifestHash = plan.ManifestHash, InventoryRevision = plan.InventoryRevision, Executable = plan.Executable,
-        StrategyId = plan.Chosen?.Reference.StrategyId, StrategyVersion = plan.Chosen?.Reference.Version,
-        StrategyHash = plan.Chosen?.Reference.Hash, ProviderId = plan.Chosen?.Reference.ProviderId,
-        ProviderVersion = plan.Chosen?.Reference.ProviderVersion, ProviderHash = plan.Chosen?.Reference.ProviderHash,
+        ManifestHash = plan.ManifestHash,
+        InventoryRevision = plan.InventoryRevision,
+        Executable = plan.Executable,
+        StrategyId = plan.Chosen?.Reference.StrategyId,
+        StrategyVersion = plan.Chosen?.Reference.Version,
+        StrategyHash = plan.Chosen?.Reference.Hash,
+        ProviderId = plan.Chosen?.Reference.ProviderId,
+        ProviderVersion = plan.Chosen?.Reference.ProviderVersion,
+        ProviderHash = plan.Chosen?.Reference.ProviderHash,
         SelectionReason = plan.Chosen is null ? null
             : $"候補の順に検証し、最初に全工程が解決できた {plan.Chosen.Reference.StrategyId}@{plan.Chosen.Reference.Version} を選びました。",
         Alternatives = [.. plan.Rejected.Select(r => new TrainingRejectedAlternativeRecord
             { StrategyId = r.StrategyId, Version = r.Version, Reasons = [.. r.Reasons] })],
-        Variant = plan.Chosen?.Variant, ResolvedTrainingMode = plan.ResolvedTrainingMode,
+        Variant = plan.Chosen?.Variant,
+        ResolvedTrainingMode = plan.ResolvedTrainingMode,
         Stages = [.. plan.Stages.Select(x => new TrainingResolvedStageRecord
         {
             StageId = x.StageId, OperationId = x.OperationId, Mode = x.Mode, Backend = x.Backend,

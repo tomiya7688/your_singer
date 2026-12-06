@@ -64,7 +64,9 @@ public static partial class TrainingProviderValidator
                 throw new InvalidDataException("runtime.kind は external_process のみ対応しています。");
             return new TrainingProviderDescriptor
             {
-                SchemaVersion = TrainingProviderDescriptor.CurrentSchemaVersion, ProviderId = id, Version = version,
+                SchemaVersion = TrainingProviderDescriptor.CurrentSchemaVersion,
+                ProviderId = id,
+                Version = version,
                 ProtocolVersion = TrainingProviderDescriptor.CurrentProtocolVersion,
                 DisplayNameJa = Text(root, "display_name_ja", 1, 100),
                 Entry = RelativePath(Text(runtime, "entry", 1, 260), "runtime.entry"),

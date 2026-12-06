@@ -61,9 +61,13 @@ public sealed class PluginWorkerAdapter(
         {
             response = await _clientFactory(entry.EntryPath).SendAsync(verb, new
             {
-                protocol_version = TrainingProviderDescriptor.CurrentProtocolVersion, provider_id = providerId,
-                operation_id = operationId, operation_version = operation.Version,
-                permissions = entry.Provider.PermissionsRequested, job_output_dir = Path.GetFullPath(jobOutputDirectory), input
+                protocol_version = TrainingProviderDescriptor.CurrentProtocolVersion,
+                provider_id = providerId,
+                operation_id = operationId,
+                operation_version = operation.Version,
+                permissions = entry.Provider.PermissionsRequested,
+                job_output_dir = Path.GetFullPath(jobOutputDirectory),
+                input
             }, timeoutSource.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
