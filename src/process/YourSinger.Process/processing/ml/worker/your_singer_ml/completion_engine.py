@@ -758,6 +758,11 @@ def _judge_observed_on(
 ) -> _Judgement:
     if not _has_information(obs):
         return _rejected(obs, "no_usable_information", "no-usable-information")
+    # 測定済みの信頼度が0は有用な情報が無い失敗として除外する（0より大きく低い値は重み低減で残す）。
+    if obs.asr.status == "measured" and obs.asr.value == 0:
+        return _rejected(obs, "no_usable_information", "measured-zero-confidence")
+    if obs.alignment.status == "measured" and obs.alignment.value == 0:
+        return _rejected(obs, "no_usable_information", "measured-zero-confidence")
     judgement = _Judgement(obs=obs, projected=dict(obs.features))
     judgement.records.extend(_confidence_records(obs, "asr", obs.asr))
     judgement.records.extend(_confidence_records(obs, "alignment", obs.alignment))

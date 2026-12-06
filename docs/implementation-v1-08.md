@@ -190,7 +190,7 @@ confidenceには**生成候補の話者類似度**を記録する。これは推
 - **低重み（weak_observed）**: 測定済みの信頼度が低い区間は除外しません。`very_low_confidence:asr` などの理由で重みだけを下げます。
 - **未計測・未校正**: 信頼度が未計測・未校正・無効の場合は、除外も低重みもしません。理由コード（`confidence_unmeasured:asr` など）だけを残します。
 
-注意(決定): 既存のC#の `AutoCorrectionService` は、測定済み信頼度が0より大きく0.35未満の区間を除外しません。weak_observed（method `low-confidence-retained`）として残し、重みは品質に応じて下げます。測定値0は有用な情報が無いため rejected のまま除外します。本エンジンの方針と一致します。
+注意(決定): 既存のC#の `AutoCorrectionService` は、測定済み信頼度が0より大きく0.35未満の区間を除外しません。weak_observed（method `low-confidence-retained`）として残し、重みは品質に応じて下げます。測定済み0は有用な情報が無い失敗として除外します。本エンジンも同じ決定に揃え、測定済み0（文字起こし・アラインメントのどちらか）を rejected（reason `no_usable_information`、method `measured-zero-confidence`）にします。0より大きく低い測定値は weak_observed です。
 
 ### ON/OFF の切替
 
@@ -248,3 +248,17 @@ confidenceには**生成候補の話者類似度**を記録する。これは推
 - 推定した話者特徴を学習器の条件（埋め込み）として消費する経路は未接続です。
 - UIへの説明文の統合は別Issueです。
 - GPU・Windows・非公開データ（私的音声・歌詞）での検証はクラウド環境では実施できず、未実施です。
+
+### C#からの呼び出し（#9）
+
+- 受け口: `src/process/YourSinger.Process/processing/dataset/completion/CompletionDatasetService.cs`（要求の作成と実行）と `CompletionDatasetResult.cs`（応答の厳格な検証）です。worker の要求 `build_completion_dataset` を使い、既存の `MlWorkerClient` 経由で呼び出します。
+- 要求へ渡す区間: 話者が確定し、内容種別が 話す（talk）または歌（singing）の区間だけです。話者が無い区間は `speaker_unassigned`、曖昧な内容は `content_ambiguous` として、理由つきで結果に残します。
+- 信頼度の写し方: 測定済みは `measured` とし、校正データIDに固定値 `pipeline-measured-unrecorded` を付けます。未校正は `uncalibrated`、無効は `invalid`、未計測・旧形式は記録を作りません（未計測扱い）。
+- 音素の信頼度: C#側に校正状態が無いため、`uncalibrated` として渡します。音素の値だけで除外・低重みにはしません。
+- 結果の検証: 状態・重み係数（0〜1）・必須の指紋を確認し、学習候補は使用可能な区間だけを許します。不正な応答は例外にし、空の結果として扱いません。
+- 既知の未接続事項（未実施）:
+  - 校正データのIDは記録されていないため、固定値で区別しています。実際の校正データIDを記録する作業は別途必要です。
+  - 手動除外（`user_excluded`）は、現在の学習データの修正項目に対応する項目が無いため、エンジンへ渡していません。
+  - 感情・話し方（condition）は未接続のため、`unknown` として扱われます。
+  - `AutoCorrectionService` の学習投影への統合は未実施です。現在の学習データは従来の判定のままです。
+- 検証: `tests/YourSinger.Process.Tests/CompletionDatasetServiceTests.cs`（16件、合成値）。実際の worker と結合して、C#が作った要求を Python の補完エンジンに通し、測定済み0が rejected、0.2 が weak_observed、測定済み0.9 と未計測が observed になることを確認しました。

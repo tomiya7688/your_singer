@@ -138,11 +138,26 @@ class ConfidenceAndStateTests(unittest.TestCase):
     # }
 
     # {
-    #   "責務": {"test_measured_zero_is_kept_as_low_weight_not_rejected": "測定済み0を低品質として重みを下げ、除外しない"}
+    #   "責務": {"test_measured_zero_is_rejected": "測定済み0は有用な情報が無い失敗として除外する（C#の自動補正と同じ決定）"}
     # }
-    def test_measured_zero_is_kept_as_low_weight_not_rejected(self):
+    def test_measured_zero_is_rejected(self):
+        for field in ("asr_confidence", "alignment_confidence"):
+            with self.subTest(field=field):
+                result = build_completion_dataset(
+                    [seg("zero", **{field: measured(0.0)})], enabled=True, core_phonemes=CORE
+                )
+                segment = result["segments"][0]
+                self.assertEqual("rejected", segment["state"])
+                self.assertFalse(segment["usable"])
+                self.assertEqual("no_usable_information", segment["exclusion_reason"])
+                self.assertEqual(0.0, segment["weight_factor"])
+
+    # {
+    #   "責務": {"test_small_measured_value_is_kept_as_low_weight": "0より大きく低い測定値は除外せず重みを下げて残す"}
+    # }
+    def test_small_measured_value_is_kept_as_low_weight(self):
         result = build_completion_dataset(
-            [seg("zero", asr_confidence=measured(0.0))], enabled=True, core_phonemes=CORE
+            [seg("low", asr_confidence=measured(0.2))], enabled=True, core_phonemes=CORE
         )
         segment = result["segments"][0]
         self.assertEqual("weak_observed", segment["state"])
