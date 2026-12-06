@@ -151,3 +151,25 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 - 同一version＋seed＋入力でtraining weight消費順が再現できる（GPU演算の完全bit一致までは保証しない）。
 - 元の `esd.list` / DiffSinger data schema / OpenUtau互換を壊さない。
 - 実GPU検証が未実施の場合、「モードの仕様とプロトコル実装済み」であっても「実モデル生成完了」とは表示しない。
+
+## 計画hashによる再現確認（#88）
+
+- 解決結果の `ManifestHash` は、目標・話者・mode・質感・素材の版・seed・採用した戦略（ID・版・hash）・各stageの手法・初期化の部品hashを含みます。
+- `TrainingPlanPin.Verify` は、記録済みの hash と現在の解決結果を比べます。一致した時だけ同じ条件で再現できると判定します。
+- 戦略が無くなった時、候補が変わった時、記録が空の時は不一致にします。別の計画へ黙って再解決しません。説明は日本語で、利用者に新しい計画の確認を求めます。
+- 検証: `tests/YourSinger.Process.Tests/TrainingModeResolverTests.cs` の `PlanPin_*` 2件。
+- 未実施: 過去の学習ジョブ（保存済みmanifest）を実際に読み直して照合する経路は、ジョブ再開のUI/永続化と合わせて後続で接続します。
+
+## 質感プリセットから固定する学習Recipe（#88）
+
+学習Recipeは、質感プリセットと戦略の組から Run 前に固定する設定です。実装は `SingingRecipeResolver`（`processing/training/SingingRecipe.cs`）にあります。
+
+- `RecipeId` は `{戦略ID}@{質感ID}`、`RecipeVersion` は `{戦略版}+{質感版}` です。
+- 各工程の `OptionsHash` は工程ID・手法・入力役割・質感hashから作ります。質感の内容が変われば変わります。
+- 質感が要求する能力のうち戦略が提供しないものは `UnmetTraits` に並べ、`BlockingReasons` に日本語で理由を書きます。
+- 未提供の必須 submodel も `BlockingReasons` に名前付きで残します。
+- `Supported` は、要件が満たされ（`FitOutcome` が `met`）、未提供の能力と submodel が無いときだけ true です。
+- 能力フラグ（設定）を立てるだけでは対応済みになりません。必須 submodel が揃うまで `Supported` は false です。
+- Recipe 全体の `Hash` は、質感・戦略・工程・未提供項目のいずれかが変わると変わります。古典的な合成型と自然型は別の hash になります。
+
+未実施: Recipe の実学習・品質評価、GPUでの submodel 実体の検証は対象外です（構成と対応可否のみ）。

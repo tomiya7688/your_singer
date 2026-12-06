@@ -64,7 +64,9 @@ public static partial class TrainingProviderValidator
                 throw new InvalidDataException("runtime.kind は external_process のみ対応しています。");
             return new TrainingProviderDescriptor
             {
-                SchemaVersion = TrainingProviderDescriptor.CurrentSchemaVersion, ProviderId = id, Version = version,
+                SchemaVersion = TrainingProviderDescriptor.CurrentSchemaVersion,
+                ProviderId = id,
+                Version = version,
                 ProtocolVersion = TrainingProviderDescriptor.CurrentProtocolVersion,
                 DisplayNameJa = Text(root, "display_name_ja", 1, 100),
                 Entry = RelativePath(Text(runtime, "entry", 1, 260), "runtime.entry"),
@@ -152,16 +154,35 @@ public static partial class TrainingProviderValidator
         foreach (var item in element.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object) throw new InvalidDataException("operations の要素はオブジェクトである必要があります。");
-            Closed(item, "operations", ["operation_id", "version"]);
+            Closed(item, "operations", ["operation_id", "version"], ["verbs"]);
             var id = Text(item, "operation_id", 5, 128);
             var version = Text(item, "version", 1, 64);
             if (!QualifiedIdPattern().IsMatch(id)) throw new InvalidDataException($"operation_id の形式が不正です: {id}");
             if (!VersionPattern().IsMatch(version)) throw new InvalidDataException($"operation の version がSemVer形式ではありません: {version}");
-            result.Add(new TrainingProviderOperation { OperationId = id, Version = version });
+            var verbs = item.TryGetProperty("verbs", out var verbList) ? Verbs(verbList, id) : ["execute"];
+            result.Add(new TrainingProviderOperation { OperationId = id, Version = version, Verbs = verbs });
         }
         if (result.Select(x => x.OperationId).Distinct(StringComparer.Ordinal).Count() != result.Count)
             throw new InvalidDataException("operation_id が重複しています。");
         return result;
+    }
+
+    // {
+    //   責務: [Verbs: operationが担当する段階の配列を検証する]
+    //   引数: [element: verbs の値, operationId: 検証中のoperation(エラー文の説明用)]
+    //   戻り値: [verbs: 宣言された段階の一覧(宣言順)]
+    //   エラー: [配列でない・空・未対応の段階・重複で InvalidDataException(黙って省略しない)]
+    // }
+    private static List<string> Verbs(JsonElement element, string operationId)
+    {
+        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() == 0)
+            throw new InvalidDataException($"operation {operationId} の verbs は1件以上の配列である必要があります。");
+        var values = element.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String
+            ? x.GetString()! : throw new InvalidDataException("verbs の要素は文字列である必要があります。")).ToList();
+        var unknown = values.Where(x => !TrainingProviderDescriptor.AllowedVerbs.Contains(x)).ToArray();
+        if (unknown.Length > 0) throw new InvalidDataException($"未対応の段階(verb)を宣言しています: {string.Join(", ", unknown)}");
+        if (values.Distinct(StringComparer.Ordinal).Count() != values.Count) throw new InvalidDataException($"operation {operationId} の verbs に重複があります。");
+        return values;
     }
 
     private static List<string> Permissions(JsonElement element)
@@ -175,10 +196,16 @@ public static partial class TrainingProviderValidator
         return values;
     }
 
-    private static void Closed(JsonElement item, string name, string[] fields)
+    // {
+    //   責務: [Closed: オブジェクトの項目が宣言済みの名前だけで、必須項目が揃っていることを確認する]
+    //   引数: [item: 検証対象, name: エラー文の名前, fields: 必須項目, optional: 省略可能な項目]
+    //   エラー: [未知の項目・必須項目の欠落で InvalidDataException]
+    // }
+    private static void Closed(JsonElement item, string name, string[] fields, string[]? optional = null)
     {
         foreach (var property in item.EnumerateObject())
-            if (!fields.Contains(property.Name)) throw new InvalidDataException($"{name} に未知の項目があります: {property.Name}");
+            if (!fields.Contains(property.Name) && !(optional?.Contains(property.Name) ?? false))
+                throw new InvalidDataException($"{name} に未知の項目があります: {property.Name}");
         foreach (var field in fields)
             if (!item.TryGetProperty(field, out _)) throw new InvalidDataException($"{name} に必須項目がありません: {field}");
     }

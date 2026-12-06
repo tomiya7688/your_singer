@@ -5,7 +5,10 @@ import wave
 from array import array
 from pathlib import Path
 
-from .pitch_period import select_period
+from .audio_features import _estimate_pitch as _shared_estimate_pitch
+
+# 分類で音高を採用する信頼度の下限。従来の分類側の有声判定と同じ値を保つ。
+_CLASSIFICATION_PITCH_CONFIDENCE = 0.55
 
 
 def classify_content(payload: dict) -> dict:
@@ -125,51 +128,27 @@ def _load_pcm16_mono(path: Path) -> tuple[int, array]:
 
 
 # {
-#   "責務": "_estimate_pitch: 分類用に1フレームの基本周波数を推定する",
-#   "処理": ["正規化自己相関を求める", "特徴抽出と同じ周期選択を使う", "全体最大の相関が0.55未満なら無声にする"],
-#   "引数": ["frame: PCMフレーム", "sample_rate: サンプルレート"],
-#   "戻り値": ["pitch: 周波数(Hz)か None"]
+#   責務: [
+#     _estimate_pitch: 分類用に1フレームの基本周波数を推定する。音高の推定は audio_features の主経路に委ねる
+#   ]
+#   処理: [
+#     1: audio_features._estimate_pitch で基音と信頼度を求める(整数倍の周期を避ける修正済みの経路)
+#     2: 分類の有声判定の閾値 0.55 未満の信頼度は無声として None を返す
+#   ]
+#   引数: [
+#     frame: PCM16モノラル音声フレーム
+#     sample_rate: サンプルレート
+#   ]
+#   戻り値: [
+#     pitch: 推定F0、または有声と判定できない場合は None
+#   ]
 # }
 def _estimate_pitch(frame: array, sample_rate: int) -> float | None:
-    min_hz = 70.0
-    max_hz = 1000.0
-
-    min_lag = max(1, int(sample_rate / max_hz))
-    max_lag = min(len(frame) - 2, int(sample_rate / min_hz))
-    if max_lag <= min_lag:
+    pitch, confidence = _shared_estimate_pitch(frame, sample_rate)
+    # 分類では従来どおり信頼度0.55以上の有声フレームだけを音高として扱う。
+    if pitch is None or confidence < _CLASSIFICATION_PITCH_CONFIDENCE:
         return None
-
-    mean = sum(frame) / len(frame)
-    centered = [float(value) - mean for value in frame]
-    energy = sum(value * value for value in centered)
-    if energy <= 1e-9:
-        return None
-
-    # 範囲の端の山も判定できるように、両隣の遅延まで相関を求める。
-    first_lag = max(1, min_lag - 1)
-    correlations: list[float] = []
-
-    for lag in range(first_lag, min(len(frame) - 2, max_lag + 1) + 1):
-        numerator = 0.0
-        denominator_a = 0.0
-        denominator_b = 0.0
-
-        upper = len(centered) - lag
-        for index in range(upper):
-            a = centered[index]
-            b = centered[index + lag]
-            numerator += a * b
-            denominator_a += a * a
-            denominator_b += b * b
-
-        denominator = math.sqrt(denominator_a * denominator_b)
-        correlations.append(numerator / denominator if denominator > 1e-9 else 0.0)
-
-    lag, best_corr = select_period(correlations, first_lag, min_lag, max_lag)
-    if best_corr < 0.55:
-        return None
-
-    return sample_rate / lag
+    return pitch
 
 
 def _pitch_stability(values: list[float]) -> float:

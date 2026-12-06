@@ -3,12 +3,15 @@ namespace YourSinger.Data.Models;
 // worker が実際に行った学習の記録(run_manifest.json の内容)。大きなバイナリは載せず、成果物は相対パスとsha256で表す。
 public sealed class TrainingRunReport
 {
-    public const string CurrentSchemaVersion = "1";
+    // 版2で observed_mode を追加した。版1(旧形式)の記録は新仕様の成功として読み替えない。
+    public const string CurrentSchemaVersion = "2";
 
     public string? SchemaVersion { get; init; }
     public string? JobId { get; init; }
     // 要求された解決済みモード(fine_tune / from_scratch)。worker が勝手に変えていないことの確認に使う。
     public string? ResolvedMode { get; init; }
+    // Trainerが実際に使ったモード。保存設定や初期化の実物から確認した値で、要求値の写しではない。null は未観測。
+    public string? ObservedMode { get; init; }
     public int? Seed { get; init; }
     public int? TrainerExitCode { get; init; }
     // 実際に読み込んだ(または初期化した)重み。null は未観測で、指定どおりに初期化したとは主張できない。
@@ -58,9 +61,16 @@ public static class TrainingRunVerificationStatus
     public const string Unverified = "unverified";
 }
 
+// 学習ジョブに残す実行記録。版(SchemaVersion)・観測モード・成果物のsha256を、照合の結果にかかわらず残す。
+// 版が無い(null)保存データは旧形式で、新仕様の成功としては扱わない。
 public sealed class TrainingRunVerificationRecord
 {
     public required string Status { get; init; }
     public List<string> Problems { get; init; } = [];
     public DateTimeOffset VerifiedAt { get; init; } = DateTimeOffset.UtcNow;
+    // 照合したworker記録の版。旧形式の保存データは null。
+    public string? SchemaVersion { get; init; }
+    public string? ObservedMode { get; init; }
+    // workerが報告した成果物(相対パスとsha256)。報告が無ければ空。
+    public List<TrainingRunArtifact> Artifacts { get; init; } = [];
 }

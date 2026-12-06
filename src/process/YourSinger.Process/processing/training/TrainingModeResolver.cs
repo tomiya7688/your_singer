@@ -27,9 +27,16 @@ public sealed record ResolverCheckpoint(
 public sealed record HardwareInfo(bool HasCuda, int? VramMb);
 
 // Backend の受け入れ能力(固定版)。MinVramMb が null のものは必要量が未測定で、不足を断定しない。
+// CpuFallback: GPUが無い時にCPUで学習できる経路を持つか。GPUは基本であり、CPUは低速・未検証として警告つきで使う。
 public sealed record BackendModeSupport(
-    string Backend, string Revision, bool FineTune, bool FromScratch, bool RequiresCuda, int? MinVramMb,
+    string Backend, string Revision, bool FineTune, bool FromScratch, bool CpuFallback, int? MinVramMb,
     IReadOnlyList<string> CheckpointNames);
+
+public static class TrainingDevice
+{
+    public const string Cuda = "cuda";
+    public const string Cpu = "cpu";
+}
 
 public sealed record ModeResolutionRequest(
     string Target, string SpeakerId, TrainingTextureRequest Texture, SpeakerDataInventory Inventory, TrainingMode Mode,
@@ -44,7 +51,7 @@ public static class ResolvedStageMode
 
 public sealed record ResolvedStage(
     string StageId, string OperationId, string Mode, string? Backend, string? BackendRevision,
-    TrainingInitialization? Initialization);
+    TrainingInitialization? Initialization, string? Device = null);
 
 public sealed record ResolverRejection(string StrategyId, string Version, IReadOnlyList<string> Reasons);
 
@@ -76,6 +83,40 @@ public sealed class ResolvedTrainingPlan
 //     解決できない構成は学習開始前に停止し、日本語の理由を返す。暗黙のfallback(重み読込失敗→scratch等)はしない。
 //   ]
 // }
+// 記録済みの計画と現在の解決結果を比べた結果。Matches が false なら再実行前に新しい計画の確認が必要。
+public sealed record PlanPinCheck(bool Matches, string Message);
+
+// {
+//   "責務": {"PlanPin": "記録済みの計画hashと現在の解決結果を比べ、過去の学習を別の計画へ黙って切り替えないようにする"},
+//   "補足": "戦略が無くなった場合や候補が変わった場合は、同じ入力でも hash が変わるため不一致として扱う。"
+// }
+public static class TrainingPlanPin
+{
+    // {
+    //   "責務": {"Verify": "記録済みの ManifestHash と現在の解決結果が一致するかを判定し、利用者向けの説明を作る"},
+    //   "処理": [
+    //     "記録hashが空なら不一致とする",
+    //     "現在の結果が実行不能（戦略が無い）なら、その理由を説明する",
+    //     "hash が一致すれば再現できると判定する",
+    //     "一致しなければ、黙って別計画へ切り替えないよう再確認を求める"
+    //   ],
+    //   "引数": {"recordedManifestHash": "過去の学習で記録した計画hash", "current": "現在の解決結果"},
+    //   "戻り値": {"check": "一致の有無と日本語の説明"}
+    // }
+    public static PlanPinCheck Verify(string recordedManifestHash, ResolvedTrainingPlan current)
+    {
+        if (string.IsNullOrWhiteSpace(recordedManifestHash))
+            return new PlanPinCheck(false, "記録された計画がありません。再現できないため、新しく計画を確定してください。");
+        if (!current.Executable)
+            return new PlanPinCheck(false,
+                "利用できる学習戦略が無いため、記録された計画を再現できません。過去の学習を別の戦略へ置き換えず、戦略を用意してから再確認してください。");
+        if (!string.Equals(recordedManifestHash, current.ManifestHash, StringComparison.Ordinal))
+            return new PlanPinCheck(false,
+                "記録された計画と現在の解決結果が一致しません。学習戦略・候補・初期重みのいずれかが変わっています。過去の学習を別の計画へ黙って切り替えないため、新しい計画として確認してください。");
+        return new PlanPinCheck(true, "記録された計画と一致し、同じ条件で再現できます。");
+    }
+}
+
 public static class TrainingModeResolver
 {
     // Trainer工程にあたる operation と、その Backend の受け入れ能力。ここに無い operation(評価・声質追記)は mode を持たない。
@@ -84,10 +125,10 @@ public static class TrainingModeResolver
         new Dictionary<string, BackendModeSupport>(StringComparer.Ordinal)
         {
             ["builtin.sbv2.train"] = new(TrainingBackendCatalog.TalkBackend, TrainingBackendCatalog.TalkRevision,
-                FineTune: true, FromScratch: false, RequiresCuda: true, MinVramMb: null,
+                FineTune: true, FromScratch: false, CpuFallback: true, MinVramMb: null,
                 ["G_0.safetensors", "D_0.safetensors", "DUR_0.safetensors"]),
             ["builtin.diffsinger.acoustic"] = new(TrainingBackendCatalog.SingingBackend, TrainingBackendCatalog.SingingRevision,
-                FineTune: true, FromScratch: true, RequiresCuda: true, MinVramMb: null, ["acoustic"])
+                FineTune: true, FromScratch: true, CpuFallback: true, MinVramMb: null, ["acoustic"])
         };
 
     // {
@@ -154,20 +195,34 @@ public static class TrainingModeResolver
                 Components = [.. components.Select(x => new TrainingInitializationComponent { Name = x!.Name, Sha256 = x.ExpectedSha256, Path = x.Path })]
             }
             : new TrainingInitialization { Type = TrainingJobVocabulary.RandomInitialization };
-        return new ResolvedStage(stage.StageId, stage.OperationId, mode, support.Backend, support.Revision, initialization);
+        return new ResolvedStage(stage.StageId, stage.OperationId, mode, support.Backend, support.Revision, initialization,
+            Device(request.Hardware));
     }
 
+    // GPU(CUDA)があればそれを使い、無ければCPUで実行する。CPUに対応しない工程だけが停止する。
+    private static string Device(HardwareInfo hardware) => hardware.HasCuda ? TrainingDevice.Cuda : TrainingDevice.Cpu;
+
+    // {
+    //   責務: [CheckHardware: GPU優先の実行先を決め、GPUが無い時はCPU経路の可否と警告を記録する]
+    //   補足: [GPUが無くてもCPU経路がある工程は停止しない。CPUは低速・未検証のため日本語の警告を必ず残す]
+    // }
     private static void CheckHardware(
         ResolverStage stage, BackendModeSupport support, HardwareInfo hardware, List<string> stopReasons, List<string> warnings)
     {
-        if (support.RequiresCuda && !hardware.HasCuda)
-            stopReasons.Add($"Stage {stage.StageId}: {support.Backend} の学習にはCUDA対応GPUが必要です。CPUだけでは学習を始めません。");
-        else if (support.MinVramMb is { } need)
+        if (!hardware.HasCuda)
+        {
+            if (!support.CpuFallback)
+                stopReasons.Add($"Stage {stage.StageId}: {support.Backend} はGPUが無いとCPU経路がないため学習できません。");
+            else
+                warnings.Add($"Stage {stage.StageId}: GPUが見つからないためCPUで学習します。低速で、CPU経路は未検証です。");
+            return;
+        }
+        if (support.MinVramMb is { } need)
         {
             if (hardware.VramMb is null) warnings.Add($"Stage {stage.StageId}: GPUメモリ量を測定できていません(必要 {need}MB)。");
             else if (hardware.VramMb < need) stopReasons.Add($"Stage {stage.StageId}: GPUメモリが不足しています(必要 {need}MB、実測 {hardware.VramMb}MB)。");
         }
-        else if (support.RequiresCuda && hardware.VramMb is null)
+        else if (hardware.VramMb is null)
             warnings.Add($"Stage {stage.StageId}: GPUメモリ量を測定できていません。必要量は未測定のため、不足は判定していません。");
     }
 
@@ -231,11 +286,19 @@ public static class TrainingModeResolver
     private static ResolvedTrainingPlan Build(
         ModeResolutionRequest request, ResolverCandidate? chosen, ResolvedStage[] stages,
         List<ResolverRejection> rejected, List<string> warnings) => new()
-    {
-        Target = request.Target, SpeakerId = request.SpeakerId, RequestedMode = request.Mode, Texture = request.Texture,
-        InventoryRevision = request.Inventory.InventoryRevision, Seed = request.Seed, Chosen = chosen, Stages = stages,
-        Rejected = rejected, Warnings = warnings, ManifestHash = Hash(request, chosen, stages)
-    };
+        {
+            Target = request.Target,
+            SpeakerId = request.SpeakerId,
+            RequestedMode = request.Mode,
+            Texture = request.Texture,
+            InventoryRevision = request.Inventory.InventoryRevision,
+            Seed = request.Seed,
+            Chosen = chosen,
+            Stages = stages,
+            Rejected = rejected,
+            Warnings = warnings,
+            ManifestHash = Hash(request, chosen, stages)
+        };
 
     // 目的・質感・参考区間・棚卸し・戦略・各工程のモードと初期重みから決まる。順序の影響を受ける要素は正規化する。
     private static string Hash(ModeResolutionRequest request, ResolverCandidate? chosen, ResolvedStage[] stages)
@@ -247,7 +310,7 @@ public static class TrainingModeResolver
             request.Inventory.InventoryRevision, request.Seed?.ToString(inv) ?? "none",
             chosen is null ? "none" : $"{chosen.Reference.StrategyId}@{chosen.Reference.Version}#{chosen.Reference.Hash}",
             string.Join(';', stages.Select(x =>
-                $"{x.StageId}|{x.OperationId}|{x.Mode}|{x.Backend}|{x.BackendRevision}|" +
+                $"{x.StageId}|{x.OperationId}|{x.Mode}|{x.Backend}|{x.BackendRevision}|{x.Device}|" +
                 string.Join(',', (x.Initialization?.Components ?? []).Select(c => $"{c.Name}:{c.Sha256}")))));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }

@@ -71,6 +71,10 @@ public sealed class SpeakerAnalysisService
                 PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
             }) ?? throw new InvalidDataException("話者解析結果を読み取れませんでした。");
 
+        // 再解析で手動の話者統合・区間除外が消えないように、前回の保存結果から戻す。
+        var previous = await _speakerRepository.LoadAsync(workspace, cancellationToken);
+        record = SpeakerManualOverridePolicy.Apply(previous, record);
+
         await _speakerRepository.SaveAsync(workspace, record, cancellationToken);
         return record;
     }

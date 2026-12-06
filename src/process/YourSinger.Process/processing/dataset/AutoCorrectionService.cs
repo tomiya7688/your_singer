@@ -86,17 +86,19 @@ public sealed class AutoCorrectionService
             var measured = new List<double>(2);
             if (segment.IsAsrConfidenceMeasured()) measured.Add(segment.AsrConfidence);
             if (segment.IsAlignmentConfidenceMeasured()) measured.Add(segment.AlignmentConfidence);
-            var rejected = measured.Any(x => x < 0.35);
+            // 測定値0は有用な情報が無い失敗として除外する。0より大きく0.35未満は低品質でも有用な情報が残り得るため、除外せず重みを下げて保持する(#9)。
+            var rejected = measured.Any(x => x <= 0.0);
             var weak = measured.Any(x => x < 0.65);
             result.Add(new CorrectionRecord
             {
                 SegmentId = segment.SegmentId,
                 SpeakerId = segment.SpeakerId,
                 State = rejected ? CorrectionState.Rejected : weak ? CorrectionState.WeakObserved : CorrectionState.Observed,
-                Method = rejected ? "confidence-outlier-rejection" : "observed",
+                Method = rejected ? "confidence-outlier-rejection" : weak ? "low-confidence-retained" : "observed",
                 ApplicationStatus = rejected ? CorrectionApplicationStatus.Applied : CorrectionApplicationStatus.NotRequired,
                 Confidence = measured.Count > 0 ? measured.Min() : 0,
-                Reason = rejected ? "文字起こしまたは音素時刻の信頼度が低いため学習対象から除外しました。"
+                Reason = rejected ? "文字起こしまたは音素時刻の信頼度が0のため、有用な情報が無いと判断し学習対象から除外しました。"
+                    : weak ? "測定済みの信頼度が低いため、除外せず重みを下げて保持します。"
                     : measured.Count == 0 ? "信頼度は未校正・未計測のため判定せず、観測データを保持します。"
                     : "観測データを保持します。"
             });

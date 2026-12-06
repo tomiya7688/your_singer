@@ -139,13 +139,15 @@ public sealed class TrainingModeResolverTests
     }
 
     [Fact]
-    public void NoCudaOrTooLittleVram_StopsBeforeTraining()
+    public void NoGpu_FallsBackToCpuWithAWarning_AndTooLittleVram_StopsBeforeTraining()
     {
         var inventory = Inventory(900, 0);
+        // GPU優先・CPUフォールバック: GPUが無ければCPUで実行し、低速・未検証の警告を残す。
         var noGpu = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory),
             hardware: new HardwareInfo(false, null), checkpoints: TalkCheckpoints()));
-        Assert.False(noGpu.Executable);
-        Assert.Contains(noGpu.Rejected.SelectMany(x => x.Reasons), x => x.Contains("CUDA"));
+        Assert.True(noGpu.Executable);
+        Assert.All(noGpu.Stages.Where(x => x.Mode != ResolvedStageMode.NotApplicable), x => Assert.Equal("cpu", x.Device));
+        Assert.Contains(noGpu.Warnings, x => x.Contains("CPU") && x.Contains("未検証"));
 
         var unknownVram = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory),
             hardware: new HardwareInfo(true, null), checkpoints: TalkCheckpoints()));
@@ -202,5 +204,34 @@ public sealed class TrainingModeResolverTests
         var plan = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory)));
         Assert.False(plan.Executable);
         Assert.Null(plan.ResolvedTrainingMode);
+    }
+
+    [Fact]
+    public void PlanPin_MatchesTheSameInputAndExplainsWhenStrategyIsGone()
+    {
+        var inventory = Inventory(900, 0);
+        var candidates = TalkCandidates(inventory);
+        var recorded = TrainingModeResolver.Resolve(Request("talk", inventory, candidates, checkpoints: TalkCheckpoints()));
+        var same = TrainingModeResolver.Resolve(Request("talk", inventory, candidates, checkpoints: TalkCheckpoints()));
+        Assert.True(TrainingPlanPin.Verify(recorded.ManifestHash, same).Matches);
+
+        // 戦略が無くなった時は、別の候補へ黙って再解決せず不一致と説明する。
+        var gone = TrainingModeResolver.Resolve(Request("talk", inventory, [], checkpoints: TalkCheckpoints()));
+        var pin = TrainingPlanPin.Verify(recorded.ManifestHash, gone);
+        Assert.False(pin.Matches);
+        Assert.Contains("利用できる学習戦略が無い", pin.Message);
+    }
+
+    [Fact]
+    public void PlanPin_FailsWhenTheResolvedPlanChanges_AndRejectsMissingRecord()
+    {
+        var inventory = Inventory(900, 0);
+        var recorded = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory), checkpoints: TalkCheckpoints()));
+        var changed = TrainingModeResolver.Resolve(Request("talk", inventory, TalkCandidates(inventory, "builtin.classic_synthetic"),
+            checkpoints: TalkCheckpoints(), preset: "builtin.classic_synthetic"));
+        var pin = TrainingPlanPin.Verify(recorded.ManifestHash, changed);
+        Assert.False(pin.Matches);
+        Assert.Contains("別の計画へ黙って切り替えない", pin.Message);
+        Assert.False(TrainingPlanPin.Verify("", recorded).Matches);
     }
 }

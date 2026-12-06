@@ -6,6 +6,7 @@ public sealed class DiffSingerExportValidator
     {
         var errors = new List<string>();
 
+        RequireFile(root, "character.txt", errors);
         RequireFile(root, "character.yaml", errors);
         RequireFile(root, "dsconfig.yaml", errors);
         RequireFile(root, "phonemes.txt", errors);
@@ -16,6 +17,8 @@ public sealed class DiffSingerExportValidator
         RequireFile(root, Path.Combine("dsdur", "dur.onnx"), errors);
         RequireFile(root, Path.Combine("dsdur", "dsdict.yaml"), errors);
         RequireFile(root, Path.Combine("dsvocoder", "vocoder.yaml"), errors);
+
+        ValidateCharacterFiles(root, errors);
 
         var rootConfig = Path.Combine(root, "dsconfig.yaml");
         if (File.Exists(rootConfig))
@@ -36,6 +39,34 @@ public sealed class DiffSingerExportValidator
             errors.Add("phonemes.txtが空です。");
 
         return errors;
+    }
+
+    // {
+    //   責務: [ValidateCharacterFiles: OpenUtauが声庫を検出・読込するcharacter.txt/character.yamlの必須項目を検査する]
+    //   引数: [root: 声庫のルート, errors: 検査結果の追記先]
+    //   戻り値: [なし]
+    //   エラー: [character.txt に空でない name= が無い、character.yaml に text_file_encoding: utf-8 が無いとき errors へ追加]
+    //   補足: [character.txt が無い場合の欠落は呼び出し元の RequireFile が報告するため、ここでは内容だけ検査する]
+    // }
+    private static void ValidateCharacterFiles(string root, List<string> errors)
+    {
+        var characterTxt = Path.Combine(root, "character.txt");
+        if (File.Exists(characterTxt))
+        {
+            var hasName = File.ReadLines(characterTxt).Any(line =>
+            {
+                var trimmed = line.Trim();
+                return trimmed.StartsWith("name=", StringComparison.Ordinal)
+                    && trimmed["name=".Length..].Trim().Length > 0;
+            });
+            if (!hasName)
+                errors.Add("character.txtに空でない 'name=' がありません。");
+        }
+
+        var characterYaml = Path.Combine(root, "character.yaml");
+        if (File.Exists(characterYaml)
+            && !File.ReadAllText(characterYaml).Contains("text_file_encoding: utf-8", StringComparison.Ordinal))
+            errors.Add("character.yamlに 'text_file_encoding: utf-8' がありません。");
     }
 
     private static void ValidatePredictorDirectory(

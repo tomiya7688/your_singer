@@ -6,7 +6,7 @@ import math
 import wave
 from pathlib import Path
 
-from .pitch_period import select_period
+from .pitch_period import refine_lag, select_period
 
 
 # {
@@ -114,7 +114,9 @@ def _estimate_pitch(frame: array.array, sample_rate: int) -> tuple[float | None,
     lag, best_corr = select_period(correlations.tolist(), int(lags[0]), min_lag, max_lag)
     if best_corr < 0.45:
         return None, _clamp(best_corr)
-    return sample_rate / lag, _clamp(best_corr)
+    # 整数の遅延の量子化による誤差を、山の両隣との放物線補間で小さくする。
+    refined = refine_lag(lag, correlations, lag - int(lags[0]))
+    return sample_rate / refined, _clamp(best_corr)
 
 
 # {

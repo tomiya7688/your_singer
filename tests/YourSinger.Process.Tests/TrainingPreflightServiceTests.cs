@@ -8,27 +8,44 @@ public sealed class TrainingPreflightServiceTests
 {
     private static SpeakerDataInventory Inventory(double speech, double singing, string revision = "rev") => new()
     {
-        SchemaVersion = "1", SpeakerId = "spk_a", DatasetFingerprint = "fp", CalculationVersion = "v", InventoryRevision = revision,
+        SchemaVersion = "1",
+        SpeakerId = "spk_a",
+        DatasetFingerprint = "fp",
+        CalculationVersion = "v",
+        InventoryRevision = revision,
         Speech = new SpeechInventory
         {
-            RawSeconds = speech, EligibleSeconds = speech, DistinctRecordings = speech > 0 ? 3 : 0,
-            IndependentUtterances = (int)(speech / 3), TranscriptUsableCount = (int)(speech / 3), PhonemeCoverageCount = 30
+            RawSeconds = speech,
+            EligibleSeconds = speech,
+            DistinctRecordings = speech > 0 ? 3 : 0,
+            IndependentUtterances = (int)(speech / 3),
+            TranscriptUsableCount = (int)(speech / 3),
+            PhonemeCoverageCount = 30
         },
         Singing = new SingingInventory
         {
-            RawSeconds = singing, EligibleSeconds = singing, DistinctRecordings = singing > 0 ? 3 : 0,
-            IndependentPhrases = (int)(singing / 5), PitchBinsObserved = singing > 0 ? 4 : 0
+            RawSeconds = singing,
+            EligibleSeconds = singing,
+            DistinctRecordings = singing > 0 ? 3 : 0,
+            IndependentPhrases = (int)(singing / 5),
+            PitchBinsObserved = singing > 0 ? 4 : 0
         },
         IdentityReference = new IdentityReferenceInventory { EligibleSeconds = speech + singing, DistinctSources = 3 },
-        MeasurementStatus = new() { ["duration"] = ConfidenceStatus.Measured }, DerivedTags = []
+        MeasurementStatus = new() { ["duration"] = ConfidenceStatus.Measured },
+        DerivedTags = []
     };
 
     private static TrainingJobRecord Job(TrainingTarget target, TrainingMode mode = TrainingMode.Auto, string preset = "natural") => new()
     {
-        JobId = "job-1", SpeakerId = "spk_a", Target = target, DatasetFingerprint = "fp", SegmentIds = ["s1"],
+        JobId = "job-1",
+        SpeakerId = "spk_a",
+        Target = target,
+        DatasetFingerprint = "fp",
+        SegmentIds = ["s1"],
         Backend = target == TrainingTarget.Talk ? TrainingBackendCatalog.TalkBackend : TrainingBackendCatalog.SingingBackend,
         BackendRevision = target == TrainingTarget.Talk ? TrainingBackendCatalog.TalkRevision : TrainingBackendCatalog.SingingRevision,
-        RequestedTexture = new TrainingTextureRequest { Preset = preset }, RequestedTrainingMode = mode,
+        RequestedTexture = new TrainingTextureRequest { Preset = preset },
+        RequestedTrainingMode = mode,
         ResolvedTrainingMode = mode == TrainingMode.Auto ? null : mode,
         Initialization = mode == TrainingMode.FromScratch ? new TrainingInitialization { Type = TrainingJobVocabulary.RandomInitialization } : null
     };
@@ -53,6 +70,37 @@ public sealed class TrainingPreflightServiceTests
     private static readonly PreflightEnvironment Ready = new(new HardwareInfo(true, 12000), TalkCheckpoints());
 
     [Fact]
+    public async Task Executable_PlanKeepsStrategyHashSelectionReasonAndAlternatives()
+    {
+        using var project = new TestProject();
+        await Store(project, Job(TrainingTarget.Talk));
+        await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0), Ready, TestProject.Token);
+        var plan = (await project.Jobs.LoadBatchAsync(project.Workspace, "batch-1", TestProject.Token))!.Jobs.Single().ResolvedPlan!;
+        Assert.False(string.IsNullOrEmpty(plan.StrategyHash));
+        Assert.Contains(plan.StrategyId!, plan.SelectionReason);
+        Assert.Null(plan.ProviderId);
+        TrainingPreflightService.RequireProviderIntact(Job(TrainingTarget.Talk), new TrainingProviderRegistry());
+    }
+
+    [Fact]
+    public void RemovedProvider_IsNotSilentlyResolvedToAnotherRecipe()
+    {
+        var job = Job(TrainingTarget.Talk);
+        job.ResolvedPlan = new TrainingResolvedPlanRecord
+        {
+            ManifestHash = "m",
+            InventoryRevision = "rev",
+            Executable = true,
+            ProviderId = "third.party",
+            ProviderVersion = "1.0.0",
+            ProviderHash = "h"
+        };
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            TrainingPreflightService.RequireProviderIntact(job, new TrainingProviderRegistry()));
+        Assert.Contains("third.party", error.Message);
+    }
+
+    [Fact]
     public async Task Executable_PlanIsSavedOnTheJob_AndRoundTrips()
     {
         using var project = new TestProject();
@@ -72,12 +120,13 @@ public sealed class TrainingPreflightServiceTests
         using var project = new TestProject();
         await Store(project, Job(TrainingTarget.Talk));
         var record = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0),
-            new PreflightEnvironment(new HardwareInfo(false, null), TalkCheckpoints()), TestProject.Token);
+            new PreflightEnvironment(new HardwareInfo(false, null), []), TestProject.Token);
+        // GPUが無くてもCPU経路で計画は成立する。初期重みが無いので停止させ、理由が保存されることを確認する。
         Assert.False(record.Executable);
-        Assert.Contains(record.StopReasons, x => x.Contains("CUDA"));
+        Assert.NotEmpty(record.StopReasons);
         var job = (await project.Jobs.LoadBatchAsync(project.Workspace, "batch-1", TestProject.Token))!.Jobs.Single();
         var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireExecutable(job, "rev"));
-        Assert.Contains("CUDA", error.Message);
+        Assert.Contains("学習を始められません", error.Message);
     }
 
     [Fact]
@@ -116,9 +165,15 @@ public sealed class TrainingPreflightServiceTests
         var inventory = Inventory(900, 0);
         var wrongSpeaker = new SpeakerDataInventory
         {
-            SchemaVersion = inventory.SchemaVersion, SpeakerId = "spk_b", DatasetFingerprint = inventory.DatasetFingerprint,
-            CalculationVersion = inventory.CalculationVersion, InventoryRevision = inventory.InventoryRevision, Speech = inventory.Speech,
-            Singing = inventory.Singing, IdentityReference = inventory.IdentityReference, MeasurementStatus = inventory.MeasurementStatus,
+            SchemaVersion = inventory.SchemaVersion,
+            SpeakerId = "spk_b",
+            DatasetFingerprint = inventory.DatasetFingerprint,
+            CalculationVersion = inventory.CalculationVersion,
+            InventoryRevision = inventory.InventoryRevision,
+            Speech = inventory.Speech,
+            Singing = inventory.Singing,
+            IdentityReference = inventory.IdentityReference,
+            MeasurementStatus = inventory.MeasurementStatus,
             DerivedTags = inventory.DerivedTags
         };
         await Assert.ThrowsAsync<InvalidOperationException>(() => Service(other)
@@ -155,7 +210,9 @@ public sealed class TrainingPreflightServiceTests
 
         job.ResolvedPlan = new TrainingResolvedPlanRecord
         {
-            ManifestHash = "h", InventoryRevision = "r", Executable = true,
+            ManifestHash = "h",
+            InventoryRevision = "r",
+            Executable = true,
             Stages = [new TrainingResolvedStageRecord { StageId = "s", OperationId = "o", Mode = "fine_tune", Backend = "other-backend" }]
         };
         Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireResolvedPlan(job));

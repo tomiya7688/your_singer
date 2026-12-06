@@ -20,6 +20,7 @@ your_singerでは以下を標準出力とする。
 
 ```text
 SingerName/
+├─ character.txt
 ├─ character.yaml
 ├─ dsconfig.yaml
 ├─ phonemes.txt
@@ -139,7 +140,8 @@ OpenUtau 0.1.565ではdspitch / dsvarianceの存在判定は各ディレクト�
 
 `DiffSingerExportValidator` で以下を機械検証する。
 
-- character.yaml
+- character.txt（`name=` が空でないこと）
+- character.yaml（`text_file_encoding: utf-8` を宣言すること）
 - dsconfig.yaml
 - phonemes.txt
 - acoustic.onnx
@@ -165,6 +167,19 @@ Issue #11を完了扱いにする前に、OpenUtau 0.1.565実機で以下を確�
 5. 欠損model/configエラーが出ない
 
 この実機試験が未完了の間はIssue #11をcloseしない。
+
+## 声庫の検出とcharacter.txt
+
+OpenUtau 0.1.565の声庫読込は、`character.txt` を見つけて声庫を登録します。`character.yaml` は任意の設定で、`singer_type` と `name` を上書きできます。`character.txt` が無い場合、声庫は検出されません。実測では、`character.txt` を追加すると声庫が検出され、音素と `dsconfig` も読まれることを確認しました（一時検証ハーネス、Git管理外）。
+
+your_singerは次の内容を書き出します。
+
+- `character.txt`: `name=<歌手名>` の1行をUTF-8で書きます。改行を含む名前は空白へ置き換えます。
+- `character.yaml`: `name`、`singer_type: diffsinger`、`text_file_encoding: utf-8`、`version` を書きます。OpenUtauは `character.txt` を既定の shift_jis で読むため、UTF-8を宣言しないと日本語の歌手名が文字化けします。
+
+`DiffSingerExportValidator` は、`character.txt` の欠落、`name=` の空、`character.yaml` の `text_file_encoding: utf-8` 欠落をエラーにします。
+
+OpenUtau 0.1.565の読込処理は、読取専用の参照コピーで確認しました。この確認はソースの読取とハーネスによる検出確認で、OpenUtau実機のGUIでの導入・レンダリングは未確認です。
 
 ## 互換性確認メモ
 

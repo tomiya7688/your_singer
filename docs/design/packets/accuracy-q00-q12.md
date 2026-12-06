@@ -62,6 +62,11 @@
 - 一部解消: 指標の一覧は [quality-gates.md §3](../v1-quality/quality-gates.md)。baseline が重大エラーで完走できない場合も失敗率として保存する(§6)。評価不能を分母に含めるかは正本に無い(根拠なし。D-00 の `unavailable` と区別して記録する)。
 - 解消(D-22、[quality-gates.md §7](../v1-quality/quality-gates.md)): CI は合成fixtureと権利的に公開できる小規模正解付きテストだけ。非公開の実素材の評価はローカルGPUで行い、CIとログに出さない。
 
+- 実装済み(2026-12-05): 評価runner・Baseline記録の形式は `tools/quality/baseline.py` と [gold-baseline.md](../v1-quality/gold-baseline.md)。現行F0の記録は `tests/fixtures/quality/baseline-public-synthetic.json`(公開合成素材3件・47点)。実行設定hashと、欠損・重複・not_run・時刻対応の試験は `tests/quality/test_baseline.py`。
+- 未実装: 文字起こし(CER)・話者(DER)・境界の実行器と測定、非公開の実素材の注釈と実測、実GPUでの実行。
+- 来歴: 素材は公開合成素材だけです。外部のOSS素材は未使用です(Zenodoへは接続が拒否され、Hugging Faceの`gilkeyio/ptdb-tug`は再配布条件を確認できませんでした)。
+- 系統の注意: この記録は現行F0(#223の修正前)を固定しています。#222(F0のBaseline)と#229(分離のBaseline)は別の系統にあり、このブランチには含めていません。統合時は、この記録と両者の値を照合してください。
+
 ### #118 Q01 元音声/派生音声のCandidate manifest・時間軸・キャッシュを保存する
 
 - 目的: raw/sep/denoised 候補の manifest と時間軸変換を保存する。
@@ -71,8 +76,20 @@
 - 完了条件: 原音・既存 sep/cleaned の参照を維持。条件違いの候補を衝突させない。不正音声・時刻逆転・領域外pathは理由付き invalid。44.1k→16k や切り出し時刻のずれを検出。
 - テスト: 自動=JSON往復、header WAV、時間軸変換、copy/symlink安全性、hash改竄、旧記録再解析。
 - 非目標: 新しい分離モデル、自動選択。
+- 実装状況(2026-12-05、基点 d730e95): **未実装（このブランチ）**。候補manifest（candidate_id・parent・method・model revision・音声hash・time_transform）、atomic保存、キャッシュ無効化は、このブランチには含めていません。ローカルの `origin/main`（5d800dd）には #225・#227 として入っています。統合前に `origin/main` と照合してください。
+- 未実施: 44.1k→16kや切り出し時刻のずれを実素材で測ること、旧プロジェクトの再解析。
 - 解消([candidate-audio-routing.md §2](../v1-quality/candidate-audio-routing.md)): `offset_samples` と `scale_num`/`scale_den` の組。区間ごとの対応表は正本に無い。
 - 解消([candidate-audio-routing.md §2](../v1-quality/candidate-audio-routing.md)): `source id + parent hash + method + model version + settings` で決定的に生成し、保存順・表示順に依存させない。既存IDを使い回さない。JSON例の `raw-0` は例示。
+
+### #230 歌声分離の出力を実行のたびに同じにする
+
+- 目的: 同じ入力の歌声分離結果が毎回同じになるようにし、候補のhash（#118/#119）を安定させる。
+- 実装: `vocal_separation.py` の `DemucsVocalSeparator.separate_vocals` が、分離の間だけ乱数の種を `DEMUCS_RANDOM_SEED`（230）に固定し、終了後（失敗時も）に呼び出し元の乱数状態を戻す。`shifts=1` と Demucs のモデル・回数は変えない。
+- 固定仕様: 乱数の種 230（worker の定数）。Demucs 4.0.1 の `shifts` はずらし量を Python の `random` で決めるため、この種で固定される。
+- 検証（本環境・Linux・偽のDemucs）: `tests/worker/test_vocal_separation.py` 5件。同じ入力の2回の出力が一致すること、呼び出し元の乱数状態が分離の前後（失敗時も）で変わらないこと、偽の出力が乱数に依存すること（試験の有効性）、種の定数。種の固定行を外すと同一入力の試験が失敗することを確認した。
+- 実 Demucs での確認（本環境・Linux・CPU）: torch 2.15.0 と demucs 4.0.1 を仮想環境（`artifacts/demucs-venv`、Git無視）へ導入した。重みは公式の `adefossez/HTDemucs`（955717e8）を Hugging Face から取得し、demucs の HTDemucs へ読み込んだ。公開の合成音声（440Hz 正弦波＋乱数ノイズ、3秒、ステレオ）1件を `separate_vocals` で2回分離し、出力のSHA-256が一致した（`MATCH`）。
+- 未実施（この完了条件は未達）: 公開合成素材3件での確認、種を固定した Baseline の hash との一致。Hugging Face 上の重みは配布条件が明確でないため、ローカル検証にだけ使い、配布物には含めない。
+- 非目標: `shifts` の回数、モデル、分離品質の変更。
 
 ### #119 Q02 前処理を素材条件で分岐しRaw/分離/軽整音の複数候補を生成する
 
@@ -84,6 +101,11 @@
 - テスト: 自動=clear speech、music speech、live歌唱、zero audio、短clip、モデル未同梱、時刻ずれ。実素材=分岐判定の妥当性(未検証と明記)。
 - 非目標: 第2分離モデル(Q03)。
 - 根拠なし: [candidate-audio-routing.md §3](../v1-quality/candidate-audio-routing.md) は診断の順序(原音から先に評価)を定めるが、閾値は無い。D-23 に従い Baseline 測定後に定める。
+- 実装済み(2026-12-05、基点 d730e95): 原音の簡易診断(`candidate_routing.py`、無音の割合と調性の割合)と分岐(会話寄り=分離なしで原音に軽整音、音楽混入・判定不能=分離、無音=分離なし)。試験は `tests/worker/test_preprocessing_routing.py`(合成音のみ)。
+- 未実装: 音声・BGM・雑音の個別診断、小さすぎる分離音と声の欠けの判定、分離で声が消えた場合の invalid 判定、音声生成のstage/model hashと時刻対応を持つ候補manifest、分離が失敗したときに原音と失敗理由を残す処理(このブランチでは分離の例外で前処理全体が失敗します)、既存APIへの既定候補の投影。
+- 未実施: BGM付き歌唱・live歌唱・clear speechの実素材での分岐確認、「BGM付き歌唱では複数音声が残る」の確認。合成音では確認していません。
+- 閾値: 診断の閾値(無音RMS 250、調性比 12、調性の割合 0.5)は暫定値で、実素材で校正していません。分岐の閾値は D-23 に従い #117 の Demucs Baseline の後に定めます。
+- 注意: 窓単位の歌唱・音声判定(#123)は前処理結果 `window_segments` に記録するだけで、分岐には使っていません。
 
 ### #130 Q03a 第2音声分離モデルの再配布条件・実行資源・比較候補を固定する
 
@@ -120,6 +142,26 @@
 - 解消(D-23): 閾値は Baseline 測定の後に定める。スコア統合の係数は gold set で固定する([candidate-audio-routing.md §5](../v1-quality/candidate-audio-routing.md))。
 - 根拠なし: 正本は選択理由・代替候補の保存([candidate-audio-routing.md §3-5](../v1-quality/candidate-audio-routing.md))を定めるが、UI表示は定めていない。
 
+#### #121 の実装状況（Q04）
+
+本節は、合成データで検証できる範囲を実装した結果です。Q00 gold set と Baseline が無いため、採用条件の閾値と重みは暫定値であり、実素材での校正は未実施です。
+
+- **実装した範囲**: 用途別の候補選択を `W/candidate_selection.py` に追加しました。用途は asr・speaker・f0・acoustic_training の4つです。採用条件の版は `q04-provisional-1` です。
+  - 無効(invalid)・未実行(not_run、低GPUで実行していない候補)・測定欠損・範囲外の値・未校正の指標は、採用の根拠にせず除外理由を残します。測定欠損を0として扱いません。
+  - 声が消えた候補(speech_preservation が下限未満)は、他の指標が良くても採用しません。
+  - 上位2候補の差が小さい場合、主指標で大きく負ける候補がある場合、測定できなかった候補が残る場合は、確定せず `needs_comparison` にし、第2候補と代替候補を残します。候補が無いときは `unknown` にします。
+  - 候補の保存順に結果が依存しないようにしています。
+- **伴奏残存の扱い**: 既存の `music_leak` は分離後のRMS比であり、伴奏残存の測定ではありません。新しく `separated_energy_ratio` を分離を測った場合だけ出力します。`music_leak` は旧記録との互換のため残しています。伴奏残存を表す `music_residual` は、校正済みの場合にだけ採用根拠になります。
+- **C#側の保存と検証**: `AudioCandidate` に `InvalidReason` を、`AudioTaskDecision` に `SecondBestCandidateId`・`AlternativeCandidateIds`・`RuleVersion` を追加しました。検証では、無効な候補を採用・比較待ちの判定先にすること、未定義の判定名、第2候補と代替候補の不整合を報告します。
+- **テスト**: raw勝ち、sep勝ち、音声消失、無効候補、未校正、測定欠損、範囲外・真偽値、低GPU(budget_limited)、僅差、主指標の不一致、保存順への非依存、用途ごとの別候補、source単位の判定、全候補が無効の場合を、合成値で確認しています。
+
+**未実施・残件**（確認済みとは書きません）:
+
+- Python の選択結果を、前処理の出力や C# の manifest 書き出しへ接続していません。候補の指標(ASR・話者・F0の測定値)を作る処理は、本節の範囲外です。
+- 閾値(`SPEECH_LOSS_FLOOR`・`SCORE_MARGIN`・`PRIMARY_GAP`)と用途別の重みは暫定値です。D-23 に従い Baseline の測定後に定め、Q00 gold set で固定します。
+- 退行ケースの評価は、Q00 gold set が無いため未実施です(ローカルの非公開素材で要確認)。
+- 伴奏残存の校正(`CALIBRATION_REQUIRED` の指標)は未実施です。校正前は採用根拠にならないため、用途によっては `unknown` になります。
+
 ### #122 Q05 話者同定を複数窓・overlap検知・スコア由来区別で強化する
 
 - 目的: 複数窓とoverlap検知で話者同定を強化し、スコアの意味を区別する。
@@ -143,6 +185,11 @@
 - 非目標: 話者モデル、トーク/歌唱Trainerの書換え。
 - 一部解消: ライセンス確認の経路は D-21(各Issueで調査記録を残し、ゲートを通る前に配布物へ入れない)。分類器の候補名は正本に無い(根拠なし。[speaker-content-transcript.md §2](../v1-quality/speaker-content-transcript.md) は「既存ヒューリスティック+独立系統の分類器/特徴」とだけ述べる)。
 - 根拠なし: [speaker-content-transcript.md §2](../v1-quality/speaker-content-transcript.md) は短時間windowと `ambiguous` の保存を定めるが、window長・閾値は無い。D-23 に従い Baseline 後に定める。
+- 実装済み(2026-12-05、基点 d730e95・暫定値): `window_classifier.py` が1.0秒窓・0.5秒刻みで singing/speech/ambiguous/silence を判定し、連続区間にまとめます(`classify_windows` / `merge_windows`)。前処理はこれを原音と同じサンプルから行い、結果を `window_segments`(schema 1、任意項目)として記録します。音声サンプルが読めない入力は null、サンプルレートが8000Hz未満は `unavailable` と理由を残します。既存の前処理キャッシュ(`StageVersion` 据え置き)は null のままです。C#は `AudioPreprocessingRecord.WindowSegments` として読みます(旧JSONの読込と新JSONの読込を試験)。
+- 試験: 合成信号の単体テスト `tests/worker/test_window_classifier.py`、前処理への接続 `tests/worker/test_preprocessing_routing.py`(持続音は singing、雑音は ambiguous)、C#の読込 `AudioCandidateManifestBuilderTests`。実素材での確認は未実施です。
+- 未実装: 独立系統の音響分類器と追加特徴(`score_kind`)、`mixed` 区分(MC→歌唱の途中変化、ラップ、息声、短歌唱)、既存 `content_classification.py` との比較と接続、`ContentClassificationRecord.cs` への接続、ユーザーoverrideによる後段だけの再処理、分類の結果による分岐。
+- 未実施: gold setでの speech⇔singing の誤投入率、MC＋歌唱・短歌唱・ラップ・BGM付きMC・window境界の実素材試験。
+- 閾値: 窓長1.0秒・移動0.5秒と各判定閾値(`window_classifier.py` の定数)は暫定で、未校正です。根拠は正本に無く、D-23 に従い Baseline 後に校正します。
 
 ### #124 Q07 文字起こしの複数候補と音素整合を保存・選択する
 
@@ -156,6 +203,17 @@
 - 根拠なし: [speaker-content-transcript.md §3](../v1-quality/speaker-content-transcript.md) は「異なる ASR backend または辞書/言語制約」とだけ述べ、モデル名は無い。
 - 一部解消: 定性的な基準は [speaker-content-transcript.md §3 の5・§4](../v1-quality/speaker-content-transcript.md)(音が無い箇所を補完しない。歌詞なし/不確かな部分は `needs_review`。すべての候補が不一致なら `unresolved`)。数値の基準は無い(根拠なし)。
 
+#### 実装状況（合成データで検証した範囲）
+
+- 実装: `W/transcript_candidates.py`（新規）。候補記録、入力×方式の収集、読み（音素列）ごとの票数評価、歌詞修正の再解析計画、指紋、文字誤り率（CER）と基準比較。
+- 票数: 同じASR方式（方式IDと版の組）は、入力が違っても1票。単語整合（ASRの時刻から作られる音素整合）は票数に加えない。
+- 判定: 1グループで2方式以上が一致し低SNRでなければ `agreed`、それ以外の単独は `needs_review`。複数グループは多数方式の支持がある候補だけ `needs_review`、同数や全不一致は `unresolved`。
+- 保存値: 生の平均logprobは `calibration_status: uncalibrated` で保存し、確率の名前のキーは作らない。正解率は `accuracy: not_measured`。
+- 歌詞修正: 正規化後の差分と単語の位置から、変わった範囲に重なる単語だけを無効化する。位置を特定できない単語は無効化する。
+- 未実装（分離）: 実faster-whisperの生logprob公開（現行 `_transcribe` はsigmoid変換済みの値を返すため、そのままでは候補記録に使えない）、`universal_features.py` の出力への接続、UVD系recordの投影、`EvidenceConsistencyEvaluator` の C# 側、辞書制約の具体的な方式。
+- 依存の未充足: 本作業の基点は `32f7c8f` で、#117（Baseline）と #119（軽整音候補）の変更を含まない。接続は両者の統合後に行う。
+- 検証: 合成データの単体テスト `tests/worker/test_transcript_candidates.py`（34件）。実日本語CERの比較、低SNRの実音声、実モデルでの一致率は未実施（ローカルの非公開素材とGPUで要確認）。
+
 ### #125 Q08 歌唱F0に複数推定器を適用しオクターブ誤りを検出する
 
 - 目的: 複数F0推定器でオクターブ誤りを検出する。
@@ -167,6 +225,39 @@
 - 非目標: ノート生成、DiffSinger学習、分離モデル本体。
 - 一部解消([pitch-and-alignment.md §1](../v1-quality/pitch-and-alignment.md)): 第2系統は RMVPE系を優先評価し、軽量環境では別の歌唱F0モデル/信号処理器へ差し替え可能にする。採用の確定は、ライセンス・資源hashの確認(D-21)の後。
 - 解消(implementation-plan Q08): 先行は Q01(#118)と Q00(#117)で、#119 は加えない。
+
+#### #125 実装記録（主経路の基音誤りの修正・合成信号で確認した範囲）
+
+- 原因: `audio_features.py` の主経路 `_estimate_pitch` は、正規化自己相関の全体最大の遅延を選んでいました。純音では基音の整数倍の遅延の相関も同じ高さになるため、わずかな差で長い周期が勝ち、整数分の1の音高を返していました(440 Hz の純音が 73.4 Hz など。[#223](https://github.com/tomiya7688/your_singer/issues/223) と同じ現象)。
+- 方式: 推定器は YIN へ置き換えず、自己相関の山の選び方を直しました。理由は次のとおりです。YIN は現行の実装のままでは主経路にできません。雑音のある 82 Hz の音で 44.1 kHz のとき 80 セント超ずれ、比較用にも使われているためです。自己相関は有声判定の閾値(0.45・0.55)と信頼度の意味を保てます。
+  - 全体最大の90%以上の山のうち、遅延が最も短く、遅延の±12.5%の範囲で最大となる山を選びます(雑音による小さな山は除きます)。探索範囲の両端は山としません。
+  - 選んだ山の両隣との放物線補間で、整数の遅延の量子化誤差を小さくします。
+  - 有声判定の閾値・オクターブ誤りの検査(YIN との比較)は変えていません。
+- 変更: `_estimate_pitch`、`_shortest_period_peak`、`_parabolic_offset`(`audio_features.py`)。`UniversalVoiceDatasetService.StageVersion` を `v1-05.6-f0-period-fix` へ上げ、古いF0の特徴キャッシュを再利用しないようにしました。`tools/quality/baseline.py` の `F0_PARAMETERS` に新しい選び方の設定を加えました。
+- 試験: `tests/worker/test_audio_features.py` に、82.4〜1000 Hz の純音・倍音を含む音・雑音付きの音を 16/44.1/48 kHz で、基音を50セント以内に当てる試験を追加しました。無声の雑音が有声にならない試験と、フレーム単位の有声・音高の試験も追加しました。`PitchAutocorrelationTests` の参照実装は、旧い「全体最大」の定義から新しい選び方へ変えました。旧定義は今回のバグそのものを正解として固定していたためです。相関値の一致の試験は残しています。
+- 合成信号での確認(主経路、試験外の掃引・82〜1000 Hz): 純音と倍音を含む音は 16/22.05/44.1/48 kHz で最大1.6セント、8 kHz でも最大6.2セントでした。雑音(振幅1500)付きは最大13セント、雑音(振幅4000)付きは 8 kHz を除き最大33セントです。振幅4000の雑音で 8 kHz の場合は最大65セントで、低いSNRかつ低い標本化周波数の限界として残します。
+- Baseline(公開合成素材3件・47点。同一の素材で測定): 音高誤り率 1.000 → 0.000、平均の絶対セント誤差 2868.7 → 0.13、有声一致率 0.872 → 1.000、有声の再現率 0.829 → 1.000、誤有声率 0 → 0。修正前の記録 `tests/fixtures/quality/baseline-public-synthetic.json` は残し、修正後の記録は新しいファイル `tests/fixtures/quality/baseline-public-synthetic-f0-period-fix.json` として作りました。新しい記録が旧記録を置き換えます。この素材は試験と同じ合成信号の系統で作られているため、この数値は自己整合の確認であり、実音声・実歌唱の精度の根拠ではありません。
+- 未実施・未解決: 実録音・実歌唱でのオクターブ誤りの率(RPA)は測定していません。非公開素材は本作業の環境にありません。`content_classification.py` の `_estimate_pitch` は別の実装で、同じ誤りを持つ可能性があり、本作業では変えていません([#223](https://github.com/tomiya7688/your_singer/issues/223) の対象)。YIN を主経路にする案は採らず、比較用のまま残しています。
+
+### #223 歌唱・会話分類の音高推定を修正済みの主経路へ揃える
+
+#### #223 実装記録（content_classification の基音誤りの修正・合成信号で確認した範囲）
+
+- 原因: `content_classification.py` の `_estimate_pitch` は #125 の修正前と同じく、正規化自己相関の全体最大の遅延を選んでいました。倍周期の相関が基音とほぼ同じ高さになると、わずかな差で長い周期が勝ち、整数分の1の音高を返していました。この関数は別の実装で、70〜1000 Hz の範囲の全体最大だけを見ていました。
+- 方式: 別実装を残さず、修正済みの `audio_features._estimate_pitch`(#125 で直した主経路)を呼ぶ形に揃えました。理由は、同じ誤りを二か所で直すより、一か所の検証済みの経路を共有する方が重複と再発を防げるためです。`window_classifier.py` は以前から同じ主経路を使っており、この変更の影響を受けません。
+- 分類側の挙動の維持: 分類で音高を採用する信頼度の下限 0.55 は、分類側の定数 `_CLASSIFICATION_PITCH_CONFIDENCE` として残しました。閾値は実録音で調整していません。
+- 変わった挙動: 推定の音域が分類側の 70〜1000 Hz から主経路の 60〜1200 Hz になりました。主経路の RMS の下限(250)は、分類側が元々行う RMS 300 未満のフレームの除外より低いため、分類の結果には追加の影響がありません。
+- 変更: `content_classification.py`(`_estimate_pitch` を主経路へ委譲)、`ContentClassificationService.StageVersion` を `v1-04.2-pitch-period-fix` へ上げ、誤った音高で作られた分類結果を再利用しないようにしました。
+- 試験: 新規 `tests/worker/test_content_classification.py` を追加しました。82.4〜1000 Hz の純音・倍音を含む音・雑音(振幅1500)付きの音を 16/44.1/48 kHz で、基音を50セント以内に当てる試験と、無声の雑音が有声にならない試験です。修正前はこの試験が失敗することを確認してから修正しました。
+- 合成信号での確認(`artifacts/issue223/measure.py`、27点 = 3標本化周波数 × 9音高。50セント以内の点数 / 最大誤差):
+
+| 条件           | 修正前               | 修正後            | 参照(audio_features) |
+| -------------- | -------------------- | ----------------- | -------------------- |
+| 純音           | 12/27 / 4568.8セント | 27/27 / 0.2セント | 27/27 / 0.2セント    |
+| 倍音(1〜4)     | 13/27 / 4151.3セント | 27/27 / 1.0セント | 27/27 / 1.0セント    |
+| 雑音(振幅1500) | 9/27 / 4151.3セント  | 27/27 / 8.3セント | 27/27 / 8.3セント    |
+
+- 未実施・未解決: 実録音・実歌唱での分類の変化は測定していません。非公開素材は本作業の環境にありません。分類の精度(歌唱・会話の判定の正解率)への影響は未確認です。`classify_content` の既存の回帰の記録はありません。
 
 ### #126 Q09 音素境界の候補評価とMFA歌詞不一致・未校正の扱いを正す
 
@@ -180,6 +271,12 @@
 - 解消(D-12、[v1-quality/README.md](../v1-quality/README.md)): PR #68(#61) が未統合の間は #126 の実装に着手しない。契約の設計までは進めてよい。
 - 根拠なし: [pitch-and-alignment.md §4](../v1-quality/pitch-and-alignment.md) は AP/SP の固定辞書との対応と正規化履歴の保全を求めるが、担当Issueは書いていない。
 
+#### #126 実装記録（Python worker側・合成データで確認した範囲）
+
+- 実装: `mfa_boundary_quality.py` を追加した。音素列の順序つきhash（`phoneme_sequence_sha256`）、形式検査（音素並び・単調性・時間範囲・重なり・音声一致を別statusで保存。音声一致は既定で `unmeasured`）、手動正解による境界誤差（正解が無ければ `unmeasured`、音素不一致は `mismatch`）、旧hash・旧記録の再利用判定（`measurement_reuse_status`）を定めた。
+- 既存への変更: MFA測定記録に `phoneme_sha256`・`boundary_kind: "estimated"`・`checks` を追加した。音素時刻には `confidence_status: "uncalibrated"` を付け、`confidence: 0.0` を実測0と区別する。既存の `confidence_calibrated: false` は維持した。
+- 未完了: 手動境界付き素材での誤差測定は実素材が必要なため未実施（未計測と表示される）。歌詞修正時の再アラインを行う測定キャッシュ（旧記録を読む側）は本作業では作っていないため、判定関数のみ用意した。`universal_features.py` の保存フィールド接続と C# 側の読取は #124 の未統合により着手していない。
+
 ### #127 Q10 信頼度の測定状態・校正・用途別評価への引渡しを統一する
 
 - 目的: 信頼度の測定状態・校正・用途別評価への引渡しを統一する。
@@ -191,6 +288,12 @@
 - 非目標: 学習weightの数式変更(#83)。
 - 一部解消: 保存項目は [quality-gates.md §4](../v1-quality/quality-gates.md)(`raw_score`、`score_kind`、`model_revision`、`calibration_status`、`calibration_dataset_id`)。status の語彙の対応は D-20 で確定済み(`calibrated`→`measured` など。変換は #127 が実装する)。フィールドの型は正本に無い(根拠なし)。
 - 根拠なし: [quality-gates.md §4](../v1-quality/quality-gates.md) は「少数サンプルのECEだけで安全だと決めない」とするが、最低ラベル量の数値は無い。D-00 に従う。
+
+#### #127 実装記録（Python worker側の契約・合成データで確認した範囲）
+
+- 実装: `confidence_contract.py` を追加した。`ConfidenceValue`（raw_score・score_kind・calibration_status・model_revision・calibration_dataset_id・calibration_domain）の組合せ検証、旧記録の読込（欠落は `legacy_unknown`、未知の値は `invalid`、D-20の対応表）、同一score_kindのみの比較、UI表示文（未校正を正解率と呼ばない）、重みのQへ渡す値（未校正0はNone、測定済0は0.0）、領域違いでの未校正化（domain shift）、学習ジョブの指紋、Brier・ECE・層別ECE（最低件数未満は `insufficient_labels`）を定めた。
+- 未完了: `src/data/YourSinger.Data/models/` のC#側の型と保存、`TrainingAssessment` への接続、学習weightの数式変更（#83の別policy）は未実施。依存の #122・#124 が未統合のため、実データのscore_kindの配線は行っていない。ECEの最低件数・bin数は根拠が無いため呼出元の引数とし、既定値を置いていない（D-00）。
+- 未検証: 実モデル・実ラベル付き素材での校正誤差は未実施（未計測と表示）。
 
 ### #128 Q11 複数モデル協調の精度改善を実素材・最終音声まで比較検証する
 
@@ -210,4 +313,4 @@
 
 - 解消: #129 近似重複の検知方式 / #117 非公開素材の評価場所 / #118 time_transform・candidate_id / #130 採用の基準値(D-23)/ #121 閾値(D-23)/ #125 #119 を先行に加えない / #126 PR #68 との着手順(D-12)/ #128 #109・#110 の内容
 - 一部解消: #129 層・分割(件数と比率は根拠なし)/ #117 失敗率の定義(分母は根拠なし)/ #122 第2encoder(導入の要否は根拠なし)/ #123 分類器の候補(ライセンス経路は D-21)/ #124 needs_review の基準(数値は根拠なし)/ #125 F0推定器(RMVPE系を優先評価、採用はD-21の後)/ #127 契約フィールド(型は根拠なし)/ #128 重大退行の閾値(D-23)と評価方法
-- 根拠なし: #119 簡易診断の閾値 / #130 資料の置き場 / #120 追加モデル起動の判定主体 / #121 選択理由の可視化先 / #122 窓長とoverlap検知の手法 / #123 window長と ambiguous の閾値 / #124 追加ASR方式 / #126 AP/SP分類の担当Issue / #127 校正の最低ラベル量
+- 根拠なし: #119 簡易診断の閾値 / #130 資料の置き場 / #120 追加モデル起動の判定主体 / #121 選択理由の可視化先 / #122 窓長とoverlap検知の手法 / #123 window長と ambiguous の閾値(暫定値は実装済み・未校正) / #124 追加ASR方式 / #126 AP/SP分類の担当Issue / #127 校正の最低ラベル量

@@ -50,6 +50,30 @@ public static class StrategyFitEvaluator
     }
 
     // {
+    //   責務: [MissingRequiredTags: 質感が必要とする能力タグのうち、候補の戦略が提供しないものを返す]
+    //   引数: [preset: 質感, provided: 候補の戦略が宣言する能力タグ]
+    //   戻り値: [missing: 提供されない必須タグ(宣言順)。空なら必須の能力は揃っている]
+    //   補足: [
+    //     same_speaker_reference は参考区間の検証(ValidateReferences)で拒否済みのため、ここでは提供済みとして扱う。
+    //     不足は拒否せず、警告として完全対応ではないことを示す(learning-strategy-protocol.md §3)。
+    //   ]
+    // }
+    public static IReadOnlyList<string> MissingRequiredTags(TexturePresetRecord preset, IEnumerable<string> provided)
+    {
+        var have = provided.ToHashSet(StringComparer.Ordinal);
+        have.Add("same_speaker_reference");
+        return preset.RequiredCapabilityTags.Where(x => !have.Contains(x)).ToArray();
+    }
+
+    // {
+    //   責務: [MissingTagWarning: 提供されない必須能力タグを、利用者に示す警告文にする]
+    //   引数: [preset: 質感, tag: 提供されない能力タグ]
+    //   戻り値: [warning: 完全対応ではないことを示す日本語の警告]
+    // }
+    public static string MissingTagWarning(TexturePresetRecord preset, string tag) =>
+        $"質感「{preset.DisplayNameJa}」の必要な能力 {tag} を、この学習経路は提供しません。完全対応とはみなしません。";
+
+    // {
     //   責務: [Candidates: 成立する(または測定待ちの)戦略を、決定的な順で返す]
     //   処理: [
     //     1: 全登録戦略を評価する
@@ -73,8 +97,10 @@ public static class StrategyFitEvaluator
             return new(requirement, StrategyOutcome.Unknown, null, $"{requirement.Role} の {requirement.Metric} は測定できていません。");
         var holds = requirement.Op switch
         {
-            "gte" => actual >= requirement.Value, "gt" => actual > requirement.Value,
-            "lte" => actual <= requirement.Value, "lt" => actual < requirement.Value,
+            "gte" => actual >= requirement.Value,
+            "gt" => actual > requirement.Value,
+            "lte" => actual <= requirement.Value,
+            "lt" => actual < requirement.Value,
             _ => actual == requirement.Value
         };
         // 一部しか測れていない値は下限として扱う: 「以上」が満たされれば確かだが、満たされない場合は断定しない。
