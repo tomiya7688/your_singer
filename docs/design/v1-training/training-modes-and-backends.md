@@ -173,6 +173,7 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 - Recipe 全体の `Hash` は、質感・戦略・工程・未提供項目のいずれかが変わると変わります。古典的な合成型と自然型は別の hash になります。
 
 - 学習開始の関所として `SingingRecipeGate.RequireSupported` を置きます。未対応の Recipe は警告付きで通さず、停止理由を含む例外で止めます。
-- 未接続: 計画候補（`SingingPlanCandidate`）から `ResolverCandidate` への変換は本番コードに無く、関所はまだ学習の起動経路から呼ばれていません。この接続が次の作業です。
+- 計画から解決器への橋渡し: `SingingResolverBridge.Prepare`（`processing/training/SingingResolverBridge.cs`）は、候補ごとの Recipe を作り、対応済みの候補だけを `ModeResolutionRequest` に入れます。未対応の候補は解決器へ渡さず、停止理由つきで返します。未対応の候補が残っても、解決器が黙って別の候補へ切り替えることはありません。全候補が未対応なら、解決結果は実行不可になります。
+- 未接続: 学習の起動経路（`TrainingExecutionService` 側）から `SingingResolverBridge.Prepare` と `SingingRecipeGate` をまだ呼んでいません。この接続が次の作業です。
 
 未実施: Recipe の実学習・品質評価、GPUでの submodel 実体の検証は対象外です（構成と対応可否のみ）。
