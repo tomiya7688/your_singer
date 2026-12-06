@@ -83,6 +83,40 @@ public sealed class ResolvedTrainingPlan
 //     解決できない構成は学習開始前に停止し、日本語の理由を返す。暗黙のfallback(重み読込失敗→scratch等)はしない。
 //   ]
 // }
+// 記録済みの計画と現在の解決結果を比べた結果。Matches が false なら再実行前に新しい計画の確認が必要。
+public sealed record PlanPinCheck(bool Matches, string Message);
+
+// {
+//   "責務": {"PlanPin": "記録済みの計画hashと現在の解決結果を比べ、過去の学習を別の計画へ黙って切り替えないようにする"},
+//   "補足": "戦略が無くなった場合や候補が変わった場合は、同じ入力でも hash が変わるため不一致として扱う。"
+// }
+public static class TrainingPlanPin
+{
+    // {
+    //   "責務": {"Verify": "記録済みの ManifestHash と現在の解決結果が一致するかを判定し、利用者向けの説明を作る"},
+    //   "処理": [
+    //     "記録hashが空なら不一致とする",
+    //     "現在の結果が実行不能（戦略が無い）なら、その理由を説明する",
+    //     "hash が一致すれば再現できると判定する",
+    //     "一致しなければ、黙って別計画へ切り替えないよう再確認を求める"
+    //   ],
+    //   "引数": {"recordedManifestHash": "過去の学習で記録した計画hash", "current": "現在の解決結果"},
+    //   "戻り値": {"check": "一致の有無と日本語の説明"}
+    // }
+    public static PlanPinCheck Verify(string recordedManifestHash, ResolvedTrainingPlan current)
+    {
+        if (string.IsNullOrWhiteSpace(recordedManifestHash))
+            return new PlanPinCheck(false, "記録された計画がありません。再現できないため、新しく計画を確定してください。");
+        if (!current.Executable)
+            return new PlanPinCheck(false,
+                "利用できる学習戦略が無いため、記録された計画を再現できません。過去の学習を別の戦略へ置き換えず、戦略を用意してから再確認してください。");
+        if (!string.Equals(recordedManifestHash, current.ManifestHash, StringComparison.Ordinal))
+            return new PlanPinCheck(false,
+                "記録された計画と現在の解決結果が一致しません。学習戦略・候補・初期重みのいずれかが変わっています。過去の学習を別の計画へ黙って切り替えないため、新しい計画として確認してください。");
+        return new PlanPinCheck(true, "記録された計画と一致し、同じ条件で再現できます。");
+    }
+}
+
 public static class TrainingModeResolver
 {
     // Trainer工程にあたる operation と、その Backend の受け入れ能力。ここに無い operation(評価・声質追記)は mode を持たない。
