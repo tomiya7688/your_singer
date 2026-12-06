@@ -129,16 +129,16 @@ samplingはrandom seed、epoch、ジョブfingerprintに対して決定的、学
 - 未計測（`unavailable`）は「品質 未計測」、未校正（`uncalibrated`）は「品質 未校正」、旧形式で不明（`legacy_unknown`）は「品質 旧形式(不明)」と表示し、0%とは見せません。未校正・旧形式の値は低品質の判定に使いません。
 - reason_codes は次の日本語で表示します。文言の所有者は本節と `TrainingAssessmentPresenter` です。
 
-| reason_code | 表示 |
-| --- | --- |
-| `user_excluded` | 利用者が除外 |
-| `wrong_speaker` | 別の話者 |
-| `unreadable_audio` | 音声を読み込めない |
-| `no_usable_voice` | 使える声がない |
-| `wrong_content_type` | 用途に合わない種類 |
-| `alignment_required` | 音素の対応付けが必要 |
-| `rare_phoneme` | 珍しい音素を含む |
-| `speaker_unconfirmed` | 話者が未確認 |
+| reason_code           | 表示                 |
+| --------------------- | -------------------- |
+| `user_excluded`       | 利用者が除外         |
+| `wrong_speaker`       | 別の話者             |
+| `unreadable_audio`    | 音声を読み込めない   |
+| `no_usable_voice`     | 使える声がない       |
+| `wrong_content_type`  | 用途に合わない種類   |
+| `alignment_required`  | 音素の対応付けが必要 |
+| `rare_phoneme`        | 珍しい音素を含む     |
+| `speaker_unconfirmed` | 話者が未確認         |
 
 - 区間ごとの1行は「区間ID: 区分 / 品質 Q / 有用度 U / 重み W / 理由: …」の形式です。有用度も未計測・未校正の場合は状態名で表示します。
 - 利用者の修正（話者・分類・採用）の導線は、既存の上書きがある項目だけに出します。本節の変更では導線を追加しません。
