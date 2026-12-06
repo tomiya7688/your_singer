@@ -3,7 +3,7 @@
 ## 結論
 
 - 現行workerの歌声分離は、同じ入力でも実行のたびに出力が変わります。原因はDemucsが既定で行うランダムな時間ずらしです。
-- Baselineツールはitemごとに乱数の種を固定します。固定後は、2回の実行で3件すべての出力hashとBaseline manifestが一致しました。
+- 種の固定はworkerが行い、Baselineツールは固定した値を`settings.shift_seed`に記録します。種を固定した方式では、2回の実行で3件すべての出力hashとBaseline manifestが一致しました(方式の変更後の値は[固定後の測定](2026-12-05-separation-seed.md)を参照)。
 - 素材は正弦波の合成音で歌声ではないため、分離の品質はこの記録から判断できません。
 
 ## 条件
@@ -34,7 +34,7 @@ demucs 4.0.1の`separate.py`は`--shifts`の既定値が1です。`apply.py`は`
 
 ### 種を固定した後
 
-itemごとに`random.seed(0)`を呼んで2回実行しました。`config_hash`は2回とも先頭`fc2c471d224e73e4`で、manifest全体が一致しました。
+この測定では、Baselineツールがitemごとに`random.seed(0)`を呼んで2回実行しました。`config_hash`は2回とも先頭`fc2c471d224e73e4`で、manifest全体が一致しました。この方式は後で取り下げ、workerの種(230)に置き換えました。下の値は種0のときの出力で、現在のworkerの出力とは一致しません。
 
 | item           | 出力のSHA-256(先頭) |
 | -------------- | ------------------- |

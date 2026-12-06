@@ -26,7 +26,7 @@ namespace YourSinger.Process.Processing.Dataset;
 public sealed class UniversalVoiceDatasetService
 {
     public const string SchemaVersion = "1";
-    public const string StageVersion = "v1-05.6-f0-period";
+    public const string StageVersion = "v1-05.6-f0-period-fix";
 
     private readonly MlWorkerClient _worker;
     private readonly AudioPreprocessingRepository _preprocessingRepository;

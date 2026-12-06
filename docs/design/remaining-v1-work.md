@@ -17,6 +17,7 @@
 ### #11 歌唱モデル生成・Exporter
 
 - 残作業: 公式 binarization が `AP`/`SP` の音素被覆検査で失敗(2区間で実測、2026-10-25)。無音・息の根拠ある検出とラベル付け、未知区間の拒否の設計。その後に GPU学習、ONNX出力、OpenUtau レンダリング、weight付き学習、新規学習。未達の完了条件: OpenUtau導入と実レンダリング成功。
+- Exporter: `character.txt`（声庫検出用）とUTF-8宣言を出力し、Validatorで検査します。OpenUtau実機の導入・レンダリングは未確認です。
 - 依存: #6, #8, #9, #10、測定記録の接続 #61。根拠docs: `docs/model-outputs.md`、`docs/diffsinger-acoustic-input.md`、`docs/forced-alignment.md`、`docs/implementation-v1-10.md`。
 - 着手可否: 先行待ち(#61 / PR #68。AP/SP を担当するIssueは本文になし)。
 

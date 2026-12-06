@@ -31,6 +31,20 @@ def train_style_bert_vits2(payload: dict) -> dict:
         raise
 
 
+# {
+#   責務: [_observed_mode_from_staged: 初期化工程が実際に置いた重みの種別から、学習が使ったモードを返す]
+#   引数: [staged: session.stage_report() の結果(未確認はNone)]
+#   戻り値: [mode: 初期重みありなら fine_tune、無作為初期化なら from_scratch、不明なら None]
+# }
+def _observed_mode_from_staged(staged: dict | None) -> str | None:
+    if staged is None:
+        return None
+    return {
+        "pretrained_checkpoint": "fine_tune",
+        "random_initialization": "from_scratch",
+    }.get(staged.get("type"))
+
+
 # { 責務: [_run_stages: 準備済みジョブの各工程を実行し、成果物と実行記録を返す(失敗は呼び出し側が記録する)] }
 def _run_stages(payload: dict, session: StyleBertVits2TrainingSession) -> dict:
     log_path = session.output / "trainer.log"
@@ -114,6 +128,7 @@ def _run_stages(payload: dict, session: StyleBertVits2TrainingSession) -> dict:
         staged,
         "staged_before_launch" if staged is not None else None,
         weight_sampling,
+        observed_mode=_observed_mode_from_staged(staged),
     )
     # 結果の参照も非公開Voice Project内に残し、Exporterへ渡せるようにする。
     (session.output / "result.json").write_text(

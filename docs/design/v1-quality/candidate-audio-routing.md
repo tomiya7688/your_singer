@@ -119,6 +119,8 @@ Source (immutable)
 
 ここからルールと校正済み指標で用途別選択。スコア統合の係数は「高品質に見える」だけで採用せず、`quality-gates.md` のgold setを使って固定する。
 
+**実装状況（Q04・#121）**: 用途別の選択は `candidate_selection.py` で実装しました（採用条件の版 `q04-provisional-1`）。閾値と重みは暫定値で、gold set による校正は未実施です。詳細は [実装パケット](../packets/accuracy-q00-q12.md) の #121 節を参照してください。
+
 ## 6. 誤判定・劣化への対策
 
 - 完全な無音でないのに分離後に音声が消えた → 元音に戻し、候補を `invalid_speech_loss` と記録。

@@ -14,18 +14,23 @@ from pathlib import Path
 #     DemucsVocalSeparator: Demucsの保存形式を制御し、歌声ファイルを安全に分離する
 #   ]
 #   フィールド: [
-#     SHIFT_SEED: 分離中に固定する乱数の種
-#     _AUDIO_SAVE_LOCK: Demucs共有保存関数の一時差し替えと乱数の固定を直列化するロック
+#     _AUDIO_SAVE_LOCK: Demucs共有保存関数の一時差し替えを直列化するロック
 #   ]
 #   処理: [
 #     1: Demucs出力を互換性のあるPCM16 WAVで保存する
 #     2: 一時出力先を使い、完成した歌声ファイルだけを公開する
 #   ]
 # }
+# {
+#   責務: [DEMUCS_RANDOM_SEED: Demucs分離中に使う乱数の種(shifts=1 のずらし量を同じ入力で固定する)]
+#   処理: [分離の直前に種を設定し、終了後に呼び出し元の乱数状態へ戻す]
+#   補足: [Demucsのshiftsはpythonのrandomでずらし量を決めるため、種を固定しないと同じ入力でも出力が変わる(#230)]
+# }
+DEMUCS_RANDOM_SEED = 230
+
+
 class DemucsVocalSeparator:
     MODEL_NAME = "htdemucs"
-    # Demucs は既定で Python の乱数により入力をずらすため、種を固定しないと出力が毎回変わる。
-    SHIFT_SEED = 0
     _AUDIO_SAVE_LOCK = threading.Lock()
 
     # {
@@ -106,11 +111,11 @@ class DemucsVocalSeparator:
 
     # {
     #   責務: [separate_vocals: Demucsで入力音声から歌声トラックを作る]
-    #   処理: [1: Demucsを確認する 2: 同じ入力が同じ出力になるよう乱数の種を固定する 3: 一意な一時領域で分離する 4: 乱数の状態を戻し歌声だけを出力先へ置く]
+    #   処理: [1: Demucsを確認する 2: 一意な一時領域で分離する 3: 歌声だけを出力先へ置く]
     #   引数: [input_path: 分離する音声, output_path: 歌声の保存先]
     #   戻り値: []
     #   エラー: [Demucsが利用できない場合または歌声出力が一意でない場合に失敗する]
-    #   副作用: [output_pathへ分離した歌声を書き込む。Pythonの乱数の状態は呼び出し前に戻す]
+    #   副作用: [output_pathへ分離した歌声を書き込む]
     # }
     @classmethod
     def separate_vocals(cls, input_path: Path, output_path: Path) -> None:
@@ -125,19 +130,20 @@ class DemucsVocalSeparator:
         # 同名出力の並行実行でも既存ファイルを消さないよう親フォルダを用意する。
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with cls._AUDIO_SAVE_LOCK:
+            # 呼び出し元の乱数状態を退避し、分離中だけ固定の種で実行する(shifts のずらし量を同じ入力で一定にする)。
+            caller_random_state = random.getstate()
             # 前処理の保存フックを退避し、Demucs実行中だけPCM16対応の保存処理へ差し替える。
             original_save = demucs_audio.ta.save
-            random_state = random.getstate()
             demucs_audio.ta.save = partial(
                 cls._save_demucs_audio,
                 original_save=original_save,
             )
             try:
+                random.seed(DEMUCS_RANDOM_SEED)
                 with tempfile.TemporaryDirectory(
                     prefix=f".demucs-{output_path.stem}-",
                     dir=output_path.parent,
                 ) as temporary_output_dir:
-                    random.seed(cls.SHIFT_SEED)
                     demucs_separate.main(
                         [
                             "--two-stems=vocals",
@@ -156,4 +162,4 @@ class DemucsVocalSeparator:
                     vocal_candidates[0].replace(output_path)
             finally:
                 demucs_audio.ta.save = original_save
-                random.setstate(random_state)
+                random.setstate(caller_random_state)

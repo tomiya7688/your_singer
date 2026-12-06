@@ -120,6 +120,17 @@ class DiffSingerInitializationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             init.verify_dumped_config(plan, self.output, "job-1")
 
+    def test_verified_dumped_config_reports_the_mode_the_trainer_actually_used(self):
+        plan = self.prepare(self.fine_tune())
+        self.dump_config(f"finetune_enabled: true\nfinetune_ckpt_path: {self.weights}\n")
+        self.assertEqual(init.verify_dumped_config(plan, self.output, "job-1"), "fine_tune")
+        scratch_output = self.root / "job-scratch" / "trainer"
+        plan = init.prepare_initialization(self.scratch(), self.config, scratch_output, "job-1")
+        work = scratch_output / "checkpoints" / "job-1"
+        work.mkdir(parents=True)
+        (work / "config.yaml").write_text("finetune_enabled: false\nfinetune_ckpt_path: null\n")
+        self.assertEqual(init.verify_dumped_config(plan, scratch_output, "job-1"), "from_scratch")
+
     def test_from_scratch_dumped_config_must_not_enable_finetune(self):
         plan = self.prepare(self.scratch())
         self.dump_config("finetune_enabled: false\nfinetune_ckpt_path: null\n")
@@ -170,7 +181,9 @@ class DiffSingerInitializationTests(unittest.TestCase):
         with patch("your_singer_ml.diffsinger_training.run_reclaiming", side_effect=fake_run):
             result = diffsinger_training.train_diffsinger(payload)
         report = result["run_report"]
+        self.assertEqual(report["schema_version"], "2")
         self.assertEqual(report["resolved_mode"], "fine_tune")
+        self.assertEqual(report["observed_mode"], "fine_tune")
         self.assertEqual(report["seed"], 3)
         self.assertEqual(report["initialization_evidence"], "staged_before_launch")
         self.assertEqual(

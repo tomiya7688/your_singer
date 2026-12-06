@@ -285,3 +285,27 @@ Windowsの通常ユーザー領域を推奨し、実行ファイルのインス�
 7. **本物の歌唱・トーク生成音声の検証**で、指定した質感と出力形式の互換性を確認する。未実装Operationを含むModサンプルを成功実装として説明しない。
 
 関連する既存コード: `src/process/YourSinger.Process/processing/export/IModelExporter.cs`、`src/process/YourSinger.Process/processing/ml/bridge/MlWorkerClient.cs`。それらは参考にするが、学習戦略Registryが既に存在すると誤認しない。
+
+## 10. 組み込みの網羅検証（テストの範囲）
+
+組み込みの質感プリセットと学習戦略は、`tests/YourSinger.Process.Tests/BuiltInTrainingCoverageTests.cs` で全件を検証します。対象の一覧は `BuiltInTexturePresets.All` と各カタログの `CreateRegistry().Entries` から作るため、件数を手で持ちません。組み込みを追加すると、その分の検証行が自動で増えます。
+
+| 検証                                                                 | 質感プリセット（全件）                                                                                                                   | 学習戦略（歌唱・トーク全件）                                                                                                 |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 宣言の形式（`Parse` の往復で内容の hash が一致）                     | `TexturePresetValidator`                                                                                                                 | `TrainingStrategyValidator`                                                                                                  |
+| 登録と選択（組み込みとして登録、対応する target で `Select` できる） | する。状態は全件 `unsupported`（実現する工程が無いため）                                                                                 | 登録の状態は、必要な能力が実装済みか（`available` / `unsupported`）と一致                                                    |
+| 段の有向非巡回グラフ（DAG）                                          | 対象外                                                                                                                                   | 依存先の存在、循環なし、入力roleと出力typeの語彙、終端がverification_reportを作る、model_artifactを作る                      |
+| 参考区間の要件                                                       | `same_speaker_reference` を必要とする質感は、参考区間が無い・別話者の場合に計画器が `ArgumentException` で拒否する。同一話者なら受理する | 対象外                                                                                                                       |
+| 必須の能力タグ（`same_speaker_reference` 以外）                      | 候補の戦略が提供しない能力は、能力名を含む警告を出す（完全対応とみなさない）。拒否はしない                                               | 対象外                                                                                                                       |
+| 計画（データの対応）                                                 | 対象 target で計画を受理する                                                                                                             | 宣言の要件を満たす棚卸しで候補になる。要件を満たさない棚卸し・別の素材の棚卸しでは不採用になる。別の target では不採用になる |
+| 能力不足                                                             | 対象外                                                                                                                                   | 必要な能力が無い戦略は不採用にし、不足した能力名を理由に含める                                                               |
+| モード解決（`TrainingModeResolver`）                                 | 対象外                                                                                                                                   | 候補を受理し、工程数が一致する。実行できない場合は理由（`Rejected`）を必ず持つ                                               |
+
+**テストの限界（検証していない範囲）:**
+
+- 学習モデル・実音声・実際の学習と生成は対象外です。本物の歌唱・トーク生成音声での質感の検証は、ローカルでの確認が必要です（「未実施」）。
+- テストでは、戦略の宣言する能力を全て与えた登録簿も作ります。これは能力の実装を意味しません。能力を与えた場合の計画の構成だけを確認します。
+- `preset.json` の `required_capability_tags`（`same_speaker_reference` 以外: `controlled_f0`・`breath_control`・`tension_control`・`style_conditioning`）は、この版では提供する戦略がないため、拒否ではなく警告で示します。計画器の拒否へ変えると、既存の計画の検証と `classic_synthetic` などの候補が変わるため、変更は別の決定として扱います。
+- 工程の型は DAG の依存関係だけを検査します。前段の出力（`singing_base` など）を後段が使うかは、型のレベルではモデル化していません。
+- `TrainingModeResolver` は `TrainerOperations` に登録の無い工程を `not_applicable`（学習器を使わない工程）として扱い、実行可否を止めません。能力を与えた `singing_speech_timbre` は、学習器の無いモデル生成工程のまま実行可能と判定されます。この版では能力が実装されていないため到達しませんが、能力を実装に追加する前に、この扱いを決める必要があります。
+- `TrainingPreflightService` の計画呼び出しは、ワークスペースと永続化を要するため、この検証では直接呼びません。計画器の拒否（`ArgumentException`）がそのまま伝わることで代替します。

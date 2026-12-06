@@ -51,6 +51,10 @@ public sealed class SpeakerOverrideService(SpeakerAnalysisRepository repository)
             for (var i = 0; i < centroid.Length; i++) centroid[i] /= norm;
         var representatives = members.SelectMany(x => x.RepresentativeSegmentIds)
             .Distinct(StringComparer.Ordinal).ToArray();
+        // 統合対象の区間を記録し、再解析後も同じ区間の集まりとして統合を再現できるようにする。
+        var mergedSegmentIds = record.Assignments
+            .Where(x => x.SpeakerId == targetSpeakerId || ids.Contains(x.SpeakerId, StringComparer.Ordinal))
+            .Select(x => x.SegmentId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         foreach (var assignment in record.Assignments.Where(x => ids.Contains(x.SpeakerId, StringComparer.Ordinal)))
             assignment.SpeakerId = targetSpeakerId;
         foreach (var source in sources)
@@ -65,7 +69,12 @@ public sealed class SpeakerOverrideService(SpeakerAnalysisRepository repository)
         target.EmbeddingCentroid.Clear(); target.EmbeddingCentroid.AddRange(centroid);
         target.RepresentativeSegmentIds.Clear();
         target.RepresentativeSegmentIds.AddRange(representatives.Where(x => !record.ExcludedSegmentIds.Contains(x)).Take(3));
-        record.MergeHistory.Add(new SpeakerMergeRecord { TargetSpeakerId = targetSpeakerId, SourceSpeakerIds = [.. ids] });
+        record.MergeHistory.Add(new SpeakerMergeRecord
+        {
+            TargetSpeakerId = targetSpeakerId,
+            SourceSpeakerIds = [.. ids],
+            MergedSegmentIds = mergedSegmentIds
+        });
         RecalculateDurations(record, durations);
         await repository.SaveAsync(workspace, record, cancellationToken);
     }

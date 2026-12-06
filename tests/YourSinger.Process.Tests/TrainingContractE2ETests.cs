@@ -27,7 +27,7 @@ public sealed class TrainingContractE2ETests
         (trainer/'model.safetensors').write_bytes(b'weights')
         manifest=json.loads((dataset/'train_weights.json').read_text(encoding='utf-8'))
         digest=hashlib.sha256((dataset/'train_weights.json').read_bytes()).hexdigest()
-        report=dict(schema_version='1',job_id=payload['job_id'],resolved_mode=payload['resolved_training_mode'],seed=payload['seed'],
+        report=dict(schema_version='2',job_id=payload['job_id'],resolved_mode=payload['resolved_training_mode'],observed_mode=payload['resolved_training_mode'],seed=payload['seed'],
             trainer_exit_code=0,initialization_observed=None,
             artifacts=[dict(kind='model_weights',path='model.safetensors',sha256=hashlib.sha256(b'weights').hexdigest())],
             weight_sampling=dict(applied=True,sampler_version='weighted-bucket-v1',seed=payload['seed'],item_count=len(manifest['items']),

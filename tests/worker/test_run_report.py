@@ -22,8 +22,9 @@ class RunReportTests(unittest.TestCase):
         report = build_run_report(
             "job-1", "fine_tune", 7, 0, self.output, [("model_weights", self.weights)]
         )
-        self.assertEqual(report["schema_version"], "1")
+        self.assertEqual(report["schema_version"], "2")
         self.assertEqual(report["resolved_mode"], "fine_tune")
+        self.assertIsNone(report["observed_mode"])
         self.assertIsNone(report["initialization_observed"])
         self.assertEqual(
             report["artifacts"],
@@ -49,6 +50,34 @@ class RunReportTests(unittest.TestCase):
         outside.write_bytes(b"x")
         with self.assertRaises(ValueError):
             build_run_report("j", None, None, 0, self.output, [("w", outside)])
+
+    def test_observed_mode_is_recorded_separately_from_the_requested_mode(self):
+        # 要求したモードと、Trainerが実際に使ったモードを別の項目で残す。
+        report = build_run_report(
+            "job-1",
+            "fine_tune",
+            7,
+            0,
+            self.output,
+            [("model_weights", self.weights)],
+            observed_mode="from_scratch",
+        )
+        self.assertEqual(report["resolved_mode"], "fine_tune")
+        self.assertEqual(report["observed_mode"], "from_scratch")
+        saved = json.loads((self.output / "run_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["observed_mode"], "from_scratch")
+
+    def test_unknown_observed_mode_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_run_report(
+                "job-1",
+                "fine_tune",
+                7,
+                0,
+                self.output,
+                [("model_weights", self.weights)],
+                observed_mode="auto",
+            )
 
 
 if __name__ == "__main__":

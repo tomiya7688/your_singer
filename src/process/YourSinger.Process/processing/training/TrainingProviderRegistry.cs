@@ -112,12 +112,28 @@ public sealed class TrainingProviderRegistry
             : throw new InvalidOperationException($"Provider {providerId} {version} の内容が、ジョブの作成時と変わっているため再現できません。");
     }
 
-    // 実行直前に、登録後の改変(実行ファイル・資源の差し替え)を検出する。
+    // {
+    //   責務: [EnsureUnchanged: 実行直前に、登録後の改変・欠損(実行ファイル・資源・宣言)を検出して実行を拒否する]
+    //   引数: [entry: 登録済みのProvider]
+    //   処理: [1: 宣言・資源を再検証 2: 実行ファイルと資源のhashを登録時の値と比べる]
+    //   エラー: [欠損・改変・読めない場合に InvalidOperationException(黙って登録時の内容で続行しない)]
+    //   補足: [戻り値はない。成功時は何もしない]
+    // }
     public static void EnsureUnchanged(TrainingProviderEntry entry)
     {
-        var manifest = Path.Combine(entry.Root, "provider.json");
-        var resources = TrainingProviderValidator.VerifyResources(entry.Root, entry.Provider);
-        var hash = ComputeHash(File.ReadAllText(manifest), entry.EntryPath, resources);
+        string hash;
+        try
+        {
+            var manifest = Path.Combine(entry.Root, "provider.json");
+            var resources = TrainingProviderValidator.VerifyResources(entry.Root, entry.Provider);
+            hash = ComputeHash(File.ReadAllText(manifest), entry.EntryPath, resources);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            // 資源や実行ファイルの欠損・読込失敗も、改変と同じく実行を止める。
+            throw new InvalidOperationException(
+                $"Provider {entry.Provider.ProviderId} の実行ファイル・資源を確認できません: {exception.Message}", exception);
+        }
         if (hash != entry.Hash)
             throw new InvalidOperationException($"Provider {entry.Provider.ProviderId} の内容が登録後に変更されました。登録し直してください。");
     }

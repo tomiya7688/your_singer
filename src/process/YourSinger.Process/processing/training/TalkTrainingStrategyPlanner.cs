@@ -96,6 +96,9 @@ public sealed class TalkTrainingStrategyPlanner(TrainingStrategyRegistry strateg
             .OrderBy(x => x.FitOutcome == StrategyOutcome.Met ? 0 : 1)
             .ThenBy(x => x.Variant == "speech_teacher_based" ? 0 : 1)
             .ThenBy(x => order.GetValueOrDefault((x.Reference.StrategyId, x.Reference.Version), int.MaxValue))];
+        // 質感が必要とする能力を、候補の戦略が提供しない場合は完全対応とみなさないことを警告する。
+        var provided = candidates.SelectMany(x => strategies.Find(x.Reference.StrategyId, x.Reference.Version)?.Strategy.RequiredCapabilities ?? []);
+        warnings.AddRange(StrategyFitEvaluator.MissingRequiredTags(preset.Preset, provided).Select(tag => StrategyFitEvaluator.MissingTagWarning(preset.Preset, tag)));
         return new TalkTrainingPlan
         {
             SpeakerId = request.SpeakerId,

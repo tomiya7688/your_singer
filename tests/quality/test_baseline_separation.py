@@ -37,7 +37,10 @@ class BaselineSeparationTests(unittest.TestCase):
             {"ok": 3, "failed": 0, "not_run": 0, "digital_silence": 0, "failure_rate": 0.0},
             first["summary"],
         )
-        self.assertEqual(0, first["run"]["settings"]["shift_seed"])
+        self.assertEqual(
+            baseline_separation.vocal_separation.DEMUCS_RANDOM_SEED,
+            first["run"]["settings"]["shift_seed"],
+        )
         result = first["items"][0]["separation"]
         self.assertEqual(first["items"][0]["input_sha256"], result["output_sha256"])
         self.assertEqual(0.0, result["duration_difference_seconds"])

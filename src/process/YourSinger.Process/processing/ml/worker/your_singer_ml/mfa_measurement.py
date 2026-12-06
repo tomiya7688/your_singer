@@ -7,6 +7,8 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
+from .mfa_boundary_quality import build_verification_checks, phoneme_sequence_sha256
+
 MAX_ALIGNMENT_AUDIO_BYTES = 1024 * 1024 * 1024
 
 
@@ -57,6 +59,12 @@ class MfaMeasurementStore:
             "unobserved_intervals": self._find_gaps(intervals, duration_sec),
             "confidence_calibrated": False,
             "breath_classification_run": False,
+            # 歌詞由来の音素列とMFA境界の推定区分を結び、旧記録と区別できるようにする。
+            "phoneme_sha256": phoneme_sequence_sha256([timing["phoneme"] for timing in timings]),
+            "boundary_kind": "estimated",
+            "checks": build_verification_checks(
+                document, [timing["phoneme"] for timing in timings], duration_sec
+            ),
         }
         encoded = json.dumps(measurement, ensure_ascii=False, indent=2, allow_nan=False)
         self.root.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,6 @@
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -85,6 +87,67 @@ class ProcessTreeTests(unittest.TestCase):
             )
             self.assertEqual(record, dict(kind="timeout", message="理由"))
             self.assertFalse((Path(directory) / "out" / "result.json").exists())
+
+
+# 作業者(worker)の代わりに Trainer 相当を起動する補助プログラム。Trainer は孫(sleep相当)を起動し、
+# 自分・孫のPIDを書き出してから待ち続ける。作業者は run_reclaiming の戻りを待つだけで、外からSIGINT/SIGKILLされる。
+WORKER_HELPER = (
+    "import sys;from your_singer_ml import process_tree as pt;"
+    "pt.run_reclaiming([sys.executable,'-c',sys.argv[2],sys.argv[1]],timeout=None)"
+)
+TRAINER_WITH_GRANDCHILD = (
+    "import os,subprocess,sys,time;"
+    "c=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);"
+    "open(sys.argv[1],'w').write(f'{os.getpid()} {c.pid}');time.sleep(60)"
+)
+
+
+def wait_until_dead(pid: int, seconds: float = 5) -> bool:
+    deadline = time.monotonic() + seconds
+    while alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return not alive(pid)
+
+
+# {
+#   責務: [WorkerAbnormalExitTests: 作業者がキャンセル・異常終了したときにTrainerの子孫が残らないことを、実プロセスで確認する(POSIX専用)]
+#   補足: [Windowsの停止方式(taskkill /T・Job Object)は本環境では検証していない。ここはLinuxでのみ実行する]
+# }
+@unittest.skipIf(sys.platform == "win32", "Windowsの停止方式はこの環境では未検証(Linuxのみ実行)")
+class WorkerAbnormalExitTests(unittest.TestCase):
+    def start_worker(self, directory: str) -> tuple[subprocess.Popen, Path]:
+        pid_file = Path(directory) / "tree.pid"
+        worker = subprocess.Popen(
+            [sys.executable, "-c", WORKER_HELPER, str(pid_file), TRAINER_WITH_GRANDCHILD]
+        )
+        deadline = time.monotonic() + 10
+        while not pid_file.is_file() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(pid_file.is_file(), "Trainer相当の子プロセスが起動しませんでした")
+        return worker, pid_file
+
+    def test_cancellation_reclaims_the_trainer_and_its_grandchild(self):
+        # キャンセル(SIGINT → KeyboardInterrupt)は、子孫を停止してから作業者を終了させる。
+        with tempfile.TemporaryDirectory() as directory:
+            worker, pid_file = self.start_worker(directory)
+            trainer, grandchild = (int(x) for x in pid_file.read_text().split())
+            worker.send_signal(signal.SIGINT)
+            worker.wait(timeout=20)
+            self.assertNotEqual(worker.returncode, 0)
+            self.assertTrue(wait_until_dead(trainer), "キャンセル後にTrainerが残っています")
+            self.assertTrue(wait_until_dead(grandchild), "キャンセル後に孫プロセスが残っています")
+
+    def test_abnormal_worker_exit_reclaims_the_trainer(self):
+        # 作業者が強制終了(SIGKILL)されても、Trainer相当の子は残らない(Linuxの親死亡シグナルで回収)。
+        with tempfile.TemporaryDirectory() as directory:
+            worker, pid_file = self.start_worker(directory)
+            trainer, grandchild = (int(x) for x in pid_file.read_text().split())
+            worker.kill()
+            worker.wait(timeout=20)
+            self.assertTrue(wait_until_dead(trainer), "作業者の異常終了後にTrainerが残っています")
+            # 注意: 孫は Trainer 側の責務であり、作業者の強制終了では回収できない場合がある(既知の制約)。
+            if alive(grandchild):
+                os.kill(grandchild, signal.SIGKILL)
 
 
 if __name__ == "__main__":

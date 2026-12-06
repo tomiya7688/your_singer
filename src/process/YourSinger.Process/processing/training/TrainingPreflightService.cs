@@ -86,6 +86,25 @@ public sealed class TrainingPreflightService(
             throw new InvalidOperationException("解決済み計画の学習モードがジョブの指定と違います。Preflightをやり直してください。");
     }
 
+    // {
+    //   責務: [RequireProviderIntact: 解決済み計画が第三者Providerを使うとき、同じ内容のProviderが今も登録されていることを確認する]
+    //   処理: [1: 計画のProvider情報の完全性 2: 登録済みで同じhashか 3: 有効化されているか 4: 登録後にファイルが変更されていないか]
+    //   エラー: [Providerが削除・無効化・変更された場合に InvalidOperationException(別のレシピへ黙って再解決しない)]
+    //   補足: [Providerを使わない計画(組み込み戦略)では何もしない]
+    // }
+    public static void RequireProviderIntact(TrainingJobRecord job, TrainingProviderRegistry providers)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        var plan = job.ResolvedPlan;
+        if (plan?.ProviderId is null) return;
+        if (plan.ProviderVersion is null || plan.ProviderHash is null)
+            throw new InvalidOperationException("解決済み計画のProvider情報が不完全です。Preflightをやり直してください。");
+        var entry = providers.Resolve(plan.ProviderId, plan.ProviderVersion, plan.ProviderHash);
+        if (!entry.Enabled)
+            throw new InvalidOperationException($"Provider {plan.ProviderId} {plan.ProviderVersion} は有効化されていません。有効化してから学習を始めてください。");
+        TrainingProviderRegistry.EnsureUnchanged(entry);
+    }
+
     private (ResolverCandidate[] Candidates, string[] Reasons) TalkCandidates(
         TrainingJobRecord job, TrainingTextureRequest texture, SpeakerDataInventory inventory)
     {
@@ -110,13 +129,25 @@ public sealed class TrainingPreflightService(
 
     private static TrainingResolvedPlanRecord ToRecord(ResolvedTrainingPlan plan, string[] plannerReasons) => new()
     {
-        ManifestHash = plan.ManifestHash, InventoryRevision = plan.InventoryRevision, Executable = plan.Executable,
-        StrategyId = plan.Chosen?.Reference.StrategyId, StrategyVersion = plan.Chosen?.Reference.Version,
-        Variant = plan.Chosen?.Variant, ResolvedTrainingMode = plan.ResolvedTrainingMode,
+        ManifestHash = plan.ManifestHash,
+        InventoryRevision = plan.InventoryRevision,
+        Executable = plan.Executable,
+        StrategyId = plan.Chosen?.Reference.StrategyId,
+        StrategyVersion = plan.Chosen?.Reference.Version,
+        StrategyHash = plan.Chosen?.Reference.Hash,
+        ProviderId = plan.Chosen?.Reference.ProviderId,
+        ProviderVersion = plan.Chosen?.Reference.ProviderVersion,
+        ProviderHash = plan.Chosen?.Reference.ProviderHash,
+        SelectionReason = plan.Chosen is null ? null
+            : $"候補の順に検証し、最初に全工程が解決できた {plan.Chosen.Reference.StrategyId}@{plan.Chosen.Reference.Version} を選びました。",
+        Alternatives = [.. plan.Rejected.Select(r => new TrainingRejectedAlternativeRecord
+            { StrategyId = r.StrategyId, Version = r.Version, Reasons = [.. r.Reasons] })],
+        Variant = plan.Chosen?.Variant,
+        ResolvedTrainingMode = plan.ResolvedTrainingMode,
         Stages = [.. plan.Stages.Select(x => new TrainingResolvedStageRecord
         {
             StageId = x.StageId, OperationId = x.OperationId, Mode = x.Mode, Backend = x.Backend,
-            BackendRevision = x.BackendRevision, Initialization = x.Initialization
+            BackendRevision = x.BackendRevision, Initialization = x.Initialization, Device = x.Device
         })],
         Warnings = [.. plan.Warnings],
         // 実行できないとき: プランナーが不成立とした理由と、解決段階で止めた理由の両方を残す。

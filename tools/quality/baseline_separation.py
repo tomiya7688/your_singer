@@ -113,7 +113,7 @@ def _describe_run() -> dict:
         "settings": {
             "two_stems": "vocals",
             "device": _device(torch_version),
-            "shift_seed": vocal_separation.DemucsVocalSeparator.SHIFT_SEED,
+            "shift_seed": vocal_separation.DEMUCS_RANDOM_SEED,
         },
         "stages_not_run": list(NOT_RUN_STAGES),
     }
