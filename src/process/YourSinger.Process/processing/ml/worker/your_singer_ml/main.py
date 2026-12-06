@@ -39,6 +39,7 @@ COMMANDS = {
     "generate_phoneme_candidate": ("phoneme_supplement", "generate_phoneme_candidate"),
     "phoneme_supplement_preflight": ("runtime_preflight", "check_phoneme_supplement_runtime"),
     "review_transcript": ("transcript_correction", "review_transcript"),
+    "build_completion_dataset": ("completion_dataset", "build_completion_dataset_command"),
 }
 
 

@@ -162,7 +162,7 @@ confidenceには**生成候補の話者類似度**を記録する。これは推
 
 この節は、学習前処理として純粋関数で「区間の状態・重み・推定・除外」を決定的に作るエンジンの契約を書きます。
 実装は `src/process/YourSinger.Process/processing/ml/worker/your_singer_ml/completion_engine.py`、受け口は `src/data/YourSinger.Data/models/CompletionEngineManifest.cs` と `src/data/YourSinger.Data/processing/CompletionEngineManifestValidator.cs` です。
-上の `AutoCorrectionService`（v1-08.x）とは別経路で、現時点ではC#の学習入力からは呼び出していません。両者の統合は未実施です。
+上の `AutoCorrectionService`（v1-08.x）とは別経路です。worker の要求 `build_completion_dataset`（`completion_dataset.py`）から呼び出せます。C#の学習入力からの呼び出しと、既存の `AutoCorrectionService` との統合は未実施です。
 
 ### 入力と出力
 
