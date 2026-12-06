@@ -87,7 +87,8 @@
 - 実装: `vocal_separation.py` の `DemucsVocalSeparator.separate_vocals` が、分離の間だけ乱数の種を `DEMUCS_RANDOM_SEED`（230）に固定し、終了後（失敗時も）に呼び出し元の乱数状態を戻す。`shifts=1` と Demucs のモデル・回数は変えない。
 - 固定仕様: 乱数の種 230（worker の定数）。Demucs 4.0.1 の `shifts` はずらし量を Python の `random` で決めるため、この種で固定される。
 - 検証（本環境・Linux・偽のDemucs）: `tests/worker/test_vocal_separation.py` 5件。同じ入力の2回の出力が一致すること、呼び出し元の乱数状態が分離の前後（失敗時も）で変わらないこと、偽の出力が乱数に依存すること（試験の有効性）、種の定数。種の固定行を外すと同一入力の試験が失敗することを確認した。
-- 未実施: 実 Demucs を公開合成素材3件で実行し、出力hashが種を固定した Baseline と一致すること。本環境には torch と demucs が無く、実行していない。この完了条件は未達。
+- 実 Demucs での確認（本環境・Linux・CPU）: torch 2.15.0 と demucs 4.0.1 を仮想環境（`artifacts/demucs-venv`、Git無視）へ導入した。重みは公式の `adefossez/HTDemucs`（955717e8）を Hugging Face から取得し、demucs の HTDemucs へ読み込んだ。公開の合成音声（440Hz 正弦波＋乱数ノイズ、3秒、ステレオ）1件を `separate_vocals` で2回分離し、出力のSHA-256が一致した（`MATCH`）。
+- 未実施（この完了条件は未達）: 公開合成素材3件での確認、種を固定した Baseline の hash との一致。Hugging Face 上の重みは配布条件が明確でないため、ローカル検証にだけ使い、配布物には含めない。
 - 非目標: `shifts` の回数、モデル、分離品質の変更。
 
 ### #119 Q02 前処理を素材条件で分岐しRaw/分離/軽整音の複数候補を生成する
