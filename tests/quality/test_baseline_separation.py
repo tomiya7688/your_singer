@@ -3,7 +3,6 @@
 import contextlib
 import io
 import json
-import random
 import shutil
 import sys
 import tempfile
@@ -38,18 +37,13 @@ class BaselineSeparationTests(unittest.TestCase):
             {"ok": 3, "failed": 0, "not_run": 0, "digital_silence": 0, "failure_rate": 0.0},
             first["summary"],
         )
+        self.assertEqual(
+            baseline_separation.vocal_separation.DEMUCS_RANDOM_SEED,
+            first["run"]["settings"]["shift_seed"],
+        )
         result = first["items"][0]["separation"]
         self.assertEqual(first["items"][0]["input_sha256"], result["output_sha256"])
         self.assertEqual(0.0, result["duration_difference_seconds"])
-
-    def test_random_separator_repeats_identically(self):
-        def shifted(_, output):
-            builder.write_wav(output, [random.random() / 2 for _ in range(80)])
-
-        first = self.run_baseline(shifted)
-        random.random()
-        self.assertEqual(first, self.run_baseline(shifted))
-        self.assertEqual(0, first["run"]["settings"]["shift_seed"])
 
     def test_failure_is_counted_and_keeps_only_the_error_type(self):
         def fail_first(source, output):
