@@ -172,4 +172,7 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 - 能力フラグ（設定）を立てるだけでは対応済みになりません。必須 submodel が揃うまで `Supported` は false です。
 - Recipe 全体の `Hash` は、質感・戦略・工程・未提供項目のいずれかが変わると変わります。古典的な合成型と自然型は別の hash になります。
 
+- 学習開始の関所として `SingingRecipeGate.RequireSupported` を置きます。未対応の Recipe は警告付きで通さず、停止理由を含む例外で止めます。
+- 未接続: 計画候補（`SingingPlanCandidate`）から `ResolverCandidate` への変換は本番コードに無く、関所はまだ学習の起動経路から呼ばれていません。この接続が次の作業です。
+
 未実施: Recipe の実学習・品質評価、GPUでの submodel 実体の検証は対象外です（構成と対応可否のみ）。

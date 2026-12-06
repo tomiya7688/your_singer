@@ -123,4 +123,23 @@ public sealed class SingingRecipeTests
     {
         Assert.Throws<ArgumentNullException>(() => SingingRecipeResolver.Resolve(null!, null!, []));
     }
+    [Fact]
+    public void Gate_RefusesUnsupportedRecipe_WithJapaneseReasons()
+    {
+        var recipe = Recipes("builtin.natural", WithEncoderAndExpression).First();
+
+        var error = Assert.Throws<InvalidOperationException>(() => SingingRecipeGate.RequireSupported(recipe));
+        Assert.Contains("未対応のため学習を開始しません", error.Message);
+        Assert.Contains("submodel", error.Message);
+    }
+
+    [Fact]
+    public void Gate_AllowsSupportedRecipe()
+    {
+        var recipe = Recipes("builtin.natural", WithEncoderAndExpression,
+            new HashSet<string>(["acoustic", "duration", "vocoder"])).First();
+        Assert.True(recipe.Supported);
+
+        SingingRecipeGate.RequireSupported(recipe);
+    }
 }
