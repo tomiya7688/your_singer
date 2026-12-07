@@ -174,6 +174,8 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 
 - 学習開始の関所として `SingingRecipeGate.RequireSupported` を置きます。未対応の Recipe は警告付きで通さず、停止理由を含む例外で止めます。
 - 計画から解決器への橋渡し: `SingingResolverBridge.Prepare`（`processing/training/SingingResolverBridge.cs`）は、候補ごとの Recipe を作り、対応済みの候補だけを `ModeResolutionRequest` に入れます。未対応の候補は解決器へ渡さず、停止理由つきで返します。未対応の候補が残っても、解決器が黙って別の候補へ切り替えることはありません。全候補が未対応なら、解決結果は実行不可になります。
-- 未接続: 学習の起動経路（`TrainingExecutionService` 側）から `SingingResolverBridge.Prepare` と `SingingRecipeGate` をまだ呼んでいません。この接続が次の作業です。
+- 学習の起動経路への接続: 歌唱の Preflight（`TrainingPreflightService.SingingCandidates`）は、候補ごとの学習Recipeを作り、未対応の候補を解決器へ渡しません。未対応の理由（不足submodelなど）は計画の停止理由として残り、学習は始まりません。
+- 現状の帰結: Preflight は歌唱の必須submodel（acoustic・duration・vocoder）を環境に持たないため、歌唱の学習は今のところ対応済みにならず、開始されません。これは #88 の「未対応構成を学習開始前に止める」「不足能力を隠さない」に沿った意図どおりの挙動です。必須submodelを環境から渡す仕組みができるまで、歌唱の学習は動きません。
+- 残件: 環境から必須submodelを渡す仕組み（Preflight・UIで検出して渡す）。
 
 未実施: Recipe の実学習・品質評価、GPUでの submodel 実体の検証は対象外です（構成と対応可否のみ）。

@@ -119,8 +119,18 @@ public sealed class TrainingPreflightService(
     {
         var plan = singing.Plan(new SingingPlanRequest(job.SpeakerId, PresetId(texture), texture.PresetVersion, inventory,
             [.. texture.ReferenceSegmentIds.Select(x => new SingingReferenceSegment(x, job.SpeakerId))]));
-        return ([.. plan.Candidates.Select(ResolverCandidate.From)],
-            [.. plan.Rejected.SelectMany(r => r.Reasons.Select(reason => $"{r.StrategyId}: {reason}"))]);
+        // 未対応の学習Recipeは解決器へ渡さず、停止理由として残す(黙って別の候補へ切り替えない)。
+        var recipes = singing.RecipesFor(plan);
+        var candidates = new List<ResolverCandidate>();
+        var reasons = new List<string>(plan.Rejected.SelectMany(r => r.Reasons.Select(reason => $"{r.StrategyId}: {reason}")));
+        for (var i = 0; i < plan.Candidates.Count; i++)
+        {
+            if (recipes[i].Supported)
+                candidates.Add(ResolverCandidate.From(plan.Candidates[i]));
+            else
+                reasons.Add($"{recipes[i].RecipeId}: {string.Join(" / ", recipes[i].BlockingReasons)}");
+        }
+        return ([.. candidates], [.. reasons]);
     }
 
     // ジョブの質感は "natural" のように短い名前で保存されることがあるため、組み込みIDへ正規化する。
