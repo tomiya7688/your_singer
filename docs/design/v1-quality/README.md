@@ -42,6 +42,7 @@
 5. [Issue一覧と依存順](implementation-plan.md)
 6. [正解付き評価データの形式と分割の検証](gold-set.md)
 7. [現行単一路線のBaseline評価](baseline-evaluation.md)
+8. [第2音声分離モデルの候補と配布条件](separation-model-candidates.md)
 
 ## 既存の実装契約との関係
 
