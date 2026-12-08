@@ -74,7 +74,7 @@ python tools/quality/baseline_separation.py artifacts/quality/public-synthetic/m
 
 分離音声の保存先が評価音声と同じパスになる場合は、何も書かずに終了します。非公開素材のパスを表示しないように、分離中の標準出力と標準エラーは捨て、失敗は例外の型だけを残します。
 
-Demucsは既定で入力をPythonの乱数でずらします。Baselineはitemごとに乱数の種を固定し、`run`の`settings.shift_seed`に残します。現行workerは種を固定していないため、workerの出力は実行のたびに変わります。
+Demucsは既定で入力をPythonの乱数でずらします。workerは分離中だけ乱数の種を固定し、呼び出し元の乱数の状態は戻すため、同じ入力と実行環境では出力が一致します([測定記録](../../verification/2026-12-05-separation-seed.md))。Baselineはworkerが使う種を`run`の`settings.shift_seed`に残します。
 
 ## 未実行
 

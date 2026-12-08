@@ -190,12 +190,13 @@ public sealed class TrainingPreflightServiceTests
     [Fact]
     public async Task SingingJob_UsesTheSingingPlanner_AndTheTargetStaysSinging()
     {
+        // 必須submodel(acoustic・duration・vocoder)は Preflight の環境に無いため、歌唱の学習は対応済みにならず始めない。
         using var project = new TestProject();
         await Store(project, Job(TrainingTarget.Singing, TrainingMode.FromScratch));
         var record = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(0, 3000), Ready, TestProject.Token);
-        Assert.True(record.Executable);
-        Assert.Equal(BuiltInSingingStrategies.SingingTeacherId, record.StrategyId);
-        Assert.Equal("from_scratch", record.ResolvedTrainingMode);
+        Assert.False(record.Executable);
+        Assert.Null(record.StrategyId);
+        Assert.Contains(record.StopReasons, x => x.Contains("submodel") && x.Contains("duration"));
     }
 
     [Fact]

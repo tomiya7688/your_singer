@@ -111,3 +111,24 @@ public static class SingingRecipeResolver
     private static string Sha256(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }
+
+// {
+//   "責務": {"SingingRecipeGate": "学習を開始する前に、Recipeが対応済みかを確認して未対応なら止める"}
+// }
+public static class SingingRecipeGate
+{
+    // {
+    //   "責務": {"RequireSupported": "対応済みのRecipeだけを学習開始へ通す"},
+    //   "引数": {"recipe": "確認する学習Recipe"},
+    //   "副作用": ["なし"],
+    //   "エラー": {"InvalidOperationException": "Supported が false。停止理由を日本語で含む"},
+    //   "補足": ["未対応を警告だけで通さない。設定のスイッチだけでは対応済みにならない(Resolverの判定を使う)"]
+    // }
+    public static void RequireSupported(SingingRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (recipe.Supported) return;
+        throw new InvalidOperationException(
+            $"この学習Recipe（{recipe.RecipeId}）は未対応のため学習を開始しません: {string.Join(" / ", recipe.BlockingReasons)}");
+    }
+}
