@@ -200,6 +200,31 @@ public sealed class TrainingPreflightServiceTests
     }
 
     [Fact]
+    public async Task SingingJob_WithEverySubmodelProvidedByTheEnvironment_NoLongerStopsForSubmodels()
+    {
+        // 環境が acoustic・duration・vocoder を実際に提供すれば、submodel を理由とする停止は消える。
+        using var project = new TestProject();
+        await Store(project, Job(TrainingTarget.Singing, TrainingMode.FromScratch));
+        var provided = new HashSet<string>(["acoustic", "duration", "vocoder"], StringComparer.Ordinal);
+        var environment = new PreflightEnvironment(Ready.Hardware, Ready.Checkpoints, provided);
+        var record = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(0, 3000), environment, TestProject.Token);
+        Assert.DoesNotContain(record.StopReasons, x => x.Contains("submodel"));
+    }
+
+    [Fact]
+    public async Task SingingJob_WithOnlyPartialSubmodels_StillReportsTheMissingOne()
+    {
+        // duration だけ欠けた環境では、欠けた submodel の名前を停止理由として残す(隠さない)。
+        using var project = new TestProject();
+        await Store(project, Job(TrainingTarget.Singing, TrainingMode.FromScratch));
+        var provided = new HashSet<string>(["acoustic", "vocoder"], StringComparer.Ordinal);
+        var environment = new PreflightEnvironment(Ready.Hardware, Ready.Checkpoints, provided);
+        var record = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(0, 3000), environment, TestProject.Token);
+        Assert.False(record.Executable);
+        Assert.Contains(record.StopReasons, x => x.Contains("submodel") && x.Contains("duration"));
+    }
+
+    [Fact]
     public void TrainerGate_StopsUnresolvedNotExecutableAndInconsistentPlans()
     {
         var job = Job(TrainingTarget.Talk, TrainingMode.FineTune);
