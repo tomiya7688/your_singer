@@ -51,7 +51,7 @@ Claude Code、Codex、ChatGPT、Copilotと人が共有する正本です。製�
 | 対象の実装・テストを探す                       | [ys-context](.agents/skills/ys-context/SKILL.md)と[作業別の確認先](dev-guidelines/context-map.md)の該当行                                     |
 | 作業開始・検証・レビュー・コミット・PR/マージ  | [作業フロー](dev-guidelines/workflow.md)の該当工程                                                                                            |
 | Python・.NET・ML・配布ビルドを実行する         | [実行環境](dev-guidelines/execution.md)                                                                                                       |
-| 「次」「続けて」・担当交代・中断               | [引き継ぎ](dev-guidelines/handoff.md)と対象Issue/PRの最新記録                                                                                 |
+| 「次」「続けて」・担当交代・中断               | [一括作業](.claude/skills/ys-batch/SKILL.md)、[引き継ぎ](dev-guidelines/handoff.md)と対象Issue/PRの最新記録                                   |
 | 指示やskillを追加・整理する                    | [保守方針と参照元](dev-guidelines/context-maintenance.md)                                                                                     |
 | 検証・完了条件・依存方向を確認する             | [ハーネス・ループ・グラフ整備](docs/ENGINEERING.md)                                                                                           |
 | 無料モデルの追加レビューを使う                 | [Qwen Code・無料モデルの運用](QWEN.md)。CLI操作・証跡の正本はローカルの`E:/projects/REVIEW_OPERATIONS.md`と`E:/projects/EXTRA_FREE_REVIEW.md` |
