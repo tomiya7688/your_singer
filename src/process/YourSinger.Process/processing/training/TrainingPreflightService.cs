@@ -4,8 +4,16 @@ using YourSinger.Data.Repositories;
 
 namespace YourSinger.Process.Processing.Training;
 
-// Preflight が参照する実行環境(GPU と、初期重みとして使える既存ファイル)。呼び出し側が実測して渡す。
-public sealed record PreflightEnvironment(HardwareInfo Hardware, IReadOnlyList<ResolverCheckpoint> Checkpoints);
+// {
+//   責務: [PreflightEnvironment: Preflight が参照する実行環境(GPU・初期重み・提供済みの歌唱 submodel)を運ぶ]
+//   フィールド: [Hardware: GPUとVRAM / Checkpoints: 初期重みとして使える既存ファイル / ProvidedSingingSubmodels: 環境が実際に提供する歌唱 submodel。null なら組み込み既定(BuiltInSingingStrategies.AvailableSubmodels)]
+//   補足: [
+//     ProvidedSingingSubmodels は呼び出し側が実測した値だけを渡す。設定ファイルのスイッチで提供済みにしない。
+//     提供されていない必須 submodel がある歌唱計画は、学習を始めない理由として残る。
+//   ]
+// }
+public sealed record PreflightEnvironment(
+    HardwareInfo Hardware, IReadOnlyList<ResolverCheckpoint> Checkpoints, IReadOnlySet<string>? ProvidedSingingSubmodels = null);
 
 // {
 //   責務: [TrainingPreflightService: ジョブの目的・質感・棚卸しから学習計画を解決し、結果をジョブに固定する]
@@ -42,7 +50,9 @@ public sealed class TrainingPreflightService(
 
         var target = job.Target == TrainingTarget.Talk ? "talk" : "singing";
         var texture = job.RequestedTexture!;
-        var (candidates, plannerReasons) = target == "talk" ? TalkCandidates(job, texture, inventory) : SingingCandidates(job, texture, inventory);
+        var (candidates, plannerReasons) = target == "talk"
+            ? TalkCandidates(job, texture, inventory)
+            : SingingCandidates(job, texture, inventory, environment.ProvidedSingingSubmodels);
         var resolved = TrainingModeResolver.Resolve(new ModeResolutionRequest(
             target, job.SpeakerId, texture, inventory, job.RequestedTrainingMode!.Value, candidates,
             environment.Hardware, environment.Checkpoints, job.Seed));
@@ -114,11 +124,17 @@ public sealed class TrainingPreflightService(
             [.. plan.Rejected.SelectMany(r => r.Reasons.Select(reason => $"{r.StrategyId}: {reason}"))]);
     }
 
+    // {
+    //   責務: [SingingCandidates: 歌唱の計画候補のうち、環境が提供する submodel で対応済みのものだけを解決器へ渡す]
+    //   引数: [job: 対象ジョブ / texture: 目標質感 / inventory: 棚卸し / providedSubmodels: 環境が提供する submodel。null なら組み込み既定]
+    //   戻り値: [候補と、解決器へ渡さなかった候補の停止理由]
+    // }
     private (ResolverCandidate[] Candidates, string[] Reasons) SingingCandidates(
-        TrainingJobRecord job, TrainingTextureRequest texture, SpeakerDataInventory inventory)
+        TrainingJobRecord job, TrainingTextureRequest texture, SpeakerDataInventory inventory,
+        IReadOnlySet<string>? providedSubmodels)
     {
         var plan = singing.Plan(new SingingPlanRequest(job.SpeakerId, PresetId(texture), texture.PresetVersion, inventory,
-            [.. texture.ReferenceSegmentIds.Select(x => new SingingReferenceSegment(x, job.SpeakerId))]));
+            [.. texture.ReferenceSegmentIds.Select(x => new SingingReferenceSegment(x, job.SpeakerId))], providedSubmodels));
         // 未対応の学習Recipeは解決器へ渡さず、停止理由として残す(黙って別の候補へ切り替えない)。
         var recipes = singing.RecipesFor(plan);
         var candidates = new List<ResolverCandidate>();
