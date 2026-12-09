@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .diffsinger_device import resolve_accelerator, write_device_overlay
 from .diffsinger_initialization import (
     collect_checkpoints,
     prepare_initialization,
@@ -124,9 +125,15 @@ def _run_training(
         shutil.copytree(configs, output_dir / "configs", dirs_exist_ok=True)
     # 重み付きサンプラーの使用記録は出力先へ書く(音響とDurationの学習で出力先が異なるため、入口へ明示する)。
     environment["YOURSINGER_WEIGHT_REPORT"] = str(output_dir / "weight_sampling.json")
+    # GPUがあればGPU、無ければCPUで学習する。要求(payloadのaccelerator)が無ければ auto。
+    # 精度とデバイスは選んだ方に合わせて overlay で固定する(公式の既定の16-mixedはCPUで使えないため)。
+    accelerator = resolve_accelerator(str(payload.get("accelerator") or "auto"), trainer_python, environment)
+    device_overlay = write_device_overlay(
+        plan.overlay_path if plan else config_path, accelerator, output_dir
+    )
     train_arguments = [
         "--config",
-        str(plan.overlay_path if plan else config_path),
+        str(device_overlay),
         "--exp_name",
         exp_name,
         "--reset",
@@ -170,6 +177,7 @@ def _run_training(
 
     result = {
         "exit_code": completed.returncode,
+        "accelerator": accelerator,
         "log_path": str(log_path),
         "trainer_root": str(trainer_root),
         "config_path": str(config_path),
