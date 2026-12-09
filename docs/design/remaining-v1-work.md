@@ -17,6 +17,7 @@
 ### #11 歌唱モデル生成・Exporter
 
 - 残作業: 公式 binarization が `AP`/`SP` の音素被覆検査で失敗(2区間で実測、2026-10-25)。無音・息の根拠ある検出とラベル付け、未知区間の拒否の設計。その後に GPU学習、ONNX出力、OpenUtau レンダリング、weight付き学習、新規学習。未達の完了条件: OpenUtau導入と実レンダリング成功。
+- Exporter: `character.txt`（声庫検出用）とUTF-8宣言を出力し、Validatorで検査します。OpenUtau実機の導入・レンダリングは未確認です。
 - 依存: #6, #8, #9, #10、測定記録の接続 #61。根拠docs: `docs/model-outputs.md`、`docs/diffsinger-acoustic-input.md`、`docs/forced-alignment.md`、`docs/implementation-v1-10.md`。
 - 着手可否: 先行待ち(#61 / PR #68。AP/SP を担当するIssueは本文になし)。
 
@@ -64,6 +65,6 @@
 
 ### #75 生成会話の少数観測補助の確認
 
-- 残作業: (1) `phoneme_supplement.py` の `_phones` が無声化母音 `I/U` を `i/u` として扱うか確認し、必要なら統一。(2) 生成候補の再検証に自動補正の前後どちらの観測を使うか確認し、仕様に明記。いずれも回帰テストを先に書く。
+- 残作業: なし(実装と回帰テストで対応)。無声化母音 `I/U` は `i/u` にまとめ、生成候補の再検証は自動補正前の観測データを使う。規則は `docs/phoneme-supplements.md`。実モデルでの合成・再認識は未確認。
 - 依存: Refs #9, #66, #43。根拠docs: `docs/implementation-v1-08.md`、`docs/phoneme-supplements.md`。
-- 着手可否: 着手可(補正前後の判断は仕様決定が必要)。
+- 着手可否: 対応済み。

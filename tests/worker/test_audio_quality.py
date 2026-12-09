@@ -43,9 +43,7 @@ class AudioQualityInputTests(unittest.TestCase):
                 return_value=ffmpeg_result,
             ) as run_ffmpeg,
         ):
-            stats = audio_quality.AudioQualityAnalyzer._read_wave_stats(
-                Path("private-input.mp3")
-            )
+            stats = audio_quality.AudioQualityAnalyzer._read_wave_stats(Path("private-input.mp3"))
 
         self.assertAlmostEqual(stats.duration_sec, 0.01)
         self.assertGreater(stats.rms, 0.0)
@@ -55,3 +53,44 @@ class AudioQualityInputTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# {
+#   責務: [AudioQualityEnergyRatioTests: 分離後のRMS比を伴奏残存と区別して保存することを合成WAVで確認する]
+#   処理: [1: 原音と分離音をPCM16の合成WAVで作る 2: 旧キーを保ったまま残留エネルギー比が別キーに出ることを確認する]
+# }
+class AudioQualityEnergyRatioTests(unittest.TestCase):
+    # {
+    #   責務: [test_separated_energy_ratio_is_kept_apart_from_music_residual: 分離音のエネルギー比が伴奏残存として出力されないことを確認する]
+    #   処理: [1: 原音の半分の振幅の分離音を作る 2: separated_energy_ratio と旧キー music_leak が同じ値になり、music_residual が無いことを確認する]
+    #   戻り値: []
+    # }
+    def test_separated_energy_ratio_is_kept_apart_from_music_residual(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = root / "raw.wav"
+            separated = root / "separated.wav"
+            cleaned = root / "cleaned.wav"
+            _write_pcm16_wav(raw, 1000)
+            _write_pcm16_wav(separated, 500)
+            _write_pcm16_wav(cleaned, 500)
+            quality = audio_quality.AudioQualityAnalyzer.analyze(raw, separated, cleaned)
+
+        self.assertAlmostEqual(quality["separated_energy_ratio"], 0.5, places=3)
+        self.assertEqual(quality["music_leak"], quality["separated_energy_ratio"])
+        self.assertNotIn("music_residual", quality)
+
+
+# {
+#   責務: [_write_pcm16_wav: 一定振幅のモノラルPCM16 WAVを合成して書く]
+#   引数: [path: 保存先, amplitude: 振幅]
+#   副作用: [pathへWAVを書き込む]
+# }
+def _write_pcm16_wav(path: Path, amplitude: int) -> None:
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16000)
+        wav.writeframes(array.array("h", [amplitude] * 16000).tobytes())

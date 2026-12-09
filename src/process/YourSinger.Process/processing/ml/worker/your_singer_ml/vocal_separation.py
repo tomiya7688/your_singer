@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import random
+import re
 import tempfile
 import threading
 import wave
@@ -19,8 +21,43 @@ from pathlib import Path
 #     2: 一時出力先を使い、完成した歌声ファイルだけを公開する
 #   ]
 # }
+# {
+#   責務: [DEMUCS_RANDOM_SEED: Demucs分離中に使う乱数の種(shifts=1 のずらし量を同じ入力で固定する)]
+#   処理: [分離の直前に種を設定し、終了後に呼び出し元の乱数状態へ戻す]
+#   補足: [Demucsのshiftsはpythonのrandomでずらし量を決めるため、種を固定しないと同じ入力でも出力が変わる(#230)]
+# }
+DEMUCS_RANDOM_SEED = 230
+
+
 class DemucsVocalSeparator:
+    MODEL_NAME = "htdemucs"
     _AUDIO_SAVE_LOCK = threading.Lock()
+
+    # {
+    #   "責務": "model_info: 使う分離モデルの名前と、導入済みパッケージが指定する版を返す",
+    #   "処理": ["1: Demucsの版と同梱のモデル定義を読む", "2: 重みのsignatureとchecksumを版にする", "3: 読めない場合は版を不明にする"],
+    #   "引数": [],
+    #   "戻り値": ["info: model_idとmodel_revision(不明ならNone)"]
+    # }
+    @classmethod
+    def model_info(cls) -> dict:
+        try:
+            import demucs
+
+            remote = Path(demucs.__file__).parent / "remote"
+            definition = (remote / f"{cls.MODEL_NAME}.yaml").read_text(encoding="utf-8")
+            files = (remote / "files.txt").read_text(encoding="utf-8").split()
+            # 定義が挙げる重みは、取得時にファイル名のchecksumと照合される。
+            weights = [
+                name.removesuffix(".th")
+                for signature in re.findall(r"'([0-9a-f]{8})'", definition)
+                for name in files
+                if name.startswith(f"{signature}-")
+            ]
+            revision = f"demucs-{demucs.__version__}:{'+'.join(weights)}" if weights else None
+        except (ImportError, OSError, AttributeError, UnicodeError):
+            revision = None
+        return {"model_id": cls.MODEL_NAME, "model_revision": revision}
 
     # {
     #   責務: [_save_demucs_audio: Demucs出力をPCM16 WAVまたは元の保存関数へ渡す]
@@ -93,6 +130,8 @@ class DemucsVocalSeparator:
         # 同名出力の並行実行でも既存ファイルを消さないよう親フォルダを用意する。
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with cls._AUDIO_SAVE_LOCK:
+            # 呼び出し元の乱数状態を退避し、分離中だけ固定の種で実行する(shifts のずらし量を同じ入力で一定にする)。
+            caller_random_state = random.getstate()
             # 前処理の保存フックを退避し、Demucs実行中だけPCM16対応の保存処理へ差し替える。
             original_save = demucs_audio.ta.save
             demucs_audio.ta.save = partial(
@@ -100,6 +139,7 @@ class DemucsVocalSeparator:
                 original_save=original_save,
             )
             try:
+                random.seed(DEMUCS_RANDOM_SEED)
                 with tempfile.TemporaryDirectory(
                     prefix=f".demucs-{output_path.stem}-",
                     dir=output_path.parent,
@@ -107,16 +147,14 @@ class DemucsVocalSeparator:
                     demucs_separate.main(
                         [
                             "--two-stems=vocals",
-                            "--name=htdemucs",
+                            f"--name={cls.MODEL_NAME}",
                             "--out",
                             temporary_output_dir,
                             str(input_path),
                         ]
                     )
 
-                    vocal_candidates = list(
-                        Path(temporary_output_dir).glob("*/**/vocals.wav")
-                    )
+                    vocal_candidates = list(Path(temporary_output_dir).glob("*/**/vocals.wav"))
                     if len(vocal_candidates) != 1:
                         raise RuntimeError("Demucsは歌声ファイルを1件だけ生成する必要があります。")
 
@@ -124,3 +162,4 @@ class DemucsVocalSeparator:
                     vocal_candidates[0].replace(output_path)
             finally:
                 demucs_audio.ta.save = original_save
+                random.setstate(caller_random_state)

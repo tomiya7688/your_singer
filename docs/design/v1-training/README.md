@@ -75,5 +75,6 @@ Data Layer（project workspace内への永続化）
 13. [学習モード・Trainer統合](training-modes-and-backends.md)
 14. [検証・完成判定](verification-and-release.md)
 15. [実装Issueの依存順](implementation-plan.md)
+16. [感情による声の切り替え(トーク・歌唱)](emotion-expression.md)
 
 実行・レビュー手順は `AGENTS.md`、`dev-guidelines/workflow.md`、`tools/dev/check.ps1` を正とする。

@@ -46,6 +46,16 @@ public sealed class SingingTrainingPlan
 public sealed class SingingTrainingStrategyPlanner(TrainingStrategyRegistry strategies, TexturePresetRegistry presets)
 {
     // {
+    //   "責務": {"RecipesFor": "計画の各候補を学習Recipeにし、対応済みかを確認できる形で返す"},
+    //   "引数": {"plan": "この計画器が作った計画"},
+    //   "戻り値": {"recipes": "候補と同じ順の学習Recipe"},
+    //   "副作用": ["なし"],
+    //   "エラー": {"InvalidOperationException": "計画の質感・戦略が登録簿に無い場合"}
+    // }
+    public IReadOnlyList<SingingRecipe> RecipesFor(SingingTrainingPlan plan) =>
+        SingingRecipeResolver.ResolvePlan(plan, presets, strategies);
+
+    // {
     //   責務: [Plan: 話者・質感・棚卸し・参考区間を検証し、成立する歌唱学習の候補と、不成立の理由を返す]
     //   引数: [request: 話者・質感・棚卸し・参考区間・提供済み submodel]
     //   戻り値: [plan: 候補(空もありうる)・不成立の理由・警告]
@@ -86,11 +96,19 @@ public sealed class SingingTrainingStrategyPlanner(TrainingStrategyRegistry stra
             .OrderBy(x => x.FitOutcome == StrategyOutcome.Met ? 0 : 1)
             .ThenBy(x => x.Variant == "singing_teacher_based" ? 0 : 1)
             .ThenBy(x => order.GetValueOrDefault((x.Reference.StrategyId, x.Reference.Version), int.MaxValue))];
+        // 質感が必要とする能力を、候補の戦略が提供しない場合は完全対応とみなさないことを警告する。
+        var provided = candidates.SelectMany(x => strategies.Find(x.Reference.StrategyId, x.Reference.Version)?.Strategy.RequiredCapabilities ?? []);
+        warnings.AddRange(StrategyFitEvaluator.MissingRequiredTags(preset.Preset, provided).Select(tag => StrategyFitEvaluator.MissingTagWarning(preset.Preset, tag)));
         return new SingingTrainingPlan
         {
-            SpeakerId = request.SpeakerId, PresetId = preset.Preset.PresetId, PresetVersion = preset.Preset.Version,
-            PresetStatus = preset.Status, InventoryRevision = request.Inventory.InventoryRevision,
-            Candidates = candidates, Rejected = rejected, Warnings = warnings
+            SpeakerId = request.SpeakerId,
+            PresetId = preset.Preset.PresetId,
+            PresetVersion = preset.Preset.Version,
+            PresetStatus = preset.Status,
+            InventoryRevision = request.Inventory.InventoryRevision,
+            Candidates = candidates,
+            Rejected = rejected,
+            Warnings = warnings
         };
     }
 

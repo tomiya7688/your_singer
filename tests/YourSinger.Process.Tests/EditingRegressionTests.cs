@@ -178,11 +178,24 @@ public sealed class EditingRegressionTests
         Assert.All(retry.Jobs, x => Assert.False(x.AutoCorrectionEnabled));
     }
 
+    // {
+    //   責務: [MeasuredZeroSegment: 信頼度0を測定済みとして持つ区間を作る(測定済み0だけが自動除外される)]
+    //   引数: [p: テスト用プロジェクト, id: 区間ID]
+    //   戻り値: [測定済みの信頼度0の区間]
+    // }
+    private static UniversalVoiceSegment MeasuredZeroSegment(TestProject p, string id)
+    {
+        var segment = p.Segment(id, confidence: 0);
+        segment.AsrConfidenceStatus = ConfidenceStatus.Measured;
+        segment.AlignmentConfidenceStatus = ConfidenceStatus.Measured;
+        return segment;
+    }
+
     [Fact]
     public async Task AutomaticRejectionIsDisabledButManualEditsRemainWhenOff()
     {
         using var p = new TestProject();
-        await p.SeedAsync(p.Segment("weak", confidence: 0.1), p.Segment("strong"));
+        await p.SeedAsync(MeasuredZeroSegment(p, "weak"), p.Segment("strong"));
         var on = await p.Correction().BuildAsync(p.Workspace, true, Token);
         var off = await p.Correction().BuildAsync(p.Workspace, false, Token);
         Assert.DoesNotContain(on.Segments, x => x.SegmentId == "weak");
@@ -199,7 +212,7 @@ public sealed class EditingRegressionTests
     public async Task CorrectionToggleChangesBuiltTalkInput()
     {
         using var p = new TestProject();
-        await p.SeedAsync(p.Segment("weak", confidence: 0.1), p.Segment("strong", confidence: 0.95));
+        await p.SeedAsync(MeasuredZeroSegment(p, "weak"), p.Segment("strong", confidence: 0.95));
         var planner = p.Planner();
         var enabledBatch = await planner.CreateBatchAsync(p.Workspace,
             [new() { SpeakerId = "spk_a", Target = TrainingTarget.Talk, AutoCorrectionEnabled = true }], Token);

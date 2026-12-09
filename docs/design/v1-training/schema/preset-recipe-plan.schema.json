@@ -27,18 +27,12 @@
       "maxLength": 128
     },
     "target": {
-      "enum": [
-        "talk",
-        "singing"
-      ]
+      "enum": ["talk", "singing"]
     },
     "preset": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "version"
-      ],
+      "required": ["id", "version"],
       "properties": {
         "id": {
           "type": "string",
@@ -53,10 +47,7 @@
     "strategy": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "version"
-      ],
+      "required": ["id", "version"],
       "properties": {
         "id": {
           "type": "string",
@@ -71,10 +62,7 @@
     "recipe": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "id",
-        "version"
-      ],
+      "required": ["id", "version"],
       "properties": {
         "id": {
           "type": "string",
@@ -89,10 +77,7 @@
     "dataset": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "inventory_hash",
-        "assessment_hash"
-      ],
+      "required": ["inventory_hash", "assessment_hash"],
       "properties": {
         "inventory_hash": {
           "type": "string",
@@ -136,11 +121,7 @@
             "pattern": "^[0-9a-f]{64}$"
           },
           "initialization": {
-            "enum": [
-              "fine_tune",
-              "from_scratch",
-              "not_applicable"
-            ]
+            "enum": ["fine_tune", "from_scratch", "not_applicable"]
           }
         }
       }
@@ -148,10 +129,7 @@
     "render_profile": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "path",
-        "sha256"
-      ],
+      "required": ["path", "sha256"],
       "properties": {
         "path": {
           "type": "string",
@@ -166,10 +144,7 @@
     "required_output": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "format",
-        "version"
-      ],
+      "required": ["format", "version"],
       "properties": {
         "format": {
           "type": "string",

@@ -141,11 +141,11 @@ Issue 本文と設計正本の食い違いは「要決定」に記録します�
 - 完了条件: 第三者が `YourSinger.exe` を再ビルドせず、自前の学習 stage を manifest/worker から追加できる。worker が落ちても他の Mod や既存 Trainer を壊さない。未知の権限・未対応 API・資源欠損を黙ってスキップして成功扱いしない。旧 Job は元の provider hash が無ければ再現不可と表示する(閲覧は可)。
 - テスト: 自動(クラス名は Issue になし): fake worker の IPC、protocol mismatch、malformed JSON、worker timeout、unexpected file、checksum mismatch、明示有効化/無効化、旧 Job 再現不可。キャンセル・子プロセス回収は #102 の共通実装に対するテストを使う。実 Python worker の実行は #138 の範囲外。
 - 非目標: プラグインマーケットプレイス、配布アップデータ、OS の完全な sandbox。
-- 実装済み(#138): `TrainingProviderValidator`(provider.json/resources.json の検証。未知の項目・権限・protocol版、絶対パスや `..` を拒否)、`TrainingProviderRegistry`(entry・ライセンス・資源hashを実ファイルで検証して登録し、無効状態で保持。出所を提示した明示的な有効化のみ起動可。旧ジョブは (id, version, hash) で参照し、内容変化・削除では再現不可として失敗)、`PluginWorkerAdapter`(宣言済み operation だけを既存 `MlWorkerClient` の request 形式で実行。応答の protocol/operation、出力ファイルの hash、未宣言ファイル、権限、タイムアウトを検証)。テスト: `TrainingProviderTests`(偽 worker)。暫定の解決: 既存の request 形式を再利用し command に operation_id を入れる / resources.json は `{"files":[{path,sha256}]}` / 応答は `protocol_version`・`operation_id`・`artifacts[{path,sha256}]` / タイムアウトは Adapter の引数(値は未決)。OS の sandbox は提供せず保証しない。未実装: 戦略登録簿の operation への接続(provider.json に入力 role・出力型が無い)、UI、probe/plan/verify の個別 verb。
+- 実装済み(#138): `TrainingProviderValidator`(provider.json/resources.json の検証。未知の項目・権限・protocol版、絶対パスや `..` を拒否)、`TrainingProviderRegistry`(entry・ライセンス・資源hashを実ファイルで検証して登録し、無効状態で保持。出所を提示した明示的な有効化のみ起動可。旧ジョブは (id, version, hash) で参照し、内容変化・削除では再現不可として失敗)、`PluginWorkerAdapter`(宣言済み operation だけを既存 `MlWorkerClient` の request 形式で実行。応答の protocol/operation、出力ファイルの hash、未宣言ファイル、権限、タイムアウトを検証)。テスト: `TrainingProviderTests`(偽 worker)。暫定の解決: 既存の request 形式を再利用し command に operation_id を入れる / resources.json は `{"files":[{path,sha256}]}` / 応答は `protocol_version`・`operation_id`・`artifacts[{path,sha256}]` / タイムアウトは Adapter の引数(値は未決)。OS の sandbox は提供せず保証しない。今回の追加(#138 の続き): operation ごとに `verbs`(`probe`/`plan`/`execute`/`verify`、省略時は `execute`)を宣言でき、宣言の無い段階は Worker へ送らない(未対応の段階は登録時に拒否)。Worker 起動前に版・有効化・operation・段階・内容の不変を確認し、実行直前の資源・実行ファイルの欠損は改変と同じく実行を拒否する。Worker の異常終了・呼出し元の取消・書込み権限のない出力は、成功として扱わないことをテストで確認した。未実装: 戦略登録簿の operation への接続(provider.json に入力 role・出力型が無い)、UI(#139)、probe の結果(能力情報)の保持と表示。未実施: 実 Python worker・実モデル・Windows での実行、入力 artifact の sha256 照合、request への `job_id`・`plan_hash` の付与。
 - 要決定: Issue の「supported operations」と schema の `operations` の対応。schema の `operations` は `operation_id`+`version` で、`probe`/`plan`/`execute`/`verify` の宣言項目は provider.json に存在しない。実装済みの verb を `probe` 応答で受けるのか、manifest に項目を足すのか。
 - 要決定: Issue の「schema/protocol/API version」。schema には `schema_version` と `protocol_version` はあるが、「API version」に当たる項目が無い。
 - 要決定: `resources.json` の形式(hash・ライセンスの項目)。設計正本は用途のみで schema が無い。
-- 要決定: 既存の `MlWorkerClient` の request 形式(`request_id`/`command`/`payload`、1 起動 1 リクエスト)と、Provider 用 JSON Lines(`protocol_version`/`operation`/`provider_id`)の関係。`PluginWorkerAdapter` が既存形式を再利用するか、別実装か。
+- 要決定: 既存の `MlWorkerClient` の request 形式(`request_id`/`command`/`payload`、1 起動 1 リクエスト)と、Provider 用 JSON Lines(`protocol_version`/`operation`/`provider_id`)の関係。`PluginWorkerAdapter` が既存形式を再利用するか、別実装か。→ 暫定(#138): 既存形式を再利用する。`command` に段階名(`probe`/`plan`/`execute`/`verify`)、`payload` に `operation_id` と版・権限・出力先を入れる。`job_id`・`plan_hash` の付与は未実施。
 - 要決定: 出力サイズ上限、タイムアウト値、猶予時間(D-13 は #102 が持つが、値は決まっていない。D-00 に従い設定と version で持つ)。
 
 ### #139 A42 学習 Mod の配置・再読み込み・有効化と日本語状態表示を実装する
@@ -187,8 +187,8 @@ Issue 本文と設計正本の食い違いは「要決定」に記録します�
 - #137 A40: `OperationRegistry` の初期 Operation 一覧、組み込み strategy の定義(D-03)。
 - #137 A40: `TrainingStrategyDescriptor` と `ProviderDescriptor` の置き場所と関係。
 - #137 A40: 品質・多様性の判定方法(#132 と共通)。
-- #138 A41: 「supported operations」と schema の `operations` の対応。
-- #138 A41: 「API version」に当たる項目。
+- #138 A41: 「supported operations」と schema の `operations` の対応。→ 暫定(#138): `operations[].verbs` を任意項目として追加し、段階 `probe`/`plan`/`execute`/`verify` を宣言する(省略時は `execute`)。schema も同じ作業で更新した。
+- #138 A41: 「API version」に当たる項目。→ 暫定(#138): 新しい項目は足さない。API の版は `protocol_version`(v1 の単一契約)と `operations[].version` で表し、未知の値は拒否する。
 - #138 A41: `resources.json` の形式。
 - #138 A41: 既存 `MlWorkerClient` の request 形式と Provider 用 JSON Lines の関係。
 - #138 A41: 出力サイズ上限・タイムアウト・猶予時間(D-00、D-13)。

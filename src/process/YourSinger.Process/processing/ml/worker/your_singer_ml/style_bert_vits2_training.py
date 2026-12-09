@@ -17,6 +17,11 @@ from .style_bert_vits2_weighted_sampler import read_report
 # }
 def train_style_bert_vits2(payload: dict) -> dict:
     session = StyleBertVits2TrainingSession(payload)
+    if session.emotion_styles:
+        # 感情別スタイルの作成はTrainer側が未実装。指定を無言で無視せず、学習を始める前に理由を示して止める。
+        raise RuntimeError(
+            "感情別スタイルの作成は、このTrainerではまだ実装されていません。感情表現を使わない設定で学習してください。"
+        )
     session.prepare()
     try:
         return _run_stages(payload, session)
@@ -24,6 +29,20 @@ def train_style_bert_vits2(payload: dict) -> dict:
         # 取消・タイムアウト・異常終了を区別して診断用に残す。result.json は書かず、成功として公開しない。
         record_failure(session.output, classify(error), str(error))
         raise
+
+
+# {
+#   責務: [_observed_mode_from_staged: 初期化工程が実際に置いた重みの種別から、学習が使ったモードを返す]
+#   引数: [staged: session.stage_report() の結果(未確認はNone)]
+#   戻り値: [mode: 初期重みありなら fine_tune、無作為初期化なら from_scratch、不明なら None]
+# }
+def _observed_mode_from_staged(staged: dict | None) -> str | None:
+    if staged is None:
+        return None
+    return {
+        "pretrained_checkpoint": "fine_tune",
+        "random_initialization": "from_scratch",
+    }.get(staged.get("type"))
 
 
 # { 責務: [_run_stages: 準備済みジョブの各工程を実行し、成果物と実行記録を返す(失敗は呼び出し側が記録する)] }
@@ -109,6 +128,7 @@ def _run_stages(payload: dict, session: StyleBertVits2TrainingSession) -> dict:
         staged,
         "staged_before_launch" if staged is not None else None,
         weight_sampling,
+        observed_mode=_observed_mode_from_staged(staged),
     )
     # 結果の参照も非公開Voice Project内に残し、Exporterへ渡せるようにする。
     (session.output / "result.json").write_text(

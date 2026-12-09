@@ -8,7 +8,6 @@
 
 `../schema/` のJSON Schemaと合わせて、実装時のvalidator・回帰テスト・ユーザー向けMod作成資料の基礎として利用します。利用可能なBackendが存在しないケースは `unsupported` を返すことが正解です。
 
-
 ## DiffSinger質感プリセット関連の契約例
 
 - [diffsinger-preset-recipe.json](diffsinger-preset-recipe.json): プリセットに応じてAcoustic/Duration/Variance/Export各Stageを固定する計画例。SHA-256は仕様用の例示値です。

@@ -58,6 +58,9 @@ if (-not $SkipWorker) {
     $workerRoot = Join-Path $repositoryRoot 'src/process/YourSinger.Process/processing/ml/worker'
     $workerPython = Get-WorkerTestPython
     Invoke-CheckStep 'Pythonワーカー 構文確認' { python -m compileall -q (Join-Path $workerRoot 'your_singer_ml') }
+    Invoke-CheckStep '評価データ検証ツール 単体テスト' {
+        & $workerPython -m unittest discover -s tests/quality
+    }
     Invoke-CheckStep 'Pythonワーカー 単体テスト' {
         $env:PYTHONPATH = $workerRoot
         & $workerPython -m unittest discover -s tests/worker

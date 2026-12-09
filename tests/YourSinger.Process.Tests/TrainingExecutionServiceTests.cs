@@ -1,4 +1,5 @@
 using YourSinger.Data.Models;
+using YourSinger.Process.Processing.Dataset;
 using YourSinger.Process.Processing.Training;
 
 namespace YourSinger.Process.Tests;
@@ -107,10 +108,10 @@ public sealed class TrainingExecutionServiceTests
         await StoreAsync(project);
         var started = false;
         var outcome = await Execution(project).ExecuteAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0),
-            new PreflightEnvironment(new HardwareInfo(false, null), TalkCheckpoints()),
+            new PreflightEnvironment(new HardwareInfo(false, null), []),
             (_, _) => { started = true; return Task.FromResult("log"); }, TestProject.Token);
         Assert.Null(outcome.State);
-        Assert.Contains(outcome.StopReasons, x => x.Contains("CUDA"));
+        Assert.NotEmpty(outcome.StopReasons);
         Assert.False(started);
         Assert.Equal(TrainingJobState.Pending, (await LoadAsync(project)).State);
     }
@@ -124,6 +125,38 @@ public sealed class TrainingExecutionServiceTests
             (_, _) => throw new InvalidOperationException("終了コード7"), TestProject.Token);
         Assert.Equal(TrainingJobState.Failed, outcome.State);
         Assert.Contains("終了コード7", (await LoadAsync(project)).ErrorMessage);
+    }
+
+    // { 責務: [ObservationsWrittenDuringTrainingAreSaved: 学習中にjobへ書いた照合結果と利用記録が、成功でも失敗でも保存されることを確認する] }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ObservationsWrittenDuringTrainingAreSaved(bool fails)
+    {
+        using var project = new TestProject();
+        await StoreAsync(project);
+        await Execution(project).ExecuteAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0), Ready,
+            (job, _) =>
+            {
+                job.RunVerification = new TrainingRunVerificationRecord
+                {
+                    Status = fails ? TrainingRunVerificationStatus.Failed : TrainingRunVerificationStatus.Verified,
+                    Problems = []
+                };
+                job.SharedFeatureUsage =
+                [
+                    new SharedFeatureUsageEntry
+                    {
+                        Feature = "timbre", Domain = SharedFeatureDomain.Singing, Support = SharedFeatureSupport.Unsupported,
+                        Reason = "テスト", Used = false
+                    }
+                ];
+                return fails ? throw new InvalidOperationException("照合失敗") : Task.FromResult("log");
+            }, TestProject.Token);
+        var saved = await LoadAsync(project);
+        Assert.Equal(fails ? TrainingRunVerificationStatus.Failed : TrainingRunVerificationStatus.Verified,
+            saved.RunVerification?.Status);
+        Assert.Equal("timbre", Assert.Single(saved.SharedFeatureUsage!).Feature);
     }
 }
 

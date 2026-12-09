@@ -11,11 +11,27 @@ import math
 class MfaPronunciation:
     PHONE_MAP = {
         **{phone: phone for phone in "a i e o k s z ts t d n h b p m w v".split()},
-        "u": "ɯ", "g": "ɡ", "r": "ɾ", "y": "j", "N": "ɴ",
-        "sh": "ɕ", "ch": "tɕ", "j": "dʑ", "f": "ɸ", "ky": "c", "gy": "ɟ",
-        "I": "i̥", "U": "ɯ̥",
-        "ny": "ɲ", "hy": "ç", "my": "mʲ", "by": "bʲ", "py": "pʲ",
-        "ry": "ɾʲ", "ty": "tʲ", "dy": "dʲ",
+        "u": "ɯ",
+        "g": "ɡ",
+        "r": "ɾ",
+        "y": "j",
+        "N": "ɴ",
+        "sh": "ɕ",
+        "ch": "tɕ",
+        "j": "dʑ",
+        "f": "ɸ",
+        "ky": "c",
+        "gy": "ɟ",
+        "I": "i̥",
+        "U": "ɯ̥",
+        "ny": "ɲ",
+        "hy": "ç",
+        "my": "mʲ",
+        "by": "bʲ",
+        "py": "pʲ",
+        "ry": "ɾʲ",
+        "ty": "tʲ",
+        "dy": "dʲ",
     }
 
     # {
@@ -27,8 +43,12 @@ class MfaPronunciation:
     # }
     @classmethod
     def encode(cls, phonemes: list[str]) -> list[str]:
-        if not phonemes or any(not isinstance(phone, str) or phone not in cls.PHONE_MAP for phone in phonemes):
-            raise ValueError("日本語MFAへ一音素ずつ対応できない音素があります。促音などは追加対応が必要です。")
+        if not phonemes or any(
+            not isinstance(phone, str) or phone not in cls.PHONE_MAP for phone in phonemes
+        ):
+            raise ValueError(
+                "日本語MFAへ一音素ずつ対応できない音素があります。促音などは追加対応が必要です。"
+            )
         return [cls.PHONE_MAP[phone] for phone in phonemes]
 
 
@@ -62,10 +82,16 @@ class MfaAlignmentResultReader:
             if not isinstance(entry, list) or len(entry) != 3:
                 raise ValueError("MFA音素区間の形式が不正です。")
             start, end, label = entry
-            if (type(start) not in (int, float) or type(end) not in (int, float)
-                    or not math.isfinite(start) or not math.isfinite(end)
-                    or start < previous_end - 1e-6 or end <= start or end > duration_sec
-                    or not isinstance(label, str)):
+            if (
+                type(start) not in (int, float)
+                or type(end) not in (int, float)
+                or not math.isfinite(start)
+                or not math.isfinite(end)
+                or start < previous_end - 1e-6
+                or end <= start
+                or end > duration_sec
+                or not isinstance(label, str)
+            ):
                 raise ValueError("MFA音素時刻の範囲または順序が不正です。")
             previous_end = end
             if label not in ("", "sil"):
@@ -75,6 +101,13 @@ class MfaAlignmentResultReader:
 
         # MFA JSONは校正済みの音素信頼度を持たないため、ASRの信頼度を流用しない。
         return [
-            {"phoneme": phone, "start_sec": entry[0], "end_sec": entry[1], "confidence": 0.0}
+            {
+                "phoneme": phone,
+                "start_sec": entry[0],
+                "end_sec": entry[1],
+                # 0.0は未校正の既定値であり実測0ではないため、状態を必ず併記する。
+                "confidence": 0.0,
+                "confidence_status": "uncalibrated",
+            }
             for phone, entry in zip(phonemes, voiced_entries, strict=True)
         ]

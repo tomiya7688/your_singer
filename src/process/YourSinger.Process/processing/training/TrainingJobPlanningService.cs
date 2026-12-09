@@ -60,7 +60,8 @@ public sealed class TrainingJobPlanningService
             ?? throw new InvalidOperationException("共通音声データがありません。");
         var batch = new TrainingJobBatch
         {
-            BatchId = $"batch-{Guid.NewGuid():N}", InputVersion = CurrentInputVersion,
+            BatchId = $"batch-{Guid.NewGuid():N}",
+            InputVersion = CurrentInputVersion,
             RecreatedFromBatchId = recreatedFromBatchId
         };
         var views = new Dictionary<bool, CorrectedDatasetView>();
@@ -153,8 +154,11 @@ public sealed class TrainingJobPlanningService
         var (backend, revision) = TrainingBackendCatalog.For(target);
         return new TrainingJobRecord
         {
-            Backend = backend, BackendRevision = revision,
-            JobId = $"job-{Guid.NewGuid():N}", SpeakerId = selection.SpeakerId, Target = target,
+            Backend = backend,
+            BackendRevision = revision,
+            JobId = $"job-{Guid.NewGuid():N}",
+            SpeakerId = selection.SpeakerId,
+            Target = target,
             AutoCorrectionEnabled = selection.AutoCorrectionEnabled,
             DatasetFingerprint = TrainingDatasetSnapshotService.CreateJobFingerprint(view.Fingerprint, selection.SpeakerId, target, segmentIds),
             SegmentIds = segmentIds,
@@ -166,7 +170,8 @@ public sealed class TrainingJobPlanningService
                 ? new TrainingInitialization { Type = TrainingJobVocabulary.RandomInitialization }
                 : new TrainingInitialization
                 {
-                    Type = TrainingJobVocabulary.PretrainedCheckpoint, Components = [.. options.BaseCheckpoints]
+                    Type = TrainingJobVocabulary.PretrainedCheckpoint,
+                    Components = [.. options.BaseCheckpoints]
                 },
             Seed = options.Seed
         };
@@ -192,7 +197,9 @@ public sealed class TrainingJobPlanningService
         {
             record = _assessmentBuilder.Build(segments, new TrainingAssessmentBuildInput
             {
-                JobId = job.JobId, SpeakerId = job.SpeakerId, Target = targetName,
+                JobId = job.JobId,
+                SpeakerId = job.SpeakerId,
+                Target = targetName,
                 SourceDatasetFingerprint = job.DatasetFingerprint,
                 IsAudioReadable = segment => File.Exists(Path.Combine(workspace.RootPath, segment.AudioPath)),
                 F0Provider = segment => TrainingF0Reader.Read(workspace, segment)
@@ -208,7 +215,9 @@ public sealed class TrainingJobPlanningService
         {
             DatasetFingerprint = job.DatasetFingerprint,
             ContractFingerprint = TrainingJobContractFingerprint.Compute(job),
-            Backend = job.Backend!, BackendRevision = job.BackendRevision!, Assessment = record
+            Backend = job.Backend!,
+            BackendRevision = job.BackendRevision!,
+            Assessment = record
         });
     }
 
@@ -246,7 +255,8 @@ public sealed class TrainingJobPlanningService
         var selections = source.Jobs.GroupBy(x => new { x.SpeakerId, x.AutoCorrectionEnabled })
             .Select(group => new SpeakerTrainingSelection
             {
-                SpeakerId = group.Key.SpeakerId, AutoCorrectionEnabled = group.Key.AutoCorrectionEnabled,
+                SpeakerId = group.Key.SpeakerId,
+                AutoCorrectionEnabled = group.Key.AutoCorrectionEnabled,
                 Target = group.Aggregate(TrainingTarget.None, (target, job) => target | job.Target),
                 TalkOptions = OptionsOf(group, TrainingTarget.Talk),
                 SingingOptions = OptionsOf(group, TrainingTarget.Singing)
@@ -258,7 +268,7 @@ public sealed class TrainingJobPlanningService
 
     public async Task UpdateStateAsync(ProjectWorkspace workspace, string batchId, string jobId,
         TrainingJobState state, IReadOnlyList<TrainingArtifactRecord>? artifacts = null,
-        string? errorMessage = null, CancellationToken cancellationToken = default)
+        string? errorMessage = null, CancellationToken cancellationToken = default, TrainingJobRecord? observed = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state), "学習状態が不正です。");
@@ -273,6 +283,12 @@ public sealed class TrainingJobPlanningService
         if (state == TrainingJobState.Running) job.StartedAt ??= DateTimeOffset.UtcNow;
         if (state is TrainingJobState.Succeeded or TrainingJobState.Failed or TrainingJobState.Canceled)
             job.CompletedAt ??= DateTimeOffset.UtcNow;
+        // 学習中にjobへ書いた観測(実行記録の照合・共有特徴の利用)は、読み直した保存済みjobへ移して残す。
+        if (observed is not null)
+        {
+            job.RunVerification = observed.RunVerification;
+            job.SharedFeatureUsage = observed.SharedFeatureUsage;
+        }
         if (artifacts is not null)
         {
             job.Artifacts.Clear();
@@ -288,7 +304,9 @@ public sealed class TrainingJobPlanningService
         if (job is null || job.IsLegacyWithoutTrainingContract) return null;
         return new TrainingJobOptions
         {
-            Texture = job.RequestedTexture, Mode = job.RequestedTrainingMode!.Value, Seed = job.Seed,
+            Texture = job.RequestedTexture,
+            Mode = job.RequestedTrainingMode!.Value,
+            Seed = job.Seed,
             BaseCheckpoints = job.RequestedTrainingMode == TrainingMode.FineTune
                 ? [.. job.Initialization?.Components ?? []] : []
         };

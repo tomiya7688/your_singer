@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import unittest
+
+from your_singer_ml.confidence_contract import (
+    CALIBRATION_STATUSES,
+    ConfidenceValue,
+    apply_domain,
+    compare_scores,
+    expected_calibration_error,
+    brier_score,
+    job_fingerprint,
+    layered_calibration_gap,
+    map_legacy_status,
+    quality_input_for_weight,
+    ui_label,
+)
+
+
+# {
+#   責務: [ConfidenceContractTests: 信頼度の測定状態・score_kind・校正・用途別の引渡しを架空データで確認する]
+#   処理: [1: 異種のscore比較を拒否する 2: 未計測・未校正・測定済0を区別する 3: 校正指標と層別誤差を計算する
+#           4: domain shiftと旧記録を未校正側へ倒す 5: 重みへ未校正0を低品質として渡さない]
+# }
+class ConfidenceContractTests(unittest.TestCase):
+    # {
+    #   責務: [test_scores_of_different_kinds_are_not_compared: score_kindが違う値の大小比較を拒否する]
+    # }
+    def test_scores_of_different_kinds_are_not_compared(self):
+        cosine = ConfidenceValue(
+            raw_score=0.8,
+            score_kind="cosine_similarity_clamped",
+            calibration_status="uncalibrated",
+            model_revision="speaker-fixture-1",
+        )
+        logprob = ConfidenceValue(
+            raw_score=-0.4,
+            score_kind="asr_avg_logprob",
+            calibration_status="uncalibrated",
+            model_revision="asr-fixture-1",
+        )
+        with self.assertRaisesRegex(ValueError, "score_kind"):
+            compare_scores(cosine, logprob)
+        same_kind = ConfidenceValue(
+            raw_score=0.5,
+            score_kind="cosine_similarity_clamped",
+            calibration_status="uncalibrated",
+            model_revision="speaker-fixture-1",
+        )
+        self.assertEqual(1, compare_scores(cosine, same_kind))
+
+    # {
+    #   責務: [test_unknown_is_not_zero_and_measured_zero_is_kept: 未計測・未校正・測定済0を別の値として扱う]
+    # }
+    def test_unknown_is_not_zero_and_measured_zero_is_kept(self):
+        unknown = ConfidenceValue(
+            raw_score=None,
+            score_kind="f0_periodicity",
+            calibration_status="unavailable",
+            model_revision="f0-fixture-1",
+        )
+        measured_zero = ConfidenceValue(
+            raw_score=0.0,
+            score_kind="f0_periodicity",
+            calibration_status="measured",
+            model_revision="f0-fixture-1",
+            calibration_dataset_id="calib-fixture-1",
+        )
+        self.assertIsNone(unknown.raw_score)
+        self.assertEqual(0.0, measured_zero.raw_score)
+        self.assertNotEqual(unknown.calibration_status, measured_zero.calibration_status)
+        # 値があるのに未計測の状態、または値が無いのに測定済の状態は不正として拒否する。
+        with self.assertRaises(ValueError):
+            ConfidenceValue(
+                raw_score=0.3,
+                score_kind="f0_periodicity",
+                calibration_status="unavailable",
+                model_revision="f0-fixture-1",
+            )
+        with self.assertRaises(ValueError):
+            ConfidenceValue(
+                raw_score=None,
+                score_kind="f0_periodicity",
+                calibration_status="measured",
+                model_revision="f0-fixture-1",
+            )
+
+    # {
+    #   責務: [test_ui_never_presents_uncalibrated_score_as_probability: 未校正scoreを正解率に見せない]
+    # }
+    def test_ui_never_presents_uncalibrated_score_as_probability(self):
+        uncalibrated = ConfidenceValue(
+            raw_score=0.7,
+            score_kind="asr_avg_logprob_exp",
+            calibration_status="uncalibrated",
+            model_revision="asr-fixture-1",
+        )
+        label = ui_label(uncalibrated)
+        self.assertNotIn("%", label)
+        self.assertNotIn("正解率", label)
+        self.assertIn("未校正", label)
+        calibrated = ConfidenceValue(
+            raw_score=0.7,
+            score_kind="asr_avg_logprob_exp",
+            calibration_status="measured",
+            model_revision="asr-fixture-1",
+            calibration_dataset_id="calib-fixture-1",
+        )
+        self.assertIn("校正済", ui_label(calibrated))
+
+    # {
+    #   責務: [test_calibration_metrics_require_enough_labels: 校正指標とラベル不足の扱いを確認する]
+    # }
+    def test_calibration_metrics_require_enough_labels(self):
+        probabilities = [0.1, 0.2, 0.8, 0.9]
+        labels = [0, 0, 1, 1]
+        self.assertAlmostEqual(0.025, brier_score(probabilities, labels), places=6)
+        measured = expected_calibration_error(probabilities, labels, bins=2, min_samples=4)
+        self.assertEqual("measured", measured["status"])
+        self.assertAlmostEqual(0.15, measured["value"], places=6)
+        # 少数サンプルのECEで安全と判断しないため、最低件数に満たなければ値を返さない。
+        result = expected_calibration_error(probabilities, labels, bins=2, min_samples=10)
+        self.assertEqual("insufficient_labels", result["status"])
+        self.assertNotIn("value", result)
+        with self.assertRaises(ValueError):
+            brier_score([0.5], [0, 1])
+
+    # {
+    #   責務: [test_layered_gap_separates_domains: 歌唱・発話などの層ごとに校正誤差を分けて記録する]
+    # }
+    def test_layered_gap_separates_domains(self):
+        records = [
+            {"domain": "singing", "probability": 0.9, "label": 1},
+            {"domain": "singing", "probability": 0.8, "label": 0},
+            {"domain": "speech", "probability": 0.9, "label": 1},
+            {"domain": "speech", "probability": 0.95, "label": 1},
+        ]
+        gaps = layered_calibration_gap(records, "domain", bins=2, min_samples=2)
+        self.assertEqual({"singing", "speech"}, set(gaps))
+        self.assertEqual("measured", gaps["speech"]["status"])
+        self.assertEqual("measured", gaps["singing"]["status"])
+        self.assertNotEqual(gaps["singing"]["value"], gaps["speech"]["value"])
+        sparse = layered_calibration_gap(records, "domain", bins=2, min_samples=3)
+        self.assertEqual("insufficient_labels", sparse["singing"]["status"])
+
+    # {
+    #   責務: [test_domain_shift_downgrades_calibration: 校正と違う領域では校正済みを名乗らない]
+    # }
+    def test_domain_shift_downgrades_calibration(self):
+        calibrated = ConfidenceValue(
+            raw_score=0.6,
+            score_kind="speaker_probe",
+            calibration_status="measured",
+            model_revision="speaker-fixture-2",
+            calibration_dataset_id="calib-singing-1",
+            calibration_domain="singing",
+        )
+        same = apply_domain(calibrated, "singing")
+        shifted = apply_domain(calibrated, "speech")
+        self.assertEqual("measured", same.calibration_status)
+        self.assertEqual("uncalibrated", shifted.calibration_status)
+        self.assertEqual(0.6, shifted.raw_score)
+        self.assertIsNone(shifted.calibration_dataset_id)
+
+    # {
+    #   責務: [test_job_fingerprint_changes_with_calibration: 校正や版が変われば学習ジョブの指紋も変わる]
+    # }
+    def test_job_fingerprint_changes_with_calibration(self):
+        base = [
+            ConfidenceValue(
+                raw_score=0.6,
+                score_kind="speaker_probe",
+                calibration_status="uncalibrated",
+                model_revision="speaker-fixture-2",
+            )
+        ]
+        recalibrated = [
+            ConfidenceValue(
+                raw_score=0.6,
+                score_kind="speaker_probe",
+                calibration_status="measured",
+                model_revision="speaker-fixture-2",
+                calibration_dataset_id="calib-singing-1",
+            )
+        ]
+        self.assertEqual(job_fingerprint(base), job_fingerprint(list(base)))
+        self.assertNotEqual(job_fingerprint(base), job_fingerprint(recalibrated))
+
+    # {
+    #   責務: [test_old_record_maps_to_legacy_unknown: 旧形式の記録は判別不能な状態として読む]
+    # }
+    def test_old_record_maps_to_legacy_unknown(self):
+        self.assertEqual("measured", map_legacy_status("calibrated"))
+        self.assertEqual("uncalibrated", map_legacy_status("uncalibrated"))
+        self.assertEqual("unavailable", map_legacy_status("unavailable"))
+        self.assertEqual("legacy_unknown", map_legacy_status(None))
+        self.assertEqual("invalid", map_legacy_status("bogus"))
+        self.assertEqual(
+            {"measured", "uncalibrated", "unavailable", "legacy_unknown", "invalid"},
+            set(CALIBRATION_STATUSES),
+        )
+        legacy = ConfidenceValue.from_record({"raw_score": 0.4, "model_revision": "old-1"})
+        self.assertEqual("legacy_unknown", legacy.calibration_status)
+        self.assertEqual("unknown", legacy.score_kind)
+
+    # {
+    #   責務: [test_uncalibrated_zero_is_not_excluded_as_low_quality: 未校正0を低品質として機械除外しない]
+    # }
+    def test_uncalibrated_zero_is_not_excluded_as_low_quality(self):
+        uncalibrated_zero = ConfidenceValue(
+            raw_score=0.0,
+            score_kind="f0_periodicity",
+            calibration_status="uncalibrated",
+            model_revision="f0-fixture-1",
+        )
+        self.assertIsNone(quality_input_for_weight(uncalibrated_zero))
+        measured_zero = ConfidenceValue(
+            raw_score=0.0,
+            score_kind="f0_periodicity",
+            calibration_status="measured",
+            model_revision="f0-fixture-1",
+            calibration_dataset_id="calib-fixture-1",
+        )
+        self.assertEqual(0.0, quality_input_for_weight(measured_zero))
+        unknown = ConfidenceValue(
+            raw_score=None,
+            score_kind="f0_periodicity",
+            calibration_status="unavailable",
+            model_revision="f0-fixture-1",
+        )
+        self.assertIsNone(quality_input_for_weight(unknown))
+
+
+if __name__ == "__main__":
+    unittest.main()

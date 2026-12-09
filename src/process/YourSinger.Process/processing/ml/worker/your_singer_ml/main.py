@@ -35,9 +35,11 @@ COMMANDS = {
     ),
     "train_diffsinger": ("diffsinger_training", "train_diffsinger"),
     "train_style_bert_vits2": ("style_bert_vits2_training", "train_style_bert_vits2"),
+    "verify_talk_model": ("style_bert_vits2_inference", "verify_talk_model"),
     "generate_phoneme_candidate": ("phoneme_supplement", "generate_phoneme_candidate"),
     "phoneme_supplement_preflight": ("runtime_preflight", "check_phoneme_supplement_runtime"),
     "review_transcript": ("transcript_correction", "review_transcript"),
+    "build_completion_dataset": ("completion_dataset", "build_completion_dataset_command"),
 }
 
 

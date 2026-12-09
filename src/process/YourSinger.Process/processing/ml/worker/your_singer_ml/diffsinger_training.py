@@ -181,7 +181,7 @@ def _run_training(
         result["weight_sampling"] = weight_sampling
     if plan is not None:
         # Trainerが実際に使った設定と、出力されたcheckpointを計画と照合して記録する。
-        verify_dumped_config(plan, output_dir, exp_name)
+        observed_mode = verify_dumped_config(plan, output_dir, exp_name)
         checkpoints = collect_checkpoints(output_dir, exp_name)
         result["run_report"] = build_run_report(
             str(payload.get("job_id", exp_name)),
@@ -193,5 +193,6 @@ def _run_training(
             plan.staged,
             "staged_before_launch",
             weight_sampling,
+            observed_mode=observed_mode,
         )
     return result

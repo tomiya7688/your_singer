@@ -15,6 +15,22 @@ public sealed class SpeakerInventoryProvider(AutoCorrectionService autoCorrectio
     private readonly SpeakerDataInventoryService _inventory = new();
 
     // {
+    //   責務: [LoadMaterialAsync: 学習jobと同じ補正設定の区間と内容分類を読む]
+    //   処理: [1: 内容分類を読む 2: jobの自動補正設定で区間を組み立てる]
+    //   引数: [workspace: 作業領域, job: 対象のjob, cancellationToken: 取消]
+    //   戻り値: [segments: 補正を反映した全区間, classification: 内容分類]
+    //   エラー: [内容分類が未保存のとき InvalidOperationException]
+    // }
+    public async Task<(IReadOnlyList<UniversalVoiceSegment> Segments, ContentClassificationRecord Classification)> LoadMaterialAsync(
+        ProjectWorkspace workspace, TrainingJobRecord job, CancellationToken cancellationToken = default)
+    {
+        var classification = await classifications.LoadAsync(workspace, cancellationToken)
+            ?? throw new InvalidOperationException("内容分類がありません。先に音声の分類を実行してください。");
+        var view = await autoCorrection.BuildAsync(workspace, job.AutoCorrectionEnabled, cancellationToken);
+        return (view.Segments, classification);
+    }
+
+    // {
     //   責務: [BuildAsync: 学習jobと同じ素材・補正設定で話者の棚卸しを作る]
     //   引数: [workspace: 作業領域, job: 対象のjob(話者・補正設定・素材のfingerprintを使う)]
     //   戻り値: [inventory: Preflightに渡す棚卸し]
@@ -24,10 +40,8 @@ public sealed class SpeakerInventoryProvider(AutoCorrectionService autoCorrectio
     public async Task<SpeakerDataInventory> BuildAsync(ProjectWorkspace workspace, TrainingJobRecord job,
         CancellationToken cancellationToken = default)
     {
-        var classification = await classifications.LoadAsync(workspace, cancellationToken)
-            ?? throw new InvalidOperationException("内容分類がありません。先に音声の分類を実行してください。");
-        var view = await autoCorrection.BuildAsync(workspace, job.AutoCorrectionEnabled, cancellationToken);
-        return _inventory.Build(view.Segments, new SpeakerDataInventoryInput
+        var (segments, classification) = await LoadMaterialAsync(workspace, job, cancellationToken);
+        return _inventory.Build(segments, new SpeakerDataInventoryInput
         {
             SpeakerId = job.SpeakerId,
             DatasetFingerprint = job.DatasetFingerprint,

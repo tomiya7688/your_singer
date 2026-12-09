@@ -106,10 +106,11 @@ def prepare_initialization(
 # {
 #   責務: [verify_dumped_config: 固定DiffSingerが保存した実際のconfigが、計画の初期化方式と一致することを確認する]
 #   引数: [plan: 起動前の計画, output_dir: ジョブの出力先, exp_name: ジョブ名]
+#   戻り値: [mode: 保存configから確認した実際のモード(fine_tune / from_scratch)]
 #   エラー: [保存configが無い、または finetune_enabled / finetune_ckpt_path が計画と違うとき RuntimeError]
 #   補足: [Trainerが実際に使った設定の確認であり、重みを読み込んだ確認ではない]
 # }
-def verify_dumped_config(plan: InitializationPlan, output_dir: Path, exp_name: str) -> None:
+def verify_dumped_config(plan: InitializationPlan, output_dir: Path, exp_name: str) -> str:
     dumped = output_dir / "checkpoints" / exp_name / "config.yaml"
     if not dumped.is_file():
         raise RuntimeError(f"Trainerが保存した設定がありません: {dumped}")
@@ -126,6 +127,8 @@ def verify_dumped_config(plan: InitializationPlan, output_dir: Path, exp_name: s
             raise RuntimeError("Trainerが使った finetune_ckpt_path が計画の重みと違います。")
     elif path is not None and path.group(1).strip().lower() not in ("null", "~"):
         raise RuntimeError("from_scratch なのに finetune_ckpt_path が設定されています。")
+    # Trainerが保存した設定から確認できた、実際に使われたモード。
+    return "fine_tune" if enabled.group(1).lower() == "true" else "from_scratch"
 
 
 # {

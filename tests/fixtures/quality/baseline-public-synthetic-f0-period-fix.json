@@ -1,0 +1,216 @@
+{
+  "baseline_id": "current-single-path",
+  "config_sha256": "c38685c0777dd32d390a20b285c30e74a5290e5d3ae06cce612f00e465ce80b2",
+  "dataset": {
+    "annotation_coverage": {
+      "boundaries": {
+        "annotated": 3
+      },
+      "f0": {
+        "annotated": 3
+      },
+      "reading": {
+        "not_annotatable": 3
+      },
+      "transcript": {
+        "not_annotatable": 3
+      }
+    },
+    "item_count": 3,
+    "manifest_sha256": "97353fee355a8eba66f76ab46c46297d79828912b39d86eacd51b9b7a575b833",
+    "set_id": "public-synthetic",
+    "set_version": "1",
+    "validation_status": "pass"
+  },
+  "git_head": "daf60050ac29a8763b61984469645cf252882072",
+  "items": {
+    "tone_singing_b": {
+      "f0": {
+        "agree": 15,
+        "both_voiced": 12,
+        "cents_abs_sum": 1.323288299425966,
+        "false_voiced": 0,
+        "false_voiced_rate": 0.0,
+        "gross_errors": 0,
+        "gross_pitch_error_rate": 0.0,
+        "label_missing": 0,
+        "matched": 15,
+        "mean_abs_cents_error": 0.110274,
+        "no_frame": 0,
+        "points": 15,
+        "truth_unvoiced": 3,
+        "truth_voiced": 12,
+        "voiced_recall": 1.0,
+        "voiced_recalled": 12,
+        "voicing_accuracy": 1.0
+      },
+      "f0_status": "annotated",
+      "split": "validation"
+    },
+    "tone_speech_a": {
+      "f0": {
+        "agree": 16,
+        "both_voiced": 13,
+        "cents_abs_sum": 1.8391026723118473,
+        "false_voiced": 0,
+        "false_voiced_rate": 0.0,
+        "gross_errors": 0,
+        "gross_pitch_error_rate": 0.0,
+        "label_missing": 0,
+        "matched": 16,
+        "mean_abs_cents_error": 0.141469,
+        "no_frame": 0,
+        "points": 16,
+        "truth_unvoiced": 3,
+        "truth_voiced": 13,
+        "voiced_recall": 1.0,
+        "voiced_recalled": 13,
+        "voicing_accuracy": 1.0
+      },
+      "f0_status": "annotated",
+      "split": "gold"
+    },
+    "tone_speech_c": {
+      "f0": {
+        "agree": 16,
+        "both_voiced": 10,
+        "cents_abs_sum": 1.4628769496202727,
+        "false_voiced": 0,
+        "false_voiced_rate": 0.0,
+        "gross_errors": 0,
+        "gross_pitch_error_rate": 0.0,
+        "label_missing": 0,
+        "matched": 16,
+        "mean_abs_cents_error": 0.146288,
+        "no_frame": 0,
+        "points": 16,
+        "truth_unvoiced": 6,
+        "truth_voiced": 10,
+        "voiced_recall": 1.0,
+        "voiced_recalled": 10,
+        "voicing_accuracy": 1.0
+      },
+      "f0_status": "annotated",
+      "split": "holdout"
+    }
+  },
+  "metrics": {
+    "boundaries": {
+      "reason": "区間境界の比較をこのrunnerでは実装していません。",
+      "status": "not_run"
+    },
+    "f0": {
+      "all": {
+        "agree": 47,
+        "both_voiced": 35,
+        "cents_abs_sum": 4.625267921358086,
+        "false_voiced": 0,
+        "false_voiced_rate": 0.0,
+        "gross_errors": 0,
+        "gross_pitch_error_rate": 0.0,
+        "label_missing": 0,
+        "matched": 47,
+        "mean_abs_cents_error": 0.132151,
+        "no_frame": 0,
+        "points": 47,
+        "truth_unvoiced": 12,
+        "truth_voiced": 35,
+        "voiced_recall": 1.0,
+        "voiced_recalled": 35,
+        "voicing_accuracy": 1.0
+      },
+      "gold": {
+        "agree": 16,
+        "both_voiced": 13,
+        "cents_abs_sum": 1.8391026723118473,
+        "false_voiced": 0,
+        "false_voiced_rate": 0.0,
+        "gross_errors": 0,
+        "gross_pitch_error_rate": 0.0,
+        "label_missing": 0,
+        "matched": 16,
+        "mean_abs_cents_error": 0.141469,
+        "no_frame": 0,
+        "points": 16,
+        "truth_unvoiced": 3,
+        "truth_voiced": 13,
+        "voiced_recall": 1.0,
+        "voiced_recalled": 13,
+        "voicing_accuracy": 1.0
+      },
+      "holdout": {
+        "agree": 16,
+        "both_voiced": 10,
+        "cents_abs_sum": 1.4628769496202727,
+        "false_voiced": 0,
+        "false_voiced_rate": 0.0,
+        "gross_errors": 0,
+        "gross_pitch_error_rate": 0.0,
+        "label_missing": 0,
+        "matched": 16,
+        "mean_abs_cents_error": 0.146288,
+        "no_frame": 0,
+        "points": 16,
+        "truth_unvoiced": 6,
+        "truth_voiced": 10,
+        "voiced_recall": 1.0,
+        "voiced_recalled": 10,
+        "voicing_accuracy": 1.0
+      },
+      "validation": {
+        "agree": 15,
+        "both_voiced": 12,
+        "cents_abs_sum": 1.323288299425966,
+        "false_voiced": 0,
+        "false_voiced_rate": 0.0,
+        "gross_errors": 0,
+        "gross_pitch_error_rate": 0.0,
+        "label_missing": 0,
+        "matched": 15,
+        "mean_abs_cents_error": 0.110274,
+        "no_frame": 0,
+        "points": 15,
+        "truth_unvoiced": 3,
+        "truth_voiced": 12,
+        "voiced_recall": 1.0,
+        "voiced_recalled": 12,
+        "voicing_accuracy": 1.0
+      }
+    },
+    "speaker_der": {
+      "reason": "話者の実行器をこのrunnerへ接続していません。",
+      "status": "not_run"
+    },
+    "transcript_cer": {
+      "reason": "文字起こし(Faster-Whisper)の実行器をこのrunnerへ接続していません。",
+      "status": "not_run"
+    }
+  },
+  "not_run": {
+    "boundaries": "区間境界の比較をこのrunnerでは実装していません。",
+    "speaker_der": "話者の実行器をこのrunnerへ接続していません。",
+    "transcript_cer": "文字起こし(Faster-Whisper)の実行器をこのrunnerへ接続していません。"
+  },
+  "pipeline": {
+    "f0": {
+      "confidence_threshold": 0.55,
+      "correlation_threshold": 0.45,
+      "estimator": "autocorrelation_shortest_peak_with_yin_octave_check",
+      "frame_ms": 40,
+      "hop_ms": 10,
+      "max_hz": 1200.0,
+      "min_hz": 60.0,
+      "peak_threshold_ratio": 0.9,
+      "peak_window_ratio": 0.125,
+      "rms_floor": 250.0
+    },
+    "module": "your_singer_ml.audio_features",
+    "name": "current-single-path",
+    "source_sha256": "58148dacaf1543791f08e173608ae6b76600ca1d3c3f83d5f82a35f2825a3428"
+  },
+  "record_version": "1",
+  "thresholds": {
+    "gross_pitch_error_cents": 50.0,
+    "time_tolerance_sec": 0.01
+  }
+}

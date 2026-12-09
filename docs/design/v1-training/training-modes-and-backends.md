@@ -115,8 +115,6 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 
 プリセット固有のレシピ選定は`SingingTrainingStrategyPlanner`、Stage初期化は`TrainingModeResolver`、DiffSingerのConfig Overlayと特徴/サブモデル整合性は専用のRecipe Compiler/Validatorを責務とする。現在の`BuiltInSingingStrategies`は表現条件付けをunsupportedと宣言しているため、実学習とOpenUtau出力が検証されるまで対応済みへ昇格しない。
 
-
-
 現行 `DiffSingerTrainerService` は `train_diffsinger` にjob/configを渡し、workerが `scripts/train.py --config ... --exp_name ... --reset` を実行する。実際の学習方式・初期checkpointはconfigに依存するため、**modeの記録・検査・初期化方法の明示化が必要**。
 
 - 公式の音響 `acoustic`、duration、pitch、varianceおよびVocoderへの依存を**別々に確認**する。完成する歌唱モデルに必要なサブモデルを隠さない。
@@ -157,3 +155,32 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 - 同一version＋seed＋入力でtraining weight消費順が再現できる（GPU演算の完全bit一致までは保証しない）。
 - 元の `esd.list` / DiffSinger data schema / OpenUtau互換を壊さない。
 - 実GPU検証が未実施の場合、「モードの仕様とプロトコル実装済み」であっても「実モデル生成完了」とは表示しない。
+
+## 計画hashによる再現確認（#88）
+
+- 解決結果の `ManifestHash` は、目標・話者・mode・質感・素材の版・seed・採用した戦略（ID・版・hash）・各stageの手法・初期化の部品hashを含みます。
+- `TrainingPlanPin.Verify` は、記録済みの hash と現在の解決結果を比べます。一致した時だけ同じ条件で再現できると判定します。
+- 戦略が無くなった時、候補が変わった時、記録が空の時は不一致にします。別の計画へ黙って再解決しません。説明は日本語で、利用者に新しい計画の確認を求めます。
+- 検証: `tests/YourSinger.Process.Tests/TrainingModeResolverTests.cs` の `PlanPin_*` 2件。
+- 未実施: 過去の学習ジョブ（保存済みmanifest）を実際に読み直して照合する経路は、ジョブ再開のUI/永続化と合わせて後続で接続します。
+
+## 質感プリセットから固定する学習Recipe（#88）
+
+学習Recipeは、質感プリセットと戦略の組から Run 前に固定する設定です。実装は `SingingRecipeResolver`（`processing/training/SingingRecipe.cs`）にあります。
+
+- `RecipeId` は `{戦略ID}@{質感ID}`、`RecipeVersion` は `{戦略版}+{質感版}` です。
+- 各工程の `OptionsHash` は工程ID・手法・入力役割・質感hashから作ります。質感の内容が変われば変わります。
+- 質感が要求する能力のうち戦略が提供しないものは `UnmetTraits` に並べ、`BlockingReasons` に日本語で理由を書きます。
+- 未提供の必須 submodel も `BlockingReasons` に名前付きで残します。
+- `Supported` は、要件が満たされ（`FitOutcome` が `met`）、未提供の能力と submodel が無いときだけ true です。
+- 能力フラグ（設定）を立てるだけでは対応済みになりません。必須 submodel が揃うまで `Supported` は false です。
+- Recipe 全体の `Hash` は、質感・戦略・工程・未提供項目のいずれかが変わると変わります。古典的な合成型と自然型は別の hash になります。
+
+- 学習開始の関所として `SingingRecipeGate.RequireSupported` を置きます。未対応の Recipe は警告付きで通さず、停止理由を含む例外で止めます。
+- 計画から解決器への橋渡し: `SingingResolverBridge.Prepare`（`processing/training/SingingResolverBridge.cs`）は、候補ごとの Recipe を作り、対応済みの候補だけを `ModeResolutionRequest` に入れます。未対応の候補は解決器へ渡さず、停止理由つきで返します。未対応の候補が残っても、解決器が黙って別の候補へ切り替えることはありません。全候補が未対応なら、解決結果は実行不可になります。
+- 学習の起動経路への接続: 歌唱の Preflight（`TrainingPreflightService.SingingCandidates`）は、候補ごとの学習Recipeを作り、未対応の候補を解決器へ渡しません。未対応の理由（不足submodelなど）は計画の停止理由として残り、学習は始まりません。
+- 環境からの submodel 提供: `PreflightEnvironment.ProvidedSingingSubmodels` で、呼び出し側が実測した提供済み submodel を Preflight に渡します。省略（null）すると組み込み既定（acoustic のみ）になり、従来どおり停止します。設定ファイルのスイッチでは提供済みにしません。
+- 現状の帰結: 既定の呼び出し（学習パイプライン）は実測の submodel をまだ渡さないため、歌唱の学習は開始されません。これは #88 の「未対応構成を学習開始前に止める」「不足能力を隠さない」に沿った意図どおりの挙動です。duration・vocoder の検出と提供は未実装です。
+- 残件: 学習パイプラインで duration・vocoder の実体を検出し、`ProvidedSingingSubmodels` へ渡す（未実施）。
+
+未実施: Recipe の実学習・品質評価、GPUでの submodel 実体の検証は対象外です（構成と対応可否のみ）。

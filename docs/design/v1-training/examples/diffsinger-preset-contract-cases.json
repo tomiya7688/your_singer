@@ -23,11 +23,7 @@
     {
       "id": "expressive_has_measured_hn_features",
       "preset": "builtin.expressive_complex",
-      "features": [
-        "breathiness",
-        "voicing",
-        "tension"
-      ],
+      "features": ["breathiness", "voicing", "tension"],
       "acoustic": {
         "use_energy_embed": false,
         "use_breathiness_embed": true,
@@ -58,14 +54,9 @@
       "features": [],
       "expect": {
         "status": "missing_capability_or_data",
-        "reason_codes": [
-          "missing_hn_features"
-        ]
+        "reason_codes": ["missing_hn_features"]
       },
-      "forbid": [
-        "set_embeds_true_without_features",
-        "announce_verified_preset"
-      ]
+      "forbid": ["set_embeds_true_without_features", "announce_verified_preset"]
     },
     {
       "id": "pitch_no_note_teacher",
@@ -75,9 +66,7 @@
         "predict_pitch_not_automatically_enabled": true,
         "keep_manual_pitch_control": true
       },
-      "forbid": [
-        "treat_extracted_f0_as_ground_truth_notes"
-      ]
+      "forbid": ["treat_extracted_f0_as_ground_truth_notes"]
     },
     {
       "id": "augmentation_not_lineage_safe",
@@ -87,9 +76,7 @@
         "augmentation_enabled": false,
         "weighted_sampler_preserved": true
       },
-      "forbid": [
-        "duplicate_augmented_samples_without_weight_normalization"
-      ]
+      "forbid": ["duplicate_augmented_samples_without_weight_normalization"]
     },
     {
       "id": "voices_not_labeled_by_modes",
@@ -99,9 +86,7 @@
         "not_claim_voice_color": true,
         "alternative_separate_voicebank_possible": true
       },
-      "forbid": [
-        "combine_different_speakers_as_modes"
-      ]
+      "forbid": ["combine_different_speakers_as_modes"]
     },
     {
       "id": "strict_openutau_expressions",
@@ -125,10 +110,7 @@
         "job_executable": false,
         "reason": "vocoder_unavailable_or_license_unverified"
       },
-      "forbid": [
-        "silently_download_nc_vocoder",
-        "report_usable_voicebank"
-      ]
+      "forbid": ["silently_download_nc_vocoder", "report_usable_voicebank"]
     }
   ]
 }

@@ -24,19 +24,19 @@
 
 ## 1. 機能分類とプリセットへの対応
 
-| 表現軸・能力 | 固定版の設定/出力 | v1で必要な実装条件 | 適する質感の例 |
-|---|---|---|---|
-| 音高曲線 | Acoustic入力F0、Variance `predict_pitch`、OpenUtau PITD/PEXP | pitchの教師/Note入力、対応モデル、dspitchを必要時に生成 | クラシックの安定音高 / 自然・高表現の揺れ |
-| 音素長・歌い回し | `predict_dur`、Durationモデル、VELCはvoicebank依存 | 正しいphoneme alignment、Duration/linguistic出力、VELC対応の設定 | クリア、クラシック、自然 |
-| Breathiness | Acoustic `use_breathiness_embed` + Variance `predict_breathiness` | harmonic/noise分離と測定品質、学習済みAcoustic条件、必要時dsvarianceとOpenUtau BREC | 柔らかい息・高表現 |
-| Voicing | Acoustic `use_voicing_embed` + Variance `predict_voicing` | 声の有声成分を測定し、条件付きモデル/予測を実際に学習 | 力強い・自然・息声 |
-| Tension | Acoustic `use_tension_embed` + Variance `predict_tension` | harmonic featuresと品質、声質が不自然に変わる副作用の検証 | 力強い・高表現 |
-| Energy | Acoustic `use_energy_embed` + Variance `predict_energy` | Voicing/Breathinessとの相関に注意し別レシピで検証 | 一部の強弱表現 |
-| Formant/Key shift | `augmentation_args.random_pitch_shifting` / `use_key_shift_embed`、OpenUtau GENCは声庫依存 | 実augmentを使ったtrain itemとweightの整合、推論用embeddingが実際にexportされること | 個性的・キャラ系 |
-| Velocity | `random_time_stretching` / `use_speed_embed`、OpenUtau VELCは声庫依存 | 同上。音素長の教師精度を傷めないこと | 明瞭・速い/遅い歌唱 |
-| Multi-speaker / mode | `use_spk_id`、`num_spk`、speaker IDやvoice color | 同一話者の複数発声モードを**別labelで区別**し、声色の差を実測確認。別人を混入させない | 高表現・キャラ系 |
-| Vocoder | `vocoder_ckpt` / NSF-HiFiGAN等 | checkpointの互換/ライセンス、参照音の音色保持、対応OpenUtau読み込み | すべて |
-| Acoustic variant | `finetune_enabled`/checkpoint/optimizer、モデル構成 | preset別にTrainer入力を固定し、別artifact/checkpointと推論結果を保存 | すべて、特に違いが大きい質感 |
+| 表現軸・能力         | 固定版の設定/出力                                                                          | v1で必要な実装条件                                                                    | 適する質感の例                            |
+| -------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- | ----------------------------------------- |
+| 音高曲線             | Acoustic入力F0、Variance `predict_pitch`、OpenUtau PITD/PEXP                               | pitchの教師/Note入力、対応モデル、dspitchを必要時に生成                               | クラシックの安定音高 / 自然・高表現の揺れ |
+| 音素長・歌い回し     | `predict_dur`、Durationモデル、VELCはvoicebank依存                                         | 正しいphoneme alignment、Duration/linguistic出力、VELC対応の設定                      | クリア、クラシック、自然                  |
+| Breathiness          | Acoustic `use_breathiness_embed` + Variance `predict_breathiness`                          | harmonic/noise分離と測定品質、学習済みAcoustic条件、必要時dsvarianceとOpenUtau BREC   | 柔らかい息・高表現                        |
+| Voicing              | Acoustic `use_voicing_embed` + Variance `predict_voicing`                                  | 声の有声成分を測定し、条件付きモデル/予測を実際に学習                                 | 力強い・自然・息声                        |
+| Tension              | Acoustic `use_tension_embed` + Variance `predict_tension`                                  | harmonic featuresと品質、声質が不自然に変わる副作用の検証                             | 力強い・高表現                            |
+| Energy               | Acoustic `use_energy_embed` + Variance `predict_energy`                                    | Voicing/Breathinessとの相関に注意し別レシピで検証                                     | 一部の強弱表現                            |
+| Formant/Key shift    | `augmentation_args.random_pitch_shifting` / `use_key_shift_embed`、OpenUtau GENCは声庫依存 | 実augmentを使ったtrain itemとweightの整合、推論用embeddingが実際にexportされること    | 個性的・キャラ系                          |
+| Velocity             | `random_time_stretching` / `use_speed_embed`、OpenUtau VELCは声庫依存                      | 同上。音素長の教師精度を傷めないこと                                                  | 明瞭・速い/遅い歌唱                       |
+| Multi-speaker / mode | `use_spk_id`、`num_spk`、speaker IDやvoice color                                           | 同一話者の複数発声モードを**別labelで区別**し、声色の差を実測確認。別人を混入させない | 高表現・キャラ系                          |
+| Vocoder              | `vocoder_ckpt` / NSF-HiFiGAN等                                                             | checkpointの互換/ライセンス、参照音の音色保持、対応OpenUtau読み込み                   | すべて                                    |
+| Acoustic variant     | `finetune_enabled`/checkpoint/optimizer、モデル構成                                        | preset別にTrainer入力を固定し、別artifact/checkpointと推論結果を保存                  | すべて、特に違いが大きい質感              |
 
 ### 技術的禁止事項
 
@@ -187,15 +187,15 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 
 同じ話者・同じ未学習歌詞・音符・音域で**プリセット別に生成モデルを比較**する。比較対象はDiffSinger既定単一路線と、少なくとも`classic_synthetic` / `expressive_complex`の2系列。さらに`natural`/soft/powerfulのうち対応できる系統を追加する。
 
-| 検証層 | 必須確認 |
-|---|---|
-| 宣言 | preset ID → strategy ID → DiffSinger recipe ID/versionが一意に決まり、意思と能力に合う |
-| Dataset | same speaker、音素/MFA/F0/音量/variance実測、重みとAugmentationの派生itemが追跡できる |
-| Config | Acoustic/Duration/Pitch/Variance/Inference/Exporterが同じfeature version・shape・timebaseで一致 |
-| Trainer | 実学習config、初期重みの読込/初期化、sampling、checkpoint hashをrun reportで確認 |
-| Voicebank | 必須Acoustic/Duration/Vocoder＋選択した補助モデルが実際に読み込める |
-| 推論 | OpenUtau 0.1.565で新しい歌詞/音符・対応curvesを実レンダリング |
-| 品質 | **話者類似、発音、F0追従、無音/破綻、目標質感の適合、複数の設定での表現差**を評価 |
+| 検証層    | 必須確認                                                                                        |
+| --------- | ----------------------------------------------------------------------------------------------- |
+| 宣言      | preset ID → strategy ID → DiffSinger recipe ID/versionが一意に決まり、意思と能力に合う          |
+| Dataset   | same speaker、音素/MFA/F0/音量/variance実測、重みとAugmentationの派生itemが追跡できる           |
+| Config    | Acoustic/Duration/Pitch/Variance/Inference/Exporterが同じfeature version・shape・timebaseで一致 |
+| Trainer   | 実学習config、初期重みの読込/初期化、sampling、checkpoint hashをrun reportで確認                |
+| Voicebank | 必須Acoustic/Duration/Vocoder＋選択した補助モデルが実際に読み込める                             |
+| 推論      | OpenUtau 0.1.565で新しい歌詞/音符・対応curvesを実レンダリング                                   |
+| 品質      | **話者類似、発音、F0追従、無音/破綻、目標質感の適合、複数の設定での表現差**を評価               |
 
 - **古い合成質感**は自然度だけで落とさない。ただし音割れ・音素欠落・誤音程は不合格。
 - **高表現**はBREC/TENC/VOICの名前が入ったconfigだけでは不合格。学習済み声庫で複数の実表現・本人らしさを確認する。
@@ -211,15 +211,15 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 
 ## 9. 実装が小さくなるように責務を分ける
 
-| 既存クラス／ファイル | 追加責務（設計上） |
-|---|---|
-| `BuiltInSingingStrategies` | preset別の実Recipeを戦略候補へ紐付け。宣言上あるだけの`expression_conditioning`は実装前にsupportedへ変えない |
-| `SingingTrainingStrategyPlanner` | 目標とDataset Profileから候補を決め、必須表現軸と必要Stageを含むRecipe候補を返す |
-| `TrainingModeResolver` / `TrainingResolvedPlanRecord` | 学習方法だけでなく、stage別config/入力hash・初期化modeを固定 |
-| `DiffSingerBinarizeService` / `diffsinger_binarize.py` | Recipe別のAcoustic/Variance input＋設定、重みmanifest整合 |
-| `diffsinger_weighted_sampler.py` | 質感別weightと将来のAugmentation派生itemのlineageを照合 |
-| `DiffSingerTrainerService` | 必要なAcoustic/Duration/Pitch/Variance Stageと完了状態を独立管理 |
-| `DiffSingerExporter` / `DiffSingerExportValidator` | 追加表現モデルと制御対応、独立voicebank variantを安全に出力 |
-| `TrainingVerificationRecord` | 同じ未学習フレーズで目標質感の達成と本人性・音程等を別記録 |
+| 既存クラス／ファイル                                   | 追加責務（設計上）                                                                                           |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `BuiltInSingingStrategies`                             | preset別の実Recipeを戦略候補へ紐付け。宣言上あるだけの`expression_conditioning`は実装前にsupportedへ変えない |
+| `SingingTrainingStrategyPlanner`                       | 目標とDataset Profileから候補を決め、必須表現軸と必要Stageを含むRecipe候補を返す                             |
+| `TrainingModeResolver` / `TrainingResolvedPlanRecord`  | 学習方法だけでなく、stage別config/入力hash・初期化modeを固定                                                 |
+| `DiffSingerBinarizeService` / `diffsinger_binarize.py` | Recipe別のAcoustic/Variance input＋設定、重みmanifest整合                                                    |
+| `diffsinger_weighted_sampler.py`                       | 質感別weightと将来のAugmentation派生itemのlineageを照合                                                      |
+| `DiffSingerTrainerService`                             | 必要なAcoustic/Duration/Pitch/Variance Stageと完了状態を独立管理                                             |
+| `DiffSingerExporter` / `DiffSingerExportValidator`     | 追加表現モデルと制御対応、独立voicebank variantを安全に出力                                                  |
+| `TrainingVerificationRecord`                           | 同じ未学習フレーズで目標質感の達成と本人性・音程等を別記録                                                   |
 
 **UI・設計・成果物の説明は日本語**。実装の正本は [学習システム基本設計](learning-system-design.md)、質感の選択ルールは [Preset→学習レシピ設計](preset-recipe-selection.md)。DiffSinger固定版の学習成果物・学習入力条件は`docs/implementation-v1-10.md`、`docs/diffsinger-acoustic-input.md`へ引き続き記載する。

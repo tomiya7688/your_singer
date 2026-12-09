@@ -9,7 +9,7 @@ namespace YourSinger.Process.Processing.Dataset;
 
 public sealed class ContentClassificationService
 {
-    public const string StageVersion = "v1-04.1";
+    public const string StageVersion = "v1-04.2-pitch-period-fix";
 
     private readonly MlWorkerClient _worker;
     private readonly AudioPreprocessingRepository _preprocessingRepository;

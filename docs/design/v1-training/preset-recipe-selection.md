@@ -44,16 +44,16 @@ DiffSingerなどのモデルが提供する **条件付き入力・補助予測�
 
 ## 3. Presetのレシピ分類
 
-| preset | 学習計画の主な方向性 | DiffSinger内の実装方向性 | 完了の確認 |
-|---|---|---|---|
-| `classic_synthetic` | 発音/F0/時間長の正確さ・安定性・音色の規則性を優先。必要なら専用Acoustic variant | 無根拠に音声を劣化させない。正確なDurationと制御可能なF0。過度な表現条件付けを要求しない構成を比較 | 電子的質感があるが音割れ/発音欠損ではない |
-| `clean_controlled` | 正解に近い音素・音符/Duration/低ノイズの教師を重視 | 音響/Durationと必要なPitchの正確さ、安定した制御可能性 | 歌詞・音程・明瞭度の保持 |
-| `natural` | 本人らしい声質、自然な遷移・F0/強弱・表現を学習 | Acousticと対応するPitch/必要なVariance。声質破壊のないVocoder | 話者類似度・自然な聴感 |
-| `expressive_complex` | 多様な発声・音色・息・張りを教師として保持し、条件付き学習stageを追加 | Acousticの表現埋め込み、Pitch/Variance（Breathiness/Voicing/Tension）、必要なら別Vocal Mode | 同じ歌詞・音符から複数の実際に異なる表現が可能 |
-| `soft_breathy` | 同一話者の柔らかい/息成分を持つ区間を優先し、品質の不明な息成分を捏造しない | BreathinessとVoicing等の実測特徴、対応Acoustic/Variance予測と制御 | 息表現が変化しても音素・声質が破綻しない |
-| `powerful` | 同一話者の張り/芯のある発声を優先。強い声だけで声帯を傷める表現を真似する目標ではない | Tension/VoicingとAcoustic条件付け。音量・張りの結び付きによる不自然さを検証 | 張りは増えるが歪み/過度な鼻声にならない |
-| `characterized` | 同一話者の話法・歌い方の個性を持つ素材を選択 | voice color/multi-modeは**教師がモード区別できる場合のみ**。不足なら専用variant | 別人物の声に変わらない |
-| `reference_match` | 指定同一話者のreferenceと音色差が近い区間を重視 | 対応するStyle/modeを活かす。困難なら別checkpointの評価・選定 | 参考に近づき、本人らしさを保持 |
+| preset               | 学習計画の主な方向性                                                                  | DiffSinger内の実装方向性                                                                           | 完了の確認                                     |
+| -------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `classic_synthetic`  | 発音/F0/時間長の正確さ・安定性・音色の規則性を優先。必要なら専用Acoustic variant      | 無根拠に音声を劣化させない。正確なDurationと制御可能なF0。過度な表現条件付けを要求しない構成を比較 | 電子的質感があるが音割れ/発音欠損ではない      |
+| `clean_controlled`   | 正解に近い音素・音符/Duration/低ノイズの教師を重視                                    | 音響/Durationと必要なPitchの正確さ、安定した制御可能性                                             | 歌詞・音程・明瞭度の保持                       |
+| `natural`            | 本人らしい声質、自然な遷移・F0/強弱・表現を学習                                       | Acousticと対応するPitch/必要なVariance。声質破壊のないVocoder                                      | 話者類似度・自然な聴感                         |
+| `expressive_complex` | 多様な発声・音色・息・張りを教師として保持し、条件付き学習stageを追加                 | Acousticの表現埋め込み、Pitch/Variance（Breathiness/Voicing/Tension）、必要なら別Vocal Mode        | 同じ歌詞・音符から複数の実際に異なる表現が可能 |
+| `soft_breathy`       | 同一話者の柔らかい/息成分を持つ区間を優先し、品質の不明な息成分を捏造しない           | BreathinessとVoicing等の実測特徴、対応Acoustic/Variance予測と制御                                  | 息表現が変化しても音素・声質が破綻しない       |
+| `powerful`           | 同一話者の張り/芯のある発声を優先。強い声だけで声帯を傷める表現を真似する目標ではない | Tension/VoicingとAcoustic条件付け。音量・張りの結び付きによる不自然さを検証                        | 張りは増えるが歪み/過度な鼻声にならない        |
+| `characterized`      | 同一話者の話法・歌い方の個性を持つ素材を選択                                          | voice color/multi-modeは**教師がモード区別できる場合のみ**。不足なら専用variant                    | 別人物の声に変わらない                         |
+| `reference_match`    | 指定同一話者のreferenceと音色差が近い区間を重視                                       | 対応するStyle/modeを活かす。困難なら別checkpointの評価・選定                                       | 参考に近づき、本人らしさを保持                 |
 
 この表は**実装で選ぶアルゴリズムの候補空間**。推論時の単一パラメータがそのままユーザーのtrait 0〜1と同値だと扱わない。全てのプリセットの実現を実データ・固定Backend・OpenUtau実機で検証する。
 

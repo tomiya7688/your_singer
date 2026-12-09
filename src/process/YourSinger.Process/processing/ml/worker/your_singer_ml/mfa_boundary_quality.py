@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+
+from .mfa_alignment_result import MfaPronunciation
+
+MEASUREMENT_SCHEMA_VERSION = 1
+
+
+# {
+#   責務: [phoneme_sequence_sha256: 歌詞由来の音素列を順序つきで指紋化し、測定記録と結び付ける]
+#   処理: [1: 音素列を順序を保ったJSONへ直列化する 2: SHA-256を返す]
+#   引数: [phonemes: 内部音素列]
+#   戻り値: [sha256: 音素列の64桁16進hash]
+#   エラー: [JSONへ直列化できない値はTypeErrorで伝える]
+#   補足: [同じ音素の集合でも並びが違えば別hashになる]
+# }
+def phoneme_sequence_sha256(phonemes: list[str]) -> str:
+    encoded = json.dumps(list(phonemes), ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+# {
+#   責務: [build_verification_checks: MFA結果を形式・順序・範囲・重なり・音声一致の別statusへ分けて評価する]
+#   処理: [1: 音素並びを期待値と照合する 2: 時刻の順序・範囲・重なりをそれぞれ判定する 3: 音声との一致は未計測のまま残す]
+#   引数: [document: MFA JSON, phonemes: 期待する内部音素列, duration_sec: 音声長]
+#   戻り値: [checks: 各検査のstatusと、音声で正しさを確認したかを示すフラグ]
+#   エラー: [形式が壊れた入力は例外にせず該当checkをinvalidとして返す]
+#   補足: [形式的な一致は歌詞や境界の正しさの証明ではないため、verified_against_audioは常にFalseとする]
+# }
+def build_verification_checks(document: dict, phonemes: list[str], duration_sec: float) -> dict:
+    entries = _phone_entries(document)
+    if entries is None:
+        return {
+            "phoneme_sequence": "invalid",
+            "monotonic": "invalid",
+            "time_range": "invalid",
+            "overlap": "invalid",
+            "audio_agreement": "unmeasured",
+            "verified_against_audio": False,
+        }
+    voiced = [label for _, _, label in entries if label not in ("", "sil")]
+    # 無音とラベル無しを除いた音素並びを、MFA表記へ変換した期待発音列と比較する。
+    try:
+        expected = MfaPronunciation.encode(phonemes)
+    except ValueError:
+        expected = None
+    phoneme_status = "matched" if expected is not None and voiced == expected else "mismatch"
+
+    monotonic = "ok"
+    overlap = "ok"
+    time_range = "ok"
+    previous_start = None
+    previous_end = 0.0
+    for start, end, _ in entries:
+        if end <= start or (previous_start is not None and start < previous_start):
+            monotonic = "violated"
+        if start < previous_end - 1e-6:
+            overlap = "violated"
+        if not math.isfinite(duration_sec) or end > duration_sec + 1e-6 or start < -1e-6:
+            time_range = "violated"
+        previous_start = start
+        previous_end = max(previous_end, end)
+
+    return {
+        "phoneme_sequence": phoneme_status,
+        "monotonic": monotonic,
+        "time_range": time_range,
+        "overlap": overlap,
+        # 音声との一致（境界の正確さ）は手動正解との比較でのみ測れるため、既定では未計測とする。
+        "audio_agreement": "unmeasured",
+        "verified_against_audio": False,
+    }
+
+
+# {
+#   責務: [_phone_entries: MFA JSONから音素区間の形式を確認して取り出す]
+#   引数: [document: MFA JSON]
+#   戻り値: [entries: 各区間の(start, end, label)、形式が不正ならNone]
+# }
+def _phone_entries(document: dict) -> list[tuple[float, float, str]] | None:
+    if not isinstance(document, dict):
+        return None
+    entries = document.get("tiers", {}).get("phones", {}).get("entries")
+    if not isinstance(entries, list):
+        return None
+    result = []
+    for entry in entries:
+        if not isinstance(entry, list) or len(entry) != 3:
+            return None
+        start, end, label = entry
+        if (
+            type(start) not in (int, float)
+            or type(end) not in (int, float)
+            or not math.isfinite(start)
+            or not math.isfinite(end)
+            or not isinstance(label, str)
+        ):
+            return None
+        result.append((float(start), float(end), label))
+    return result
+
+
+# {
+#   責務: [evaluate_boundary_error: 手動正解の境界と比べ、境界誤差を測れる時だけ数値を返す]
+#   処理: [1: 手動正解が無ければ未計測を返す 2: 音素列が一致しなければ不一致を返す 3: 開始・終了の絶対誤差の平均と最大を返す]
+#   引数: [timings: 実測音素区間, reference: 手動正解の音素区間、無ければNone]
+#   戻り値: [result: status(unmeasured/mismatch/measured)と、measuredの時だけ誤差・件数]
+#   エラー: [なし(測れない状態は例外にせずstatusで表す)]
+#   補足: [誤差が無い時に0を返すと正確さの証明になるため、未計測と測定済0を分ける]
+# }
+def evaluate_boundary_error(timings: list[dict], reference: list[dict] | None) -> dict:
+    if not reference:
+        return {"status": "unmeasured", "count": 0}
+    if [timing.get("phoneme") for timing in timings] != [item.get("phoneme") for item in reference]:
+        return {"status": "mismatch", "count": 0}
+    errors = []
+    for timing, item in zip(timings, reference, strict=True):
+        errors.append(abs(timing["start_sec"] - item["start_sec"]))
+        errors.append(abs(timing["end_sec"] - item["end_sec"]))
+    return {
+        "status": "measured",
+        "count": len(reference),
+        "mean_abs_error_sec": sum(errors) / len(errors),
+        "max_abs_error_sec": max(errors),
+    }
+
+
+# {
+#   責務: [measurement_reuse_status: 保存済み測定が今回の音声と歌詞に対して再利用できるか判定する]
+#   処理: [1: 記録の版を確認する 2: 音素hashが無い旧記録を未検証として扱う 3: 音声hashと音素hashの一致を確認する]
+#   引数: [record: 保存済み測定JSON, audio_sha256: 今回の音声hash, phonemes: 今回の歌詞由来音素列]
+#   戻り値: [status: reusable / schema_mismatch / legacy_unverified / stale_audio / stale_phonemes]
+#   エラー: [なし(再利用不可の理由をstatusで返す)]
+#   補足: [歌詞修正後は旧hashを継承せず、必要範囲を再測定するための判定に使う]
+# }
+def measurement_reuse_status(record: dict, audio_sha256: str, phonemes: list[str]) -> str:
+    if not isinstance(record, dict) or record.get("schema_version") != MEASUREMENT_SCHEMA_VERSION:
+        return "schema_mismatch"
+    if "phoneme_sha256" not in record:
+        return "legacy_unverified"
+    if record.get("audio_sha256") != audio_sha256:
+        return "stale_audio"
+    if record.get("phoneme_sha256") != phoneme_sequence_sha256(phonemes):
+        return "stale_phonemes"
+    return "reusable"

@@ -1,14 +1,31 @@
 from __future__ import annotations
 
+import functools
 import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
 KILL_GRACE_SECONDS = 5
+PR_SET_PDEATHSIG = 1
+
+
+# {
+#   責務: [_die_with_parent: Linuxで、親(作業者)が終了したら子へSIGKILLを送る設定をする(fork後・exec前に呼ばれる)]
+#   引数: [parent_pid: 起動した作業者のPID]
+#   補足: [設定の直後に親が既に死んでいたら、自分を終了させて取り残しを防ぐ。親スレッドの終了でも発火するため、作業者は起動したスレッドを保つこと]
+# }
+def _die_with_parent(parent_pid: int) -> None:
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+    if os.getppid() != parent_pid:
+        os.kill(os.getpid(), signal.SIGKILL)
 
 
 # {
@@ -125,7 +142,7 @@ def _group_alive(group: int) -> bool:
 # {
 #   責務: [run_reclaiming: Trainerを新しいプロセスグループで実行し、終了・取消・タイムアウト・中断のいずれでも子孫を残さない]
 #   処理: [
-#     1: 新しいプロセスグループ(Windows: CREATE_NEW_PROCESS_GROUP、POSIX: 新しいセッション)で起動する
+#     1: 新しいプロセスグループ(Windows: CREATE_NEW_PROCESS_GROUP、POSIX: 新しいセッション。Linuxは親死亡時にSIGKILLを受ける設定も入れる)で起動する
 #     2: timeout まで待つ。タイムアウト・例外・中断(KeyboardInterrupt/SystemExit)では子孫ごと終了してから再送出する
 #     3: 正常終了後もPOSIXでは残った子孫を回収する
 #   ]
@@ -142,6 +159,9 @@ def run_reclaiming(
         )
     else:
         popen_arguments["start_new_session"] = True
+        if sys.platform.startswith("linux"):
+            # 作業者が強制終了・異常終了しても Trainer が残らないよう、親が死んだらSIGKILLを受けるようにする。
+            popen_arguments["preexec_fn"] = functools.partial(_die_with_parent, os.getpid())
     process = subprocess.Popen(command, **popen_arguments)
     job = _WindowsJob.attach(process)
     try:

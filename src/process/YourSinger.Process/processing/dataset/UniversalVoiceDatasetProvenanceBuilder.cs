@@ -31,7 +31,7 @@ internal static class UniversalVoiceDatasetProvenanceBuilder
         {
             ("transcript", "faster-whisper"),
             ("phonemes", $"pyopenjtalk+{segment.AlignmentMethod}"),
-            ("f0", "autocorrelation"),
+            ("f0", "autocorrelation-shortest-strong-period"),
             ("energy", "rms"),
             ("voicing", "pitch-confidence"),
             ("style_prosody", "summary-statistics"),
