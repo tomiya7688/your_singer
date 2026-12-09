@@ -131,7 +131,9 @@ def _run_training(
     environment["YOURSINGER_WEIGHT_REPORT"] = str(output_dir / "weight_sampling.json")
     # GPUがあればGPU、無ければCPUで学習する。要求(payloadのaccelerator)が無ければ auto。
     # 精度とデバイスは選んだ方に合わせて overlay で固定する(公式の既定の16-mixedはCPUで使えないため)。
-    accelerator = resolve_accelerator(str(payload.get("accelerator") or "auto"), trainer_python, environment)
+    accelerator = resolve_accelerator(
+        str(payload.get("accelerator") or "auto"), trainer_python, environment
+    )
     device_overlay = write_device_overlay(
         plan.overlay_path if plan else config_path, accelerator, output_dir
     )

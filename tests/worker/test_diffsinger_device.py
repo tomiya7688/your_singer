@@ -17,23 +17,36 @@ class DiffSingerDeviceTests(unittest.TestCase):
 
     def test_cpu_request_never_probes_cuda(self):
         with patch.object(diffsinger_device.subprocess, "run") as run:
-            self.assertEqual("cpu", diffsinger_device.resolve_accelerator("cpu", self.python, self.env))
+            self.assertEqual(
+                "cpu", diffsinger_device.resolve_accelerator("cpu", self.python, self.env)
+            )
         run.assert_not_called()
 
     def test_auto_uses_gpu_only_when_cuda_reports_available(self):
         done = subprocess.CompletedProcess([], 0, stdout="1", stderr="")
         with patch.object(diffsinger_device.subprocess, "run", return_value=done):
-            self.assertEqual("gpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env))
+            self.assertEqual(
+                "gpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env)
+            )
         done = subprocess.CompletedProcess([], 0, stdout="0", stderr="")
         with patch.object(diffsinger_device.subprocess, "run", return_value=done):
-            self.assertEqual("cpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env))
+            self.assertEqual(
+                "cpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env)
+            )
 
     def test_auto_falls_back_to_cpu_when_the_probe_fails(self):
         with patch.object(diffsinger_device.subprocess, "run", side_effect=OSError("no python")):
-            self.assertEqual("cpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env))
-        with patch.object(diffsinger_device.subprocess, "run",
-                          side_effect=subprocess.TimeoutExpired(cmd="x", timeout=1)):
-            self.assertEqual("cpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env))
+            self.assertEqual(
+                "cpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env)
+            )
+        with patch.object(
+            diffsinger_device.subprocess,
+            "run",
+            side_effect=subprocess.TimeoutExpired(cmd="x", timeout=1),
+        ):
+            self.assertEqual(
+                "cpu", diffsinger_device.resolve_accelerator("auto", self.python, self.env)
+            )
 
     def test_forced_gpu_fails_when_cuda_is_missing(self):
         done = subprocess.CompletedProcess([], 0, stdout="0", stderr="")

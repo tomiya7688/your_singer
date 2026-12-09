@@ -42,7 +42,11 @@ def resolve_accelerator(requested: str, trainer_python: Path, environment: dict[
 def _cuda_available(trainer_python: Path, environment: dict[str, str]) -> bool:
     try:
         completed = subprocess.run(
-            [str(trainer_python), "-c", "import torch,sys;sys.stdout.write('1' if torch.cuda.is_available() else '0')"],
+            [
+                str(trainer_python),
+                "-c",
+                "import torch,sys;sys.stdout.write('1' if torch.cuda.is_available() else '0')",
+            ],
             capture_output=True,
             text=True,
             timeout=PROBE_TIMEOUT_SECONDS,
@@ -64,14 +68,26 @@ def _cuda_available(trainer_python: Path, environment: dict[str, str]) -> bool:
 # }
 def write_device_overlay(config_path: Path, accelerator: str, output_dir: Path) -> Path:
     if accelerator == ACCELERATOR_GPU:
-        trainer = {"pl_trainer_accelerator": "gpu", "pl_trainer_devices": "auto", "pl_trainer_precision": "16-mixed"}
+        trainer = {
+            "pl_trainer_accelerator": "gpu",
+            "pl_trainer_devices": "auto",
+            "pl_trainer_precision": "16-mixed",
+        }
     elif accelerator == ACCELERATOR_CPU:
-        trainer = {"pl_trainer_accelerator": "cpu", "pl_trainer_devices": 1, "pl_trainer_precision": "32-true"}
+        trainer = {
+            "pl_trainer_accelerator": "cpu",
+            "pl_trainer_devices": 1,
+            "pl_trainer_precision": "32-true",
+        }
     else:
         raise ValueError(f"未対応の学習デバイスです: {accelerator}")
     overlay = output_dir / f"device-{accelerator}.yaml"
     overlay.write_text(
-        yaml.safe_dump({"base_config": [str(config_path.resolve())], **trainer}, allow_unicode=True, sort_keys=False),
+        yaml.safe_dump(
+            {"base_config": [str(config_path.resolve())], **trainer},
+            allow_unicode=True,
+            sort_keys=False,
+        ),
         encoding="utf-8",
     )
     return overlay
