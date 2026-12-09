@@ -1,9 +1,8 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
-
-import yaml
 
 # 学習デバイスの選択。GPUがあればGPUを使い、無ければCPUで動かす。
 ACCELERATOR_GPU = "gpu"
@@ -60,7 +59,7 @@ def _cuda_available(trainer_python: Path, environment: dict[str, str]) -> bool:
 
 # {
 #   責務: [write_device_overlay: 選んだデバイスの pl_trainer 設定を、元の学習設定へ重ねる overlay を作る]
-#   処理: [1: cpu は 32-bit・accelerator cpu、gpu は 16-mixed・accelerator gpu を設定する 2: 元の config を base_config として参照する overlay を書く]
+#   処理: [1: cpu は 32-bit・accelerator cpu、gpu は 16-mixed・accelerator gpu を設定する 2: 元の config を base_config として参照する overlay をJSONで書く]
 #   引数: [config_path: 元の学習設定, accelerator: gpu または cpu, output_dir: 書き出し先]
 #   戻り値: [作成した overlay のパス]
 #   エラー: [未対応の accelerator は ValueError]
@@ -82,11 +81,10 @@ def write_device_overlay(config_path: Path, accelerator: str, output_dir: Path) 
     else:
         raise ValueError(f"未対応の学習デバイスです: {accelerator}")
     overlay = output_dir / f"device-{accelerator}.yaml"
+    # JSONはYAMLの部分集合なので、公式の読込(YAML)でそのまま読める。PyYAMLへの依存を増やさない。
     overlay.write_text(
-        yaml.safe_dump(
-            {"base_config": [str(config_path.resolve())], **trainer},
-            allow_unicode=True,
-            sort_keys=False,
+        json.dumps(
+            {"base_config": [str(config_path.resolve())], **trainer}, ensure_ascii=False, indent=2
         ),
         encoding="utf-8",
     )

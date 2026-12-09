@@ -1,10 +1,10 @@
+import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import yaml
 
 from your_singer_ml import diffsinger_device
 
@@ -62,7 +62,7 @@ class DiffSingerDeviceTests(unittest.TestCase):
         base = self.tmp / "base.yaml"
         base.write_text("hop_size: 512\n", encoding="utf-8")
         overlay = diffsinger_device.write_device_overlay(base, "cpu", self.tmp)
-        data = yaml.safe_load(overlay.read_text(encoding="utf-8"))
+        data = json.loads(overlay.read_text(encoding="utf-8"))
         self.assertEqual([str(base.resolve())], data["base_config"])
         self.assertEqual("cpu", data["pl_trainer_accelerator"])
         self.assertEqual(1, data["pl_trainer_devices"])
@@ -72,7 +72,7 @@ class DiffSingerDeviceTests(unittest.TestCase):
         base = self.tmp / "base.yaml"
         base.write_text("hop_size: 512\n", encoding="utf-8")
         overlay = diffsinger_device.write_device_overlay(base, "gpu", self.tmp)
-        data = yaml.safe_load(overlay.read_text(encoding="utf-8"))
+        data = json.loads(overlay.read_text(encoding="utf-8"))
         self.assertEqual("gpu", data["pl_trainer_accelerator"])
         self.assertEqual("16-mixed", data["pl_trainer_precision"])
 

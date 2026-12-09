@@ -6,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import yaml
 
 from your_singer_ml import diffsinger_initialization as init
 from your_singer_ml import diffsinger_training
@@ -175,7 +174,7 @@ class DiffSingerInitializationTests(unittest.TestCase):
             device_overlay = Path(command[command.index("--config") + 1])
             self.assertEqual(device_overlay.name, "device-cpu.yaml")
             self.assertEqual(
-                yaml.safe_load(device_overlay.read_text(encoding="utf-8"))["base_config"],
+                json.loads(device_overlay.read_text(encoding="utf-8"))["base_config"],
                 [str((self.output / "init-overlay.yaml").resolve())],
             )
             self.dump_config(f"finetune_enabled: true\nfinetune_ckpt_path: {self.weights}\n")
