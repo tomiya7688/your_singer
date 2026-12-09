@@ -18,7 +18,7 @@ public static class BuiltInSingingStrategies
 
     public static readonly IReadOnlyList<string> RequiredSubmodels = ["acoustic", "duration", "vocoder"];
 
-    // 固定版の学習入口がある submodel。duration・vocoder の重みは取得・学習とも未実装(docs/diffsinger-acoustic-input.md)。
+    // 組み込み既定で用意できる submodel(環境から提供されない時の既定)。duration・vocoder は学習パイプラインが実体を確認して提供する(SingingTrainingPipeline.ProvidedSubmodels)。
     public static readonly IReadOnlySet<string> AvailableSubmodels = new HashSet<string>(["acoustic"], StringComparer.Ordinal);
 
     public static readonly IReadOnlySet<string> AvailableCapabilities =
@@ -85,9 +85,17 @@ public static class BuiltInSingingStrategies
     private static TrainingStrategyDescriptor Make(
         string id, string name, string description, List<StrategyRequirement> requirements, string[] presets,
         string[] capabilities, List<StrategyStage> stages) => new()
-    {
-        SchemaVersion = TrainingStrategyDescriptor.CurrentSchemaVersion, StrategyId = id, Version = "1.0.0",
-        DisplayNameJa = name, DescriptionJa = description, SupportedTargets = ["singing"], SupportedPresetIds = [.. presets],
-        Requirements = requirements, RequiredCapabilities = [.. capabilities], Stages = stages, ExpectedOutputTypes = ["singing_model"]
-    };
+        {
+            SchemaVersion = TrainingStrategyDescriptor.CurrentSchemaVersion,
+            StrategyId = id,
+            Version = "1.0.0",
+            DisplayNameJa = name,
+            DescriptionJa = description,
+            SupportedTargets = ["singing"],
+            SupportedPresetIds = [.. presets],
+            Requirements = requirements,
+            RequiredCapabilities = [.. capabilities],
+            Stages = stages,
+            ExpectedOutputTypes = ["singing_model"]
+        };
 }

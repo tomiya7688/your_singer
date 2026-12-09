@@ -68,6 +68,22 @@ public sealed class SingingTrainingPipelineTests
     }
 
     [Fact]
+    public async Task ProvidedSubmodelsReflectTheVocoderFileAndTheDurationStages()
+    {
+        using var project = new TestProject();
+        var root = project.Workspace.RootPath;
+        // vocoderが無く段階も無いとき、用意できるのは音響だけ。
+        Assert.Equal(new[] { "acoustic" }, SingingTrainingPipeline.ProvidedSubmodels(root, false).Order());
+        // Duration段階が指定されると duration も用意できる扱いになる。vocoderはまだ無い。
+        Assert.Equal(new[] { "acoustic", "duration" }, SingingTrainingPipeline.ProvidedSubmodels(root, true).Order());
+        // 実ファイルがあるときだけ vocoder が加わる(中身は読まず有無だけ確認する)。
+        var model = Path.Combine(root, SingingTrainingPipeline.VocoderRelativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(model)!);
+        await File.WriteAllBytesAsync(model, [1], TestProject.Token);
+        Assert.Equal(new[] { "acoustic", "duration", "vocoder" }, SingingTrainingPipeline.ProvidedSubmodels(root, true).Order());
+    }
+
+    [Fact]
     public async Task BinarizeRefusesToRunWithoutAcousticInput()
     {
         using var project = new TestProject();
