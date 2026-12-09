@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+
 from your_singer_ml import diffsinger_initialization as init
 from your_singer_ml import diffsinger_training
 
@@ -169,8 +170,12 @@ class DiffSingerInitializationTests(unittest.TestCase):
 
         def fake_run(command, **kwargs):
             # 固定Trainerの代わりに、保存configとcheckpointを作る。
+            # 起動設定はデバイス overlay で、その base_config に初期化 overlay を指す。
+            device_overlay = Path(command[command.index("--config") + 1])
+            self.assertEqual(device_overlay.name, "device-cpu.yaml")
             self.assertEqual(
-                command[command.index("--config") + 1], str(self.output / "init-overlay.yaml")
+                json.loads(device_overlay.read_text(encoding="utf-8"))["base_config"],
+                [str((self.output / "init-overlay.yaml").resolve())],
             )
             self.dump_config(f"finetune_enabled: true\nfinetune_ckpt_path: {self.weights}\n")
             (self.output / "checkpoints" / "job-1" / "model_ckpt_steps_1.ckpt").write_bytes(
