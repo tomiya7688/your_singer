@@ -23,6 +23,24 @@ public sealed class SingingTrainingPipeline(
     public static readonly string VocoderRelativePath = Path.Combine("models", "vocoder", "nsf_hifigan", "model.ckpt");
 
     // {
+    //   責務: [ProvidedSubmodels: この実行が事前に用意できる歌唱 submodel の集合を、実ファイルと段階の指定から作る]
+    //   引数: [trainerRoot: 固定版trainerの配置先, hasDurationStages: Duration入力・binarization・学習の段階が指定されているか]
+    //   戻り値: [acoustic・duration・vocoderのうち用意できるものの集合]
+    //   処理: [acousticは本パイプラインが学習するため常に含める。durationは段階が指定されている時だけ含める(学習はこの実行の中で行う)。
+    //     vocoderは同梱しないため、学習済みファイルが実在する時だけ含める(ファイルの中身は読まず有無だけ確認する)]
+    //   補足: [戻り値はPreflightEnvironment.ProvidedSingingSubmodelsへ渡す。空の判定をここで行うと未用意として止まる]
+    // }
+    public static IReadOnlySet<string> ProvidedSubmodels(string trainerRoot, bool hasDurationStages)
+    {
+        var provided = new HashSet<string>(StringComparer.Ordinal) { "acoustic" };
+        if (hasDurationStages)
+            provided.Add("duration");
+        if (File.Exists(Path.Combine(trainerRoot, VocoderRelativePath)))
+            provided.Add("vocoder");
+        return provided;
+    }
+
+    // {
     //   責務: [RequireVocoder: 音響モデルの学習に必須のvocoder学習済みモデルがbundleにあることを確認する]
     //   エラー: [無いとき InvalidOperationException(置き場所と、本アプリはまだ取得・同梱していない旨を示す)]
     // }
@@ -53,7 +71,8 @@ public sealed class SingingTrainingPipeline(
         var checkpoints = await (scanCheckpoints?.Invoke(cancellationToken)
             ?? SingingCheckpointInventory.ScanAsync(checkpointDirectory, cancellationToken));
         return await execution.ExecuteAsync(workspace, batchId, jobId, speakerInventory,
-            new PreflightEnvironment(hardware, checkpoints), async (fixedJob, token) =>
+            new PreflightEnvironment(hardware, checkpoints,
+                ProvidedSubmodels(trainerRoot, durationInput is not null && durationBinarize is not null)), async (fixedJob, token) =>
             {
                 // 実行可能と確定した後にだけ入力を作る。どの段階の失敗もFailedとして記録される。
                 // 音響モデルの学習はvocoderの学習済みモデルを必須とする。入力作成の前に確認し、無ければ理由付きで失敗にする。
