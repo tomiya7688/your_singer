@@ -123,6 +123,10 @@ def _run_training(
     configs = trainer_root / "source" / "configs"
     if configs.is_dir():
         shutil.copytree(configs, output_dir / "configs", dirs_exist_ok=True)
+    # 公式の音素辞書も作業ディレクトリ基準(dictionaries/)で探すため、同じ要領で複製する。
+    dictionaries = trainer_root / "source" / "dictionaries"
+    if dictionaries.is_dir():
+        shutil.copytree(dictionaries, output_dir / "dictionaries", dirs_exist_ok=True)
     # 重み付きサンプラーの使用記録は出力先へ書く(音響とDurationの学習で出力先が異なるため、入口へ明示する)。
     environment["YOURSINGER_WEIGHT_REPORT"] = str(output_dir / "weight_sampling.json")
     # GPUがあればGPU、無ければCPUで学習する。要求(payloadのaccelerator)が無ければ auto。
