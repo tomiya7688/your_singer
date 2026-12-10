@@ -81,9 +81,19 @@ class PartialResultTests(unittest.TestCase):
             "workspace_path": str(self.root),
             "stage_version": "t",
         }
+
+        def separate_with_info(source, output):
+            # 分離器は実装上、分離の情報を辞書で返す。スタブも同じ形に合わせる。
+            separate(source, output)
+            return {
+                "stage_version": "demucs-v4",
+                "separation_model": {"model_id": "stub"},
+                "fallback_reason": None,
+            }
+
         with (
             patch.object(preprocessing, "_clean_audio", side_effect=clean or write_cleaned),
-            patch.object(preprocessing, "_separate_vocals", side_effect=separate),
+            patch.object(preprocessing, "_separate_vocals", side_effect=separate_with_info),
         ):
             return preprocessing.preprocess_audio(payload)
 

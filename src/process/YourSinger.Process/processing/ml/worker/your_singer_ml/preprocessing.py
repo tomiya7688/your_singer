@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import wave
@@ -9,6 +10,7 @@ from pathlib import Path
 from .audio_features import _load_pcm16_mono
 from .audio_quality import AudioQualityAnalyzer
 from .candidate_routing import diagnose_audio, plan_candidates
+from .mdx_separation import MDX_MODEL_FILES, MdxVocalSeparator, weights_path_for
 from .separation_weights import ensure_separation_weights
 from .vocal_separation import DemucsVocalSeparator
 from .voice_activity_segmentation import VoiceActivitySegmenter
@@ -113,9 +115,10 @@ def _process_vocals(
     diagnosis, window_segments = _analyze_source(input_path)
     plan = plan_candidates(diagnosis)
     # 混合音声を歌声として誤用しないよう、分離に失敗したら後段へ進まない。
-    _separate_vocals(input_path, separated_path)
-    history.append(_history("separation", "demucs-v4", separated_path, workspace))
-    result["separation_model"] = DemucsVocalSeparator.model_info()
+    separation = _separate_vocals(input_path, separated_path)
+    history.append(_history("separation", separation["stage_version"], separated_path, workspace))
+    result["separation_model"] = separation["separation_model"]
+    result["separation_fallback"] = separation["fallback_reason"]
     # 完全な無音は閾値を使わずに声の消失と判断できる。小さい音の判定は基準値が決まるまでしない。
     if _is_digital_silence(separated_path) and _is_digital_silence(input_path) is False:
         raise RuntimeError(
@@ -268,16 +271,51 @@ def _is_digital_silence(path: Path) -> bool | None:
 
 
 # {
-#   責務: [
-#     _separate_vocals: DemucsVocalSeparatorへ歌声分離を委譲する
-#   ]
-#   処理: [1: 既存の前処理呼び出し点を保ったまま専用分離器を呼ぶ]
-#   引数: [input_path: 分離する音声, output_path: 歌声の保存先]
-#   戻り値: []
-#   エラー: [歌声分離に失敗した場合に分離器から伝播する]
+#   責務: [SEPARATOR_ENV: 歌声の分離器を選ぶ環境変数名]
+#   処理: [未設定ならdemucs、mdx-kim・mdx-vocならMDX-Netを使う]
 # }
-def _separate_vocals(input_path: Path, output_path: Path) -> None:
-    DemucsVocalSeparator.separate_vocals(input_path, output_path)
+SEPARATOR_ENV = "YOURSINGER_VOCAL_SEPARATOR"
+
+
+# {
+#   責務: [
+#     _separate_vocals: 環境変数で選んだ分離器へ歌声分離を委譲する
+#   ]
+#   処理: [
+#     1: 分離器の名前を読む
+#     2: demucsならDemucsで分離する
+#     3: MDXの重みが無ければ理由を残してDemucsで分離する
+#     4: 重みがあればMDX-Netで分離する
+#   ]
+#   引数: [input_path: 分離する音声, output_path: 歌声の保存先]
+#   戻り値: [stage_version・separation_model・fallback_reason を含む辞書]
+#   エラー: [未知の分離器名はValueError、分離の失敗は分離器から伝播する]
+# }
+def _separate_vocals(input_path: Path, output_path: Path) -> dict:
+    choice = os.environ.get(SEPARATOR_ENV, "demucs")
+    if choice == "demucs":
+        DemucsVocalSeparator.separate_vocals(input_path, output_path)
+        return {
+            "stage_version": "demucs-v4",
+            "separation_model": DemucsVocalSeparator.model_info(),
+            "fallback_reason": None,
+        }
+    if choice not in MDX_MODEL_FILES:
+        raise ValueError(f"未知の歌声分離器です: {choice}")
+    if not weights_path_for(choice).exists():
+        reason = f"分離の重みが無いためDemucsを使いました: {MDX_MODEL_FILES[choice]}"
+        DemucsVocalSeparator.separate_vocals(input_path, output_path)
+        return {
+            "stage_version": "demucs-v4",
+            "separation_model": DemucsVocalSeparator.model_info(),
+            "fallback_reason": reason,
+        }
+    MdxVocalSeparator.separate_vocals(input_path, output_path, choice)
+    return {
+        "stage_version": f"mdx-net-v1:{choice}",
+        "separation_model": MdxVocalSeparator.model_info(choice),
+        "fallback_reason": None,
+    }
 
 
 # {
