@@ -86,3 +86,29 @@ Hugging Faceの公開情報を読み、重みの配布条件を再確認しま�
 1. 配布元ページを閲覧し、ライセンスと検証値の記載を確認する。閲覧は許可を要さない。重みファイルのダウンロードは、取得元と大きさを示して許可を得てから行う。
 2. 採用候補が残れば、Baselineと同じ正解付き素材で比べる(#130の手順3)。
 3. 採用条件を満たす候補が出た後で、`model_revision` などを決めて記録し、実装に進める。
+
+## 推論の組み込み（2026-12-10）
+
+**要約**: MDX-Net（Kim_Vocal_2・Voc_FT）の推論を前処理に組み込みました。既定の分離器は従来どおり Demucs です。環境変数 `YOURSINGER_VOCAL_SEPARATOR` を `mdx-kim` または `mdx-voc` にすると MDX-Net を使います。
+
+- 実装: `worker/your_singer_ml/mdx_separation.py`。ONNX は CPU で読み込み、30秒の区間に分けて推論し、前後2秒を線形に重ねて連結します。音声の読込は ffmpeg、書出しは標準の `wave`（PCM16・ステレオ・44.1kHz）で、新しい音声ライブラリは増やしていません。
+- 依存: `onnxruntime==1.29.0` を worker の `pyproject.toml` に固定しました。
+- 選択と退避: 重みが無い場合は理由（`separation_fallback`）を結果に残して Demucs へ戻します。未知の名前は `ValueError` にします。推論の失敗は握りつぶしません。
+- 出力の記録: 前処理の履歴の版は `mdx-net-v1:<名前>`、`separation_model` に `model_id`・`model_revision`・`sha256` を入れます。
+
+**確認した結果**（同じ混合音を前処理の入口 `_separate_vocals` で通した結果）:
+
+| 素材                          | 組み込み経路（Kim_Vocal_2） | 評価スクリプト（Kim_Vocal_2） |
+| ----------------------------- | --------------------------- | ----------------------------- |
+| 配信風（Velvet Curtain）      | 23.16 dB                    | 23.16 dB                      |
+| 配信風（Whisper To A Scream） | 17.39 dB                    | 17.39 dB                      |
+
+MUSDB18 の全曲（前回の評価）: Voc_FT は 6.78 dB・8.74 dB、Kim_Vocal_2 は 7.00 dB・8.76 dB。混合のままは −5.16 dB・−8.04 dB です。
+
+**Demucs との比較は未実施**: Demucs の学習済み重みの取得先（dl.fbaipublicfiles.com）が、この環境の proxy で拒否されました。そのため、既定を MDX に切り替える判断材料がまだありません。既定は Demucs のままです。
+
+**未確認**:
+
+- 実 GPU での動作。
+- 実際の配信者の音源での評価。
+- 2 モデルの組み合わせ（アンサンブル）。
