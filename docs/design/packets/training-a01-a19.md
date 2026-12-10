@@ -465,3 +465,12 @@ Issue 本文と設計正本が食い違う箇所は黙って採用せず「要�
 - #97 A18: 固定 Vocoder の具体（版・hash・ライセンスは本Issueの成果物として記録する形だが候補名は Issue になし）
 - ~~#98 A19: BackendCapabilities を #88 の Resolve 引数として使うなら #88 の依存に加えるか（#98 は #87 のみに依存）~~ → (解消 implementation-plan A09 と §10。上の節を参照)
 - #98 A19: yes/no 判定の根拠となる固定commit（SBV2 d8148f3 / DiffSinger 323a569）のコード調査の記録先（docs の節か別文書か）
+
+## #94 の欠損キー確認（2026-12-10）
+
+固定ソースの fine-tune 読込（`basics/base_task.py` の `load_finetune_ckpt`）は `strict=False` で読み、欠けた鍵を黙って無視します。そこで、公式の AcousticTask で作ったモデルの鍵と、CPU smoke の checkpoint の鍵を比べました。
+
+- 方法: 固定ソース 323a569 の `AcousticTask().build_model()` で作ったモデルの `state_dict` の鍵と、`checkpoints/cpu-smoke/model_ckpt_steps_20.ckpt` の鍵を比べました。
+- 結果: モデルの鍵 197、checkpoint の鍵 197。欠損 0、余剰 0。
+- 読み取り: 同じ構成の checkpoint では、鍵は一致します。ただし、これは構成が一致する場合だけの確認です。構成が違う初期重みで欠けた鍵が無視されるケースは、まだ確かめていません。
+- 未実施: 構成の違う初期重みでの欠損確認、学習中の `loaded` の直接観測（固定ソースへの変更が要ります）、実 GPU での確認。
