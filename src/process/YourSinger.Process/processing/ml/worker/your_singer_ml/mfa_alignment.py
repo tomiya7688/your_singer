@@ -43,7 +43,8 @@ class MfaForcedAligner:
     # }
     def validate_resources(self) -> tuple[Path, Path]:
         runtime = self.bundle_root / "runtime"
-        python_path = runtime / "python.exe"
+        # Windows の配布物は python.exe、Linux の開発・検証環境は conda 環境の bin/python を使う。
+        python_path = runtime / ("python.exe" if os.name == "nt" else "bin/python")
         model_path = self.bundle_root / "models" / "japanese_mfa.zip"
         entry_path = Path(__file__).with_name("mfa_entry.py")
         soundfile_metadata = (

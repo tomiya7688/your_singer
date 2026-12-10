@@ -17,12 +17,16 @@ def main() -> None:
     if overlay.is_dir():
         sys.path.insert(0, str(overlay))
     # Condaのactivateを利用者へ要求せず、配置先のDLLを直接参照する。
-    bin_directory = runtime / "Library" / "bin"
+    # Windows の配布物は Library/bin、Linux の conda 環境は bin に実行ファイルを置く。
+    bin_directory = runtime / "Library" / "bin" if os.name == "nt" else runtime / "bin"
     dll_handle = os.add_dll_directory(str(bin_directory)) if os.name == "nt" else None
-    os.environ["PATH"] = os.pathsep.join((str(bin_directory), str(runtime / "Scripts"), str(runtime), os.environ.get("PATH", "")))
+    os.environ["PATH"] = os.pathsep.join(
+        (str(bin_directory), str(runtime / "Scripts"), str(runtime), os.environ.get("PATH", ""))
+    )
     if importlib.metadata.version("montreal-forced-aligner") != "3.4.2":
         raise RuntimeError("MFA 3.4.2が必要です。")
     from montreal_forced_aligner.command_line.align_one import align_one_cli
+
     try:
         align_one_cli()
     finally:

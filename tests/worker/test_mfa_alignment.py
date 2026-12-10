@@ -4,6 +4,7 @@ import hashlib
 import copy
 import array
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -102,7 +103,9 @@ class MfaExecutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "runtime" / "conda-meta").mkdir(parents=True)
-            (root / "runtime" / "python.exe").write_bytes(b"not executed")
+            python_name = "python.exe" if os.name == "nt" else "bin/python"
+            (root / "runtime" / python_name).parent.mkdir(parents=True, exist_ok=True)
+            (root / "runtime" / python_name).write_bytes(b"not executed")
             (root / "runtime" / "conda-meta" / "montreal-forced-aligner-fixture.json").write_text(
                 json.dumps({"version": "3.4.2"})
             )

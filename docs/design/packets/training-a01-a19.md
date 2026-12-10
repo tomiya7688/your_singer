@@ -363,6 +363,8 @@ Issue 本文と設計正本が食い違う箇所は黙って採用せず「要�
 - 実装済み(#95 C#側): `DiffSingerDurationInputService.PrepareAsync`(音響学習入力の存在確認→worker要求→保存先・必須ファイル照合)。`DiffSingerDurationInputServiceTests`(代替workerで境界を確認)。
 - 未実装: 長音・促音を測定値として扱う方式の決定、Duration の binarization を起動する呼出し。公式 variance binarizer による合成音声での受理は確認済み(docs/diffsinger-acoustic-input.md。実素材・実GPUは未検証)。
 
+- 実装済み(実行環境・Linux): conda-forge から `montreal-forced-aligner=3.4.2`・OpenFST・Kaldi を入れた環境を作り、固定モデル(SHA-256 一致)と manifest・soundfile 0.13.1 overlay を束ねた資源で `check_forced_alignment_runtime` が ready になった。アプリの資源契約は Windows の `python.exe` / `Library/bin` 前提だったため、OS に応じて `bin/python` と `bin/` を選ぶよう直した。1件の合成音へ整列を実行し、MFA の出力を既存の読取・検証まで通した(時刻の中身は仮の音素のため評価対象外)。未検証: 日本語の実音声での整列精度、歌唱音声での結果。
+
 ### #96 A17 DiffSinger Durationモデルを学習しOpenUtau用成果物へ接続する
 
 - 目的: duration の公式Trainerを同梱runtimeから起動し、成果物をExporterとValidatorで検証して配置する。
