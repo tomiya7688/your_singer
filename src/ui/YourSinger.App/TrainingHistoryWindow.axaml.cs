@@ -17,6 +17,8 @@ public sealed partial class TrainingHistoryWindow : Window
     private readonly TrainingJobRepository _jobs = new();
     private readonly CancellationTokenSource _lifetime = new();
     private ProjectWorkspace? _workspace;
+    // 一括操作から開かれたとき、読込後に学習を始めるバッチID(通常の表示では null)。
+    private string? _startBatchId;
     private bool _busy;
     private bool _closed;
 
@@ -24,14 +26,21 @@ public sealed partial class TrainingHistoryWindow : Window
 
     public TrainingHistoryWindow() : this(null) { }
 
-    public TrainingHistoryWindow(ProjectWorkspace? workspace)
+    // { 責務: [TrainingHistoryWindow: 学習履歴画面を作る。startBatchIdがあれば読込後にそのバッチの待機中ジョブを学習する(一括操作用)] 
+    //   引数: [workspace: 対象プロジェクト(無ければnull), startBatchId: 読込後に開始するバッチID(通常の表示では null)] }
+    public TrainingHistoryWindow(ProjectWorkspace? workspace, string? startBatchId = null)
     {
         InitializeComponent();
         _workspace = workspace;
-        Opened += async (_, _) => await RunAsync(async token =>
+        _startBatchId = startBatchId;
+        Opened += async (_, _) =>
         {
-            if (_workspace is not null) await LoadProjectAsync(_workspace, token);
-        });
+            await RunAsync(async token =>
+            {
+                if (_workspace is not null) await LoadProjectAsync(_workspace, token);
+            });
+            if (_startBatchId is { } batchId) await StartBatchAsync(batchId);
+        };
         Closed += (_, _) =>
         {
             _closed = true;
@@ -78,6 +87,18 @@ public sealed partial class TrainingHistoryWindow : Window
         if (_workspace is null) return;
         var history = await _jobs.ListBatchesAsync(_workspace, token);
         ApplyHistory(history, selectId ?? (BatchList.SelectedItem as BatchRow)?.Batch.BatchId);
+    }
+
+    // { 責務: [StartBatchAsync: 指定バッチを選び、そのバッチの待機中トークジョブ・歌唱ジョブを順に学習する(一括操作用)] 
+    //   引数: [batchId: 開始するバッチID] 
+    //   補足: [RunAsync の外から呼ぶ。バッチが見つからなければ何もしない] }
+    private async Task StartBatchAsync(string batchId)
+    {
+        if (BatchList.ItemsSource is not IEnumerable<BatchRow> rows) return;
+        if (rows.FirstOrDefault(x => x.Batch.BatchId == batchId) is not { } row) return;
+        BatchList.SelectedItem = row;
+        await StartTalkAsync();
+        await StartSingingAsync();
     }
 
     private void ApplyHistory(TrainingBatchHistory history, string? selectId)

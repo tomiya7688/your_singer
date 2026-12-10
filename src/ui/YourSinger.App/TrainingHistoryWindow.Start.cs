@@ -23,7 +23,11 @@ public sealed partial class TrainingHistoryWindow
     //   処理: [1: 同梱Trainerを確認 2: パイプラインを組む 3: 実行し、結果(成功・失敗・取消・実行不可)を表示する]
     //   副作用: [jobの状態を保存する。実行不可の場合は学習入力もTrainerも作らずPendingのまま理由を表示する]
     // }
-    private async void OnStartTalkClick(object? sender, RoutedEventArgs e)
+    private async void OnStartTalkClick(object? sender, RoutedEventArgs e) => await StartTalkAsync();
+
+    // { 責務: [StartTalkAsync: 選択中のバッチの待機中トークジョブを学習する(画面操作と一括操作の共通処理)] }
+    // 補足: [内部で RunAsync を使うため、呼び出し元は RunAsync の外から await する]
+    private async Task StartTalkAsync()
     {
         if (_workspace is not { } workspace || BatchList.SelectedItem is not BatchRow row ||
             PendingTalkJob(row.Batch) is not { } job) return;
@@ -74,7 +78,10 @@ public sealed partial class TrainingHistoryWindow
     //   副作用: [jobの状態を保存する。実行不可なら入力もTrainerも作らずPendingのまま理由を表示する]
     //   補足: [歌唱の初期重みは workers/diffsinger-checkpoints の checkpoints.json から読む。無ければ重み無しとして扱う]
     // }
-    private async void OnStartSingingClick(object? sender, RoutedEventArgs e)
+    private async void OnStartSingingClick(object? sender, RoutedEventArgs e) => await StartSingingAsync();
+
+    // { 責務: [StartSingingAsync: 選択中のバッチの待機中歌唱ジョブを学習する(画面操作と一括操作の共通処理)] }
+    private async Task StartSingingAsync()
     {
         if (_workspace is not { } workspace || BatchList.SelectedItem is not BatchRow row ||
             PendingSingingJob(row.Batch) is not { } job) return;
