@@ -133,6 +133,20 @@ $env:TMP = $env:TEMP
 共通データにあるF0は時刻間隔と定義が異なるため、公式処理へそのまま流用しません。
 実測音素境界を再利用し、音響モデル用のmelとF0を公式コードで生成します。
 
+## CPUでの学習入口の確認(合成音声)
+
+GPUが無い環境でも、固定ソースの公式`scripts/train.py`をCPUで最後まで実行できることを確認しました(2026-12-10)。歌声の品質は評価していません。
+
+- 固定ソース: `openvpi/DiffSinger` のコミット`323a5693245b827caba0ab1a7371fe5ca885b061`。lock の7ファイルのsha256は一致。
+- データ: 辞書`opencpop-extension`の全音素(APとSPを含む64種)を含む合成音声8件。学習7件・検証1件。公開データではなく、生成スクリプトで作った音です。
+- vocoder: `pc-nsf-hifigan-44.1k-hop512-128bin-2025.02`の`model.ckpt`と`config.json`。公式設定の`checkpoints/`配下に置くか、`vocoder_ckpt`で絶対パスを指定します。
+- 学習設定: `pl_trainer_accelerator: cpu`、`pl_trainer_devices: 1`、`pl_trainer_precision: '32-true'`。`hnsep: world`(既定の`vr`は別の重み`checkpoints/vr/model.pt`が要るため、今回は使わない)。
+- 結果: 20ステップで終了(終了コード0)。チェックポイントは保存され、読み直せることを確認。
+
+アプリの学習経路(`_run_training`)でも同じ条件を実行し、20ステップで完了しました。その際、公式の音素辞書を作業ディレクトリへ複製する必要がありました。
+
+未実施: GPUでの実行、既定の`hnsep: vr`での実行、実際の歌声データでの学習、学習品質の評価。
+
 ## 検証範囲と残りの作業
 
 非公開素材で検証しました。
