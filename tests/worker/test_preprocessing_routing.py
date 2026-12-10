@@ -6,11 +6,25 @@ import math
 import random
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 from pathlib import Path
 from unittest import mock
 
 from your_singer_ml import preprocessing
+
+
+# 前処理のテストは分離モデルの取得（通信）をしない。
+_NO_FETCH = patch("your_singer_ml.preprocessing.ensure_separation_weights", return_value={})
+
+
+def setUpModule():
+    _NO_FETCH.start()
+
+
+def tearDownModule():
+    _NO_FETCH.stop()
+
 
 RATE = 16000
 

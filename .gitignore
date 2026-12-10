@@ -40,3 +40,6 @@ secrets/
 
 # CodeGraphの索引(ローカル生成物)
 .codegraph/
+
+# 分離モデルの取得先（重みはリポジトリに入れない）
+src/process/YourSinger.Process/processing/ml/worker/models/
