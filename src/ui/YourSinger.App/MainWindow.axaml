@@ -26,6 +26,7 @@
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button x:Name="FolderButton" Content="フォルダから始める" Click="OnSelectFolderClick" Padding="24,14" FontSize="16" />
                 <Button x:Name="FileButton" Content="単一ファイル" Click="OnSelectFileClick" Padding="16,10" />
+                <Button x:Name="OneClickButton" Content="フォルダから学習まで" Click="OnOneClickTrainClick" Padding="16,10" />
               </StackPanel>
             </StackPanel>
           </Border>
