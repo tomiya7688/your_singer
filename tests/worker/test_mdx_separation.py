@@ -102,11 +102,29 @@ class MdxSeparationTest(unittest.TestCase):
                 return_value={"model_id": "demucs"},
             ),
         ):
-            os.environ.pop(preprocessing.SEPARATOR_ENV, None)
+            os.environ[preprocessing.SEPARATOR_ENV] = "demucs"
             info = preprocessing._separate_vocals(self.root / "in.wav", output)
         demucs.assert_called_once()
         self.assertEqual(info["stage_version"], "demucs-v4")
         self.assertIsNone(info["fallback_reason"])
+
+    def test_default_selects_mdx_kim(self):
+        # 環境変数が無い時の既定はMDX-Net Kim_Vocal_2。重みが無ければ理由つきでDemucsへ戻す。
+        output = self.root / "vocals.wav"
+        env = {"YOURSINGER_SEPARATION_WEIGHTS": str(self.root / "empty")}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(preprocessing.DemucsVocalSeparator, "separate_vocals"),
+            mock.patch.object(
+                preprocessing.DemucsVocalSeparator,
+                "model_info",
+                return_value={"model_id": "demucs"},
+            ),
+        ):
+            os.environ.pop(preprocessing.SEPARATOR_ENV, None)
+            info = preprocessing._separate_vocals(self.root / "in.wav", output)
+        self.assertEqual(preprocessing.DEFAULT_SEPARATOR, "mdx-kim")
+        self.assertIn(preprocessing.MDX_MODEL_FILES["mdx-kim"], info["fallback_reason"])
 
     def test_missing_mdx_weight_falls_back_with_reason(self):
         output = self.root / "vocals.wav"

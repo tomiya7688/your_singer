@@ -272,9 +272,11 @@ def _is_digital_silence(path: Path) -> bool | None:
 
 # {
 #   責務: [SEPARATOR_ENV: 歌声の分離器を選ぶ環境変数名]
-#   処理: [未設定ならdemucs、mdx-kim・mdx-vocならMDX-Netを使う]
+#   処理: [未設定なら既定のmdx-kim（Demucsとの BSS-eval で全4件高かった）、demucsならDemucs、mdx-vocならMDX-Netを使う]
 # }
 SEPARATOR_ENV = "YOURSINGER_VOCAL_SEPARATOR"
+# 既定の歌声分離器。BSS-eval（museval）で、Demucs（htdemucs）より4件すべてでSDRが高かったMDX-Net Kim_Vocal_2を既定にする。
+DEFAULT_SEPARATOR = "mdx-kim"
 
 
 # {
@@ -292,7 +294,7 @@ SEPARATOR_ENV = "YOURSINGER_VOCAL_SEPARATOR"
 #   エラー: [未知の分離器名はValueError、分離の失敗は分離器から伝播する]
 # }
 def _separate_vocals(input_path: Path, output_path: Path) -> dict:
-    choice = os.environ.get(SEPARATOR_ENV, "demucs")
+    choice = os.environ.get(SEPARATOR_ENV, DEFAULT_SEPARATOR)
     if choice == "demucs":
         DemucsVocalSeparator.separate_vocals(input_path, output_path)
         return {
