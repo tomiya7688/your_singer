@@ -404,11 +404,14 @@ public sealed partial class MainWindow : Window
         await CreateJobsAsync();
     }
 
-    // { 責務: [CreateJobsAsync: 選ばれた話者の学習ジョブを作成し、一覧へ表示する] }
-    private async Task CreateJobsAsync()
+    // { 責務: [CreateJobsAsync: 選ばれた話者の学習ジョブを作成し、一覧へ表示する]
+    //   戻り値: [作成したバッチのID。作成できなかった時は null] }
+    private async Task<string?> CreateJobsAsync()
     {
         if (_workspace is null)
-            return;
+            return null;
+
+        string? createdBatchId = null;
 
         var selections = _speakerChecks
             .Where(x => x.Value.IsChecked == true)
@@ -430,10 +433,13 @@ public sealed partial class MainWindow : Window
                 _trainingJobRepository);
 
             var batch = await planner.CreateBatchAsync(_workspace, selections);
+            createdBatchId = batch.BatchId;
             TrainingList.ItemsSource = batch.Jobs.Select(job =>
                 $"{job.SpeakerId} / {TargetLabel(job.Target)} / {job.State} / {job.SegmentIds.Count} segments").ToArray();
             StatusText.Text = $"学習ジョブ {batch.Jobs.Count}件を作成しました。";
         }, "学習ジョブの作成に失敗しました。");
+
+        return createdBatchId;
     }
 
     private async void OnRetryClick(object? sender, RoutedEventArgs e)
