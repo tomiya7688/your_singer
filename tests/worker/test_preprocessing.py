@@ -8,6 +8,18 @@ from unittest.mock import patch
 from your_singer_ml import preprocessing
 
 
+# 前処理のテストは分離モデルの取得（通信）をしない。
+_NO_FETCH = patch("your_singer_ml.preprocessing.ensure_separation_weights", return_value={})
+
+
+def setUpModule():
+    _NO_FETCH.start()
+
+
+def tearDownModule():
+    _NO_FETCH.stop()
+
+
 class VocalSeparationTests(unittest.TestCase):
     def test_missing_demucs_does_not_copy_mixed_audio_as_separated_vocals(self):
         source = Path("unused-mixed-audio.wav")

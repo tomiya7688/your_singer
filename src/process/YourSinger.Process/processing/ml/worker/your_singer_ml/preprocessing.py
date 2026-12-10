@@ -9,6 +9,7 @@ from pathlib import Path
 from .audio_features import _load_pcm16_mono
 from .audio_quality import AudioQualityAnalyzer
 from .candidate_routing import diagnose_audio, plan_candidates
+from .separation_weights import ensure_separation_weights
 from .vocal_separation import DemucsVocalSeparator
 from .voice_activity_segmentation import VoiceActivitySegmenter
 from .window_classifier import (
@@ -76,6 +77,8 @@ def preprocess_audio(payload: dict) -> dict:
         "raw_cleanup_error": raw_cleanup_error,
         "window_segments": None,
         "error_message": None,
+        # 分離モデルの重みを初回に揃える。取得できなくても既存の分離経路は止めない。
+        "separation_weights": ensure_separation_weights(),
     }
     try:
         result.update(
