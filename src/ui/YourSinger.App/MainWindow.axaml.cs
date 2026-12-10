@@ -401,6 +401,12 @@ public sealed partial class MainWindow : Window
 
     private async void OnCreateJobsClick(object? sender, RoutedEventArgs e)
     {
+        await CreateJobsAsync();
+    }
+
+    // { 責務: [CreateJobsAsync: 選ばれた話者の学習ジョブを作成し、一覧へ表示する] }
+    private async Task CreateJobsAsync()
+    {
         if (_workspace is null)
             return;
 
