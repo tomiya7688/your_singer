@@ -83,7 +83,9 @@ def is_exempt(target):
     # プロジェクト自体が一時フォルダの下にある場合は、その中を一時ファイル扱いにしない
     project = os.environ.get("CLAUDE_PROJECT_DIR")
     in_project = bool(project) and relative_inside(target, project) is not None
-    if not in_project and any(base and relative_inside(target, base) is not None for base in scratch):
+    if not in_project and any(
+        base and relative_inside(target, base) is not None for base in scratch
+    ):
         return True
 
     relative = relative_inside(target, os.path.join(home_dir(), ".claude"))
@@ -91,7 +93,9 @@ def is_exempt(target):
         return False
     # worktree の中身はプロジェクトのソースなので、設定フォルダ扱いにしない
     parts = relative.split(os.sep)
-    in_worktree = parts[0] == "worktrees" or any(pair == (".claude", "worktrees") for pair in zip(parts, parts[1:]))
+    in_worktree = parts[0] == "worktrees" or any(
+        pair == (".claude", "worktrees") for pair in zip(parts, parts[1:])
+    )
     return not in_worktree
 
 
