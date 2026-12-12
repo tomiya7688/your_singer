@@ -132,27 +132,29 @@ def separate_array(
     total = mix.shape[1]
     if total <= seg:
         return _separate_chunks(session, input_name, mix)
-    out = np.zeros((2, total), np.float64)
-    weight = np.zeros(total, np.float64)
+    # 1時間の音源でメモリが足りなくなるため、累積は float32 にする。
+    out = np.zeros((2, total), np.float32)
+    weight = np.zeros(total, np.float32)
     start = 0
     while start < total:
         end = min(start + seg, total)
         estimate = _separate_chunks(session, input_name, mix[:, start:end])
         count = end - start
-        ramp = np.ones(count)
+        ramp = np.ones(count, np.float32)
         k = min(overlap, count)
         if start > 0:
-            ramp[:k] = np.linspace(0, 1, k, endpoint=False) + 1.0 / k
+            ramp[:k] = np.linspace(0, 1, k, endpoint=False, dtype=np.float32) + 1.0 / k
         if end < total:
             ramp[count - k :] = np.minimum(
-                ramp[count - k :], np.linspace(1, 0, k, endpoint=False) + 1.0 / k
+                ramp[count - k :],
+                np.linspace(1, 0, k, endpoint=False, dtype=np.float32) + 1.0 / k,
             )
         out[:, start:end] += estimate * ramp
         weight[start:end] += ramp
         if end == total:
             break
         start = end - overlap
-    return out / np.maximum(weight, 1e-8)
+    return out / np.maximum(weight, np.float32(1e-8))
 
 
 # {
@@ -218,7 +220,8 @@ def _read_stereo_44k(path: Path) -> np.ndarray:
             f"音声の読み込みに失敗しました: {completed.stderr.decode(errors='replace')}"
         )
     samples = np.frombuffer(completed.stdout, dtype="<f4").reshape(-1, 2)
-    return samples.T.astype(np.float64)
+    # 1時間の音源で作業メモリが足りなくなるため、float32のまま返す。
+    return samples.T
 
 
 # {
@@ -262,12 +265,15 @@ class MdxVocalSeparator:
         session, input_name = _session(model_key)
         mix = _read_stereo_44k(input_path)
         estimate = separate_array(session, input_name, mix)
-        pcm = (np.clip(estimate.T, -1.0, 1.0) * 32767).astype("<i2")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = output_path.with_suffix(".part.wav")
+        # 全長のint16配列を作らず、数秒ずつ変換して書く（1時間の音源でもメモリを抑えるため）。
+        block = 10 * SAMPLE_RATE
         with wave.open(str(temporary), "wb") as handle:
             handle.setnchannels(2)
             handle.setsampwidth(2)
             handle.setframerate(SAMPLE_RATE)
-            handle.writeframes(pcm.tobytes())
+            for start in range(0, estimate.shape[1], block):
+                part = np.clip(estimate[:, start : start + block].T, -1.0, 1.0)
+                handle.writeframes((part * 32767).astype("<i2").tobytes())
         os.replace(temporary, output_path)
