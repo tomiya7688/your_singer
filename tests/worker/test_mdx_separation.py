@@ -14,6 +14,7 @@ from your_singer_ml.mdx_separation import (
     _istft_channel,
     _stft_channel,
     separate_array,
+    separate_wav_streaming,
     weights_path_for,
 )
 
@@ -125,6 +126,32 @@ class MdxSeparationTest(unittest.TestCase):
             info = preprocessing._separate_vocals(self.root / "in.wav", output)
         self.assertEqual(preprocessing.DEFAULT_SEPARATOR, "mdx-kim")
         self.assertIn(preprocessing.MDX_MODEL_FILES["mdx-kim"], info["fallback_reason"])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpegが必要です")
+    def test_streaming_matches_full_length_path(self):
+        # 逐次処理の結果は、全長を一度に扱う方式（separate_array）と同じでなければならない。
+        # 区間の数が複数になり、端数も含む長さで確かめる（5.3秒、区間2秒・重なり1秒）。
+        frames = int(44100 * 5.3)
+        mix = self.rng.standard_normal((2, frames)) * 0.1
+        source = self.root / "mix.wav"
+        pcm = np.clip(mix.T, -1, 1)
+        with wave.open(str(source), "wb") as handle:
+            handle.setnchannels(2)
+            handle.setsampwidth(2)
+            handle.setframerate(44100)
+            handle.writeframes((pcm * 32767).astype("<i2").tobytes())
+        decoded = mdx_separation._read_stereo_44k(source).astype(np.float64)
+        expected = separate_array(IdentitySession(), "input", decoded, seg_sec=2, ov_sec=1)
+        output = self.root / "vocals.wav"
+        separate_wav_streaming(IdentitySession(), "input", source, output, seg_sec=2, ov_sec=1)
+        with wave.open(str(output), "rb") as handle:
+            self.assertEqual(handle.getnchannels(), 2)
+            self.assertEqual(handle.getframerate(), 44100)
+            streamed = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2")
+        streamed = streamed.reshape(-1, 2).T.astype(np.float64) / 32767
+        self.assertEqual(streamed.shape, expected.shape)
+        # int16への丸めによる誤差（1LSB ≒ 3e-5）だけを許す。
+        self.assertLess(np.max(np.abs(streamed - np.clip(expected, -1, 1))), 2 / 32767 + 1e-6)
 
     def test_missing_mdx_weight_falls_back_with_reason(self):
         output = self.root / "vocals.wav"
