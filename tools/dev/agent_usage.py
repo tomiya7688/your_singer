@@ -4,7 +4,7 @@
 
 - 台帳の既定: 環境変数 YOURSINGER_AGENT_LEDGER、なければ artifacts/agent-ledger.jsonl
 - kind="agent" かつ decision="allow" の実装担当3種（haiku/sonnet/opus）を数える
-- sonnet と opus が目安を超えたときだけ警告する（haiku は多くても問題にしない）
+- sonnet が5%、opus が0%を超えたときだけ警告する（haiku は上限・下限なしで警告しない）
 - kind="edit" かつ decision="deny" の件数（主担当の直接編集の拒否）を表示する
 - 目安超過があれば終了コード1、なければ0。台帳がなければ0
 """
@@ -31,13 +31,13 @@ IMPLEMENTERS = {
 }
 
 # 実装担当の起動に対する割合の目安（%）。
-# 理由: 作業の大半を安価な haiku に任せる方針のため、haiku は下限（60%以上）を目安として
-# 示すだけで警告しない。sonnet は複数ファイル・難しい不具合に限るため上限30%、
-# opus は設計をまたぐ難所に限るため上限10%を超えたときだけ警告する。
+# 根拠: PR #261（未マージ）の CLAUDE.md にある基準（定型の作業、呼び出し回数の目安 haiku 95 / sonnet 5 / opus 0）。
+# haiku は多いほど問題ないため上限・下限を設けず（空の辞書）、警告しない。
+# sonnet は5%以下、opus は0%以下だけを警告の対象にする。
 TARGET_PERCENT = {
-    "haiku": {"min": 60.0},
-    "sonnet": {"max": 30.0},
-    "opus": {"max": 10.0},
+    "haiku": {},
+    "sonnet": {"max": 5.0},
+    "opus": {"max": 0.0},
 }
 
 
@@ -148,15 +148,15 @@ def share_percent(count: int, total: int) -> float:
 
 # {
 #   責務: [judge: 割合が目安の範囲内かを判定する]
-#   処理: [haiku は警告しない。sonnet と opus は上限超過のとき警告にする]
+#   処理: [haiku は上限・下限がないため常に OK を返す（警告しない）。sonnet は5%、opus は0%を超えたとき警告にする]
 #   引数: [model: haiku/sonnet/opus, percent: 割合（%）]
-#   戻り値: [str: "OK" または "警告"（haiku は "参考"）]
+#   戻り値: [str: "OK" または "警告"]
 # }
 def judge(model: str, percent: float) -> str:
     target = TARGET_PERCENT[model]
-    if "max" in target:
-        return "OK" if percent <= target["max"] else "警告"
-    return "OK" if percent >= target["min"] else "参考（下限未満）"
+    if "max" not in target:
+        return "OK"
+    return "OK" if percent <= target["max"] else "警告"
 
 
 # {
@@ -177,7 +177,7 @@ def render_report(counts: Counter, denials: int, broken: int) -> tuple[str, bool
         if status == "警告":
             warned = True
         target = TARGET_PERCENT[model]
-        goal = f"{target['max']:.0f}%以下" if "max" in target else f"{target['min']:.0f}%以上"
+        goal = f"{target['max']:.0f}%以下" if "max" in target else "上限・下限なし（判定なし）"
         lines.append(f"{name:<20}{count:>8}{percent:>9.1f}%  {goal} -> {status}")
     other = counts[OTHER]
     lines.append(f"{OTHER:<20}{other:>8}{'-':>10}  対象外（比較しない）")

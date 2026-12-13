@@ -116,34 +116,51 @@ class AgentUsageTests(unittest.TestCase):
 
     # { 責務: [test_within_targets_exits_zero: 目安内なら終了コード0で警告がないことを確認する] }
     def test_within_targets_exits_zero(self):
-        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(7)]
+        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(19)]
         rows.append(agent_row("implementer-sonnet", "claude-sonnet-4-6"))
-        rows.append(agent_row("implementer-sonnet", "claude-sonnet-4-6"))
-        rows.append(agent_row("implementer-opus", "claude-opus-4-7"))
         path = self.write_ledger(rows)
         code, output = self.run_main(["--ledger", str(path)])
         self.assertEqual(code, 0)
         self.assertIn("目安内", output)
         self.assertNotIn("警告", output)
 
-    # { 責務: [test_sonnet_over_target_warns: sonnet が30%を超えると警告して終了コード1になることを確認する] }
+    # { 責務: [test_sonnet_at_limit_is_ok: sonnet が5%ちょうどなら OK で終了コード0になることを確認する] }
+    def test_sonnet_at_limit_is_ok(self):
+        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(19)]
+        rows.append(agent_row("implementer-sonnet", "claude-sonnet-4-6"))
+        path = self.write_ledger(rows)
+        code, output = self.run_main(["--ledger", str(path)])
+        self.assertEqual(code, 0)
+        self.assertIn("5.0%", output)
+        self.assertNotIn("警告", output)
+
+    # { 責務: [test_sonnet_over_target_warns: sonnet が5%を超えると警告して終了コード1になることを確認する] }
     def test_sonnet_over_target_warns(self):
-        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(6)]
-        rows += [agent_row("implementer-sonnet", "claude-sonnet-4-6") for _ in range(4)]
+        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(94)]
+        rows += [agent_row("implementer-sonnet", "claude-sonnet-4-6") for _ in range(6)]
         path = self.write_ledger(rows)
         code, output = self.run_main(["--ledger", str(path)])
         self.assertEqual(code, 1)
-        self.assertIn("40.0%", output)
+        self.assertIn("6.0%", output)
         self.assertIn("警告", output)
 
-    # { 責務: [test_opus_over_target_warns: opus が10%を超えると警告することを確認する] }
+    # { 責務: [test_opus_zero_is_ok: opus が0件なら OK で終了コード0になることを確認する] }
+    def test_opus_zero_is_ok(self):
+        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(10)]
+        path = self.write_ledger(rows)
+        code, output = self.run_main(["--ledger", str(path)])
+        self.assertEqual(code, 0)
+        self.assertNotIn("警告", output)
+
+    # { 責務: [test_opus_over_target_warns: opus が1件でもあれば警告して終了コード1になることを確認する] }
     def test_opus_over_target_warns(self):
-        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(8)]
-        rows += [agent_row("implementer-opus", "claude-opus-4-7") for _ in range(2)]
+        rows = [agent_row("implementer", "claude-haiku-5-5") for _ in range(9)]
+        rows.append(agent_row("implementer-opus", "claude-opus-4-7"))
         path = self.write_ledger(rows)
         code, output = self.run_main(["--ledger", str(path)])
         self.assertEqual(code, 1)
-        self.assertIn("20.0%", output)
+        self.assertIn("10.0%", output)
+        self.assertIn("警告", output)
 
     # { 責務: [test_many_haiku_is_not_a_warning: haiku が多くても警告しないことを確認する] }
     def test_many_haiku_is_not_a_warning(self):
@@ -152,6 +169,11 @@ class AgentUsageTests(unittest.TestCase):
         code, output = self.run_main(["--ledger", str(path)])
         self.assertEqual(code, 0)
         self.assertNotIn("警告", output)
+
+    # { 責務: [test_haiku_zero_percent_is_not_a_warning: haiku が0%でも警告しないことを確認する] }
+    def test_haiku_zero_percent_is_not_a_warning(self):
+        self.assertEqual(agent_usage.judge("haiku", 0.0), "OK")
+        self.assertEqual(agent_usage.judge("haiku", 100.0), "OK")
 
     # { 責務: [test_missing_ledger: 台帳がないとき案内して終了コード0になることを確認する] }
     def test_missing_ledger(self):
