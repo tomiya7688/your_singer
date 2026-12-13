@@ -157,6 +157,135 @@ def separate_array(
     return out / np.maximum(weight, np.float32(1e-8))
 
 
+def _read_exact(stream, nbytes: int) -> bytes:
+    # {
+    #   責務: [_read_exact: パイプから指定バイト数を読み切る（途中で切れたらEOFまで）]
+    #   処理: [1: 残りのバイト数を読む 2: 0バイトになったら終える]
+    #   引数: [stream: 読み込み元, nbytes: 読むバイト数]
+    #   戻り値: [読めたバイト列（EOFなら指定より短い）]
+    # }
+    chunks = []
+    remaining = nbytes
+    while remaining > 0:
+        block = stream.read(remaining)
+        if not block:
+            break
+        chunks.append(block)
+        remaining -= len(block)
+    return b"".join(chunks)
+
+
+# {
+#   責務: [separate_wav_streaming: 音声を先頭から少しずつ分離し、確定した部分からWAVへ書く]
+#   処理: [1: ffmpegで順に復号する 2: 区間を前後の重なりつきで分離する 3: 次の区間に影響しない部分をint16で書き出す]
+#   引数: [session: ONNXのセッション, input_name: 入力名, input_path: 入力音声, output_path: 出力WAV, seg_sec: 区間の秒数, ov_sec: 重ねる秒数]
+#   戻り値: [なし（output_pathへPCM16ステレオの44.1kHzを書く）]
+#   エラー: [ffmpegの復号が失敗したらRuntimeError]
+#   補足: [全長の配列を持たないため、1時間を超える音源でもメモリが一定になる。separate_arrayと同じ重なりの計算を使う]
+# }
+def separate_wav_streaming(
+    session,
+    input_name: str,
+    input_path: Path,
+    output_path: Path,
+    seg_sec: int = SEGMENT_SECONDS,
+    ov_sec: int = SEGMENT_OVERLAP_SECONDS,
+) -> None:
+    seg = seg_sec * SAMPLE_RATE
+    ov = ov_sec * SAMPLE_RATE
+    hop = seg - ov
+    command = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        str(input_path),
+        "-f",
+        "f32le",
+        "-ac",
+        "2",
+        "-ar",
+        str(SAMPLE_RATE),
+        "-",
+    ]
+    proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def read_samples(count: int) -> np.ndarray:
+        # 指定したサンプル数を読み、(2, n) の float32 にする（EOFなら少ない）。
+        raw = _read_exact(proc.stdout, count * 2 * 4)
+        return np.frombuffer(raw, dtype="<f4").reshape(-1, 2).T.copy()
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output_path.with_suffix(".part.wav")
+    buffer = read_samples(seg + 1)
+    buffer_start = 0
+    start = 0
+    carry_out = np.zeros((2, ov), np.float32)
+    carry_w = np.zeros(ov, np.float32)
+    try:
+        with wave.open(str(temporary), "wb") as handle:
+            handle.setnchannels(2)
+            handle.setsampwidth(2)
+            handle.setframerate(SAMPLE_RATE)
+            while True:
+                # 区間の末尾（+1サンプル）まで読み、EOFかどうかを判断できるようにする。
+                missing = start + seg + 1 - (buffer_start + buffer.shape[1])
+                if missing > 0:
+                    more = read_samples(missing)
+                    if more.shape[1] > 0:
+                        buffer = np.concatenate([buffer, more], axis=1)
+                cut = start - buffer_start
+                if cut > 0:
+                    buffer = buffer[:, cut:]
+                    buffer_start = start
+                available = buffer.shape[1]
+                length = min(seg, available)
+                if length == 0:
+                    break
+                is_last = available <= seg
+                window = buffer[:, :length].astype(np.float64)
+                estimate = _separate_chunks(session, input_name, window).astype(np.float32)
+                ramp = np.ones(length, np.float32)
+                k = min(ov, length)
+                if start > 0:
+                    ramp[:k] = np.linspace(0, 1, k, endpoint=False, dtype=np.float32) + 1.0 / k
+                if not is_last:
+                    ramp[length - k :] = np.minimum(
+                        ramp[length - k :],
+                        np.linspace(1, 0, k, endpoint=False, dtype=np.float32) + 1.0 / k,
+                    )
+                win_out = np.zeros((2, length), np.float32)
+                win_w = np.zeros(length, np.float32)
+                carried = min(ov, length)
+                win_out[:, :carried] += carry_out[:, :carried]
+                win_w[:carried] += carry_w[:carried]
+                win_out += estimate * ramp
+                win_w += ramp
+                normalized = win_out / np.maximum(win_w, np.float32(1e-8))
+                if is_last:
+                    final = normalized
+                else:
+                    final = normalized[:, :hop]
+                    carry_out = win_out[:, hop:]
+                    carry_w = win_w[hop:]
+                pcm = (np.clip(final.T, -1.0, 1.0) * 32767).astype("<i2")
+                handle.writeframes(pcm.tobytes())
+                if is_last:
+                    break
+                start += hop
+    finally:
+        # 途中で例外になってもffmpegとパイプを確実に閉じる。
+        proc.stdout.close()
+        if proc.poll() is None:
+            proc.kill()
+    stderr = proc.stderr.read()
+    proc.stderr.close()
+    if proc.wait() != 0:
+        raise RuntimeError(f"音声の読み込みに失敗しました: {stderr.decode(errors='replace')}")
+    os.replace(temporary, output_path)
+
+
 # {
 #   責務: [weights_path_for: 分離器名から取得済み重みのパスを返す]
 #   処理: [1: 名前を検証する 2: 重みの保存先と保存名を結ぶ]
@@ -263,17 +392,4 @@ class MdxVocalSeparator:
     @classmethod
     def separate_vocals(cls, input_path: Path, output_path: Path, model_key: str) -> None:
         session, input_name = _session(model_key)
-        mix = _read_stereo_44k(input_path)
-        estimate = separate_array(session, input_name, mix)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = output_path.with_suffix(".part.wav")
-        # 全長のint16配列を作らず、数秒ずつ変換して書く（1時間の音源でもメモリを抑えるため）。
-        block = 10 * SAMPLE_RATE
-        with wave.open(str(temporary), "wb") as handle:
-            handle.setnchannels(2)
-            handle.setsampwidth(2)
-            handle.setframerate(SAMPLE_RATE)
-            for start in range(0, estimate.shape[1], block):
-                part = np.clip(estimate[:, start : start + block].T, -1.0, 1.0)
-                handle.writeframes((part * 32767).astype("<i2").tobytes())
-        os.replace(temporary, output_path)
+        separate_wav_streaming(session, input_name, input_path, output_path)
