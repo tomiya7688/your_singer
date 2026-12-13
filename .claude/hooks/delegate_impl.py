@@ -4,6 +4,7 @@
 拒否は permissionDecision "deny" の JSON を返す。通す時と例外・不正な入力は、何も出力せず終了コード0。
 """
 
+import datetime
 import json
 import os
 import re
@@ -33,6 +34,8 @@ AGENT_REASON = (
     '基本は "haiku"、高度な作業は "sonnet" か "opus" です。'
     '呼び出し例: Agent(subagent_type="general-purpose", model="haiku", …)'
 )
+# 台帳の既定の保存先(artifacts/ は Git 無視対象)。環境変数 YOURSINGER_AGENT_LEDGER で上書きできる
+LEDGER_DEFAULT = "/home/user/your_singer/artifacts/agent-ledger.jsonl"
 
 
 # {
@@ -189,6 +192,45 @@ def check_agent(data, tool_input):
 
 
 # {
+#   "責務": {"ledger_path": "台帳ファイルの保存先を決める"},
+#   "処理": ["環境変数 YOURSINGER_AGENT_LEDGER があればそのパスを使う", "無ければ既定の artifacts の台帳を使う"],
+#   "引数": {},
+#   "戻り値": {"path": "台帳ファイルのパス"}
+# }
+def ledger_path():
+    return os.environ.get("YOURSINGER_AGENT_LEDGER") or LEDGER_DEFAULT
+
+
+# {
+#   "責務": {"record_ledger": "判定を台帳に1行追記する"},
+#   "処理": ["現在時刻(ISO8601)と判定内容を1つの JSON 行にする", "親フォルダが無ければ作る", "行を追記する", "書き込みの失敗は握りつぶす"],
+#   "引数": {"kind": "agent か edit", "decision": "allow か deny", "tool": "ツール名", "tool_input": "ツールの入力", "target_path": "編集対象のパス。agent の場合は None"},
+#   "戻り値": {},
+#   "副作用": {"file": "台帳ファイルに JSON 1行を追記する"},
+#   "エラー": "例外を外へ出さない。判定結果は変えない"
+# }
+def record_ledger(kind, decision, tool, tool_input, target_path=None):
+    try:
+        path = ledger_path()
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        is_agent = kind == "agent"
+        row = {
+            "ts": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "kind": kind,
+            "decision": decision,
+            "subagent_type": tool_input.get("subagent_type") if is_agent else None,
+            "model": tool_input.get("model") if is_agent else None,
+            "tool": tool,
+            "file": None if is_agent else target_path,
+        }
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:
+        # 台帳はあくまで集計用。失敗してもフックの判定を変えない
+        pass
+
+
+# {
 #   "責務": {"main": "フックの入力を読み、拒否する場合だけ JSON を出力する"},
 #   "処理": ["利用者の逃げ道の環境変数を確認する", "利用者側に同じフックがあれば任せる", "stdin を UTF-8 の JSON として読む", "ツールに応じた規則で判定する", "拒否の理由があれば出力する"],
 #   "引数": {},
@@ -211,8 +253,18 @@ def main():
     reason = None
     if tool in EDIT_TOOLS:
         reason = check_edit(data, tool_input)
+        # 許可された編集は件数が多すぎるため、拒否したものだけ記録する
+        if reason:
+            record_ledger(
+                "edit",
+                "deny",
+                tool,
+                tool_input,
+                tool_input.get("file_path") or tool_input.get("notebook_path"),
+            )
     elif tool in AGENT_TOOLS:
         reason = check_agent(data, tool_input)
+        record_ledger("agent", "deny" if reason else "allow", tool, tool_input)
 
     if reason:
         output = {
