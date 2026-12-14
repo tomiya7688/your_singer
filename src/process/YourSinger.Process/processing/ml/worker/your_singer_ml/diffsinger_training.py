@@ -13,6 +13,7 @@ from .diffsinger_initialization import (
     prepare_initialization,
     verify_dumped_config,
 )
+from .diffsinger_key_audit import write_key_audit
 from .diffsinger_weighted_sampler import read_report
 from .process_tree import classify, record_failure, run_reclaiming
 from .run_report import build_run_report
@@ -197,6 +198,16 @@ def _run_training(
         # Trainerが実際に使った設定と、出力されたcheckpointを計画と照合して記録する。
         observed_mode = verify_dumped_config(plan, output_dir, exp_name)
         checkpoints = collect_checkpoints(output_dir, exp_name)
+        if plan.mode == "fine_tune" and plan.checkpoint_path is not None and checkpoints:
+            # 欠けた鍵は無言で既定値のまま残るため、記録と警告だけ行う(学習は止めない)。
+            audit = write_key_audit(
+                trainer_python, plan.checkpoint_path, checkpoints[-1], output_dir, environment
+            )
+            result["key_audit"] = audit["status"]
+            if audit["missing_count"]:
+                result["warnings"] = [
+                    f"fine_tune の初期重みに欠けた鍵が{audit['missing_count']}件あります(key_audit.json)"
+                ]
         result["run_report"] = build_run_report(
             str(payload.get("job_id", exp_name)),
             plan.mode,
