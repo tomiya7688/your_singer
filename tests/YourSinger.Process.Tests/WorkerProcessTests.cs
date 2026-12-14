@@ -72,14 +72,22 @@ public sealed class WorkerProcessTests
         var pid = 0;
         for (var attempt = 0; attempt < 300 && pid == 0; attempt++)
         {
-            if (File.Exists(pidPath) && int.TryParse(
-                    await File.ReadAllTextAsync(pidPath, Token),
-                    System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out var parsed))
-                pid = parsed;
-            else
+            try
+            {
+                if (File.Exists(pidPath) && int.TryParse(
+                        await File.ReadAllTextAsync(pidPath, Token),
+                        System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var parsed))
+                    pid = parsed;
+                else
+                    await Task.Delay(50, Token);
+            }
+            catch (IOException)
+            {
+                // Windowsではワーカーが書き込み中のファイルが共有違反になるため、読めない間は次の試行へ回す。
                 await Task.Delay(50, Token);
+            }
         }
         Assert.True(pid > 0, "worker did not publish its PID");
 
