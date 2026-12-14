@@ -64,6 +64,10 @@ public sealed class SingingTrainingPipelineTests
         var model = Path.Combine(project.Workspace.RootPath, SingingTrainingPipeline.VocoderRelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(model)!);
         await File.WriteAllBytesAsync(model, [1], TestProject.Token);
+        // model.ckpt だけでは足りず、隣の config.json も要る。
+        var partial = Assert.Throws<InvalidOperationException>(() => SingingTrainingPipeline.RequireVocoder(project.Workspace.RootPath));
+        Assert.Contains("config.json", partial.Message);
+        await File.WriteAllTextAsync(Path.Combine(project.Workspace.RootPath, SingingTrainingPipeline.VocoderConfigRelativePath), "{}", TestProject.Token);
         SingingTrainingPipeline.RequireVocoder(project.Workspace.RootPath);
     }
 
@@ -80,6 +84,9 @@ public sealed class SingingTrainingPipelineTests
         var model = Path.Combine(root, SingingTrainingPipeline.VocoderRelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(model)!);
         await File.WriteAllBytesAsync(model, [1], TestProject.Token);
+        // model.ckpt だけでは vocoder は用意できた扱いにならない。
+        Assert.Equal(new[] { "acoustic", "duration" }, SingingTrainingPipeline.ProvidedSubmodels(root, true).Order());
+        await File.WriteAllTextAsync(Path.Combine(root, SingingTrainingPipeline.VocoderConfigRelativePath), "{}", TestProject.Token);
         Assert.Equal(new[] { "acoustic", "duration", "vocoder" }, SingingTrainingPipeline.ProvidedSubmodels(root, true).Order());
     }
 

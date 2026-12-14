@@ -18,18 +18,32 @@ MAX_VALID = 5
 
 
 VOCODER_RELATIVE = Path("models") / "vocoder" / "nsf_hifigan" / "model.ckpt"
+VOCODER_CONFIG_RELATIVE = Path("models") / "vocoder" / "nsf_hifigan" / "config.json"
 
 
 # {
-#   責務: [vocoder_lines: bundle の models/vocoder/nsf_hifigan/model.ckpt があれば、その絶対パスを vocoder_ckpt として指定する設定行を返す]
+#   責務: [vocoder_lines: bundle の models/vocoder/nsf_hifigan に model.ckpt と config.json の両方があれば、ckpt の絶対パスを vocoder_ckpt として指定する設定行を返す]
+#   引数: [trainer_root: 固定版trainerの配置先]
+#   戻り値: [両方あれば vocoder_ckpt 行1つの一覧、どちらも無ければ空の一覧]
+#   エラー: [片方だけ有るとき FileNotFoundError(欠けたファイル名を含める)]
 #   補足: [
-#     公式の既定は作業ディレクトリ基準の相対パスで、同梱bundleには学習済みモデルが無い。置き場所をbundle内に固定し、
-#     存在するときだけ絶対パスで指定する(無ければ公式の既定のまま、学習の前提確認で理由付きに停止する)。
+#     公式の vocoder(load_model)は model.ckpt の隣の config.json を必ず読むため、両方を配置の定義とする。
+#     どちらも無い時は従来どおり空を返し学習の前提確認で理由付きに停止する。片方だけは半端な配置で、
+#     そのまま進むと公式側で別の場所のFileNotFoundErrorになるため、ここで欠けた名前を示して例外にする。
 #   ]
 # }
 def vocoder_lines(trainer_root: Path) -> list[str]:
-    path = trainer_root / VOCODER_RELATIVE
-    return [f"vocoder_ckpt: {_yaml_text(str(path))}"] if path.is_file() else []
+    checkpoint = trainer_root / VOCODER_RELATIVE
+    config = trainer_root / VOCODER_CONFIG_RELATIVE
+    has_checkpoint, has_config = checkpoint.is_file(), config.is_file()
+    if has_checkpoint and has_config:
+        return [f"vocoder_ckpt: {_yaml_text(str(checkpoint))}"]
+    if has_checkpoint or has_config:
+        missing = config if has_checkpoint else checkpoint
+        raise FileNotFoundError(
+            f"vocoder の配置が不完全です。{missing.name} がありません: {missing}"
+        )
+    return []
 
 
 # {

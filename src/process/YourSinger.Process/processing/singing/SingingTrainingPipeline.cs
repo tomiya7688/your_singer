@@ -21,6 +21,15 @@ public sealed class SingingTrainingPipeline(
     DiffSingerDurationBinarizeService? durationBinarize = null)
 {
     public static readonly string VocoderRelativePath = Path.Combine("models", "vocoder", "nsf_hifigan", "model.ckpt");
+    public static readonly string VocoderConfigRelativePath = Path.Combine("models", "vocoder", "nsf_hifigan", "config.json");
+
+    // {
+    //   責務: [HasVocoder: vocoderの model.ckpt と config.json の両方がbundleに実在するかを返す]
+    //   引数: [trainerRoot: 固定版trainerの配置先]
+    //   補足: [公式の vocoder は model.ckpt の隣の config.json を必ず読むため、両方で配置が揃ったと扱う]
+    // }
+    public static bool HasVocoder(string trainerRoot) =>
+        File.Exists(Path.Combine(trainerRoot, VocoderRelativePath)) && File.Exists(Path.Combine(trainerRoot, VocoderConfigRelativePath));
 
     // {
     //   責務: [ProvidedSubmodels: この実行が事前に用意できる歌唱 submodel の集合を、実ファイルと段階の指定から作る]
@@ -35,20 +44,20 @@ public sealed class SingingTrainingPipeline(
         var provided = new HashSet<string>(StringComparer.Ordinal) { "acoustic" };
         if (hasDurationStages)
             provided.Add("duration");
-        if (File.Exists(Path.Combine(trainerRoot, VocoderRelativePath)))
+        if (HasVocoder(trainerRoot))
             provided.Add("vocoder");
         return provided;
     }
 
     // {
-    //   責務: [RequireVocoder: 音響モデルの学習に必須のvocoder学習済みモデルがbundleにあることを確認する]
+    //   責務: [RequireVocoder: 音響モデルの学習に必須のvocoder学習済みモデルとconfig.jsonがbundleにあることを確認する]
     //   エラー: [無いとき InvalidOperationException(置き場所と、本アプリはまだ取得・同梱していない旨を示す)]
     // }
     public static void RequireVocoder(string trainerRoot)
     {
-        if (!File.Exists(Path.Combine(trainerRoot, VocoderRelativePath)))
+        if (!HasVocoder(trainerRoot))
             throw new InvalidOperationException(
-                $"音響モデルの学習にはvocoderの学習済みモデルが必要です。{VocoderRelativePath} に置いてください(CC BY-NC-SA 4.0・非商用のため本アプリは同梱しません。OpenVPI vocoders の pc-nsf-hifigan-44.1k-hop512-128bin-2025.02 リリースから取得してください)。");
+                $"音響モデルの学習にはvocoderの学習済みモデルが必要です。{VocoderRelativePath} と同じ場所の {Path.GetFileName(VocoderConfigRelativePath)} の両方を置いてください(CC BY-NC-SA 4.0・非商用のため本アプリは同梱しません。OpenVPI vocoders の pc-nsf-hifigan-44.1k-hop512-128bin-2025.02 リリースから取得してください)。");
     }
 
     // {
