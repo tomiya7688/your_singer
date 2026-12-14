@@ -51,13 +51,13 @@ public sealed class SingingTrainingPipeline(
 
     // {
     //   責務: [RequireVocoder: 音響モデルの学習に必須のvocoder学習済みモデルとconfig.jsonがbundleにあることを確認する]
-    //   エラー: [無いとき InvalidOperationException(置き場所と、本アプリはまだ取得・同梱していない旨を示す)]
+    //   エラー: [無いとき InvalidOperationException(置き場所と、本アプリはまだ取得・同梱していない旨と、OpenVPI vocoders の案内ページ https://openvpi.github.io/vocoders を示す)]
     // }
     public static void RequireVocoder(string trainerRoot)
     {
         if (!HasVocoder(trainerRoot))
             throw new InvalidOperationException(
-                $"音響モデルの学習にはvocoderの学習済みモデルが必要です。{VocoderRelativePath} と同じ場所の {Path.GetFileName(VocoderConfigRelativePath)} の両方を置いてください(CC BY-NC-SA 4.0・非商用のため本アプリは同梱しません。OpenVPI vocoders の pc-nsf-hifigan-44.1k-hop512-128bin-2025.02 リリースから取得してください)。");
+                $"音響モデルの学習にはvocoderの学習済みモデルが必要です。{VocoderRelativePath} と同じ場所の {Path.GetFileName(VocoderConfigRelativePath)} の両方を置いてください(CC BY-NC-SA 4.0・非商用のため本アプリは同梱しません。OpenVPI vocoders（https://openvpi.github.io/vocoders）の pc-nsf-hifigan-44.1k-hop512-128bin-2025.02 リリースから取得してください)。");
     }
 
     // {
