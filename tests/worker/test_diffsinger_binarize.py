@@ -117,6 +117,7 @@ class DiffSingerBinarizeTests(unittest.TestCase):
         model = self.bundle / binarize.VOCODER_RELATIVE
         model.parent.mkdir(parents=True)
         model.write_bytes(b"x")
+        (model.parent / "config.json").write_text("{}", encoding="utf-8")
         Path(result["config_path"]).unlink()
         (self.job / "binary" / sampler.NAMES_FILE).unlink()
         with patch(
@@ -124,6 +125,21 @@ class DiffSingerBinarizeTests(unittest.TestCase):
         ):
             result = binarize.binarize_diffsinger(self.payload)
         self.assertIn("vocoder_ckpt", Path(result["config_path"]).read_text(encoding="utf-8"))
+
+    def test_vocoder_lines_need_both_the_checkpoint_and_config_json(self):
+        folder = self.bundle / binarize.VOCODER_RELATIVE.parent
+        self.assertEqual(binarize.vocoder_lines(self.bundle), [])
+        folder.mkdir(parents=True)
+        (folder / "model.ckpt").write_bytes(b"x")
+        with self.assertRaisesRegex(FileNotFoundError, "config.json"):
+            binarize.vocoder_lines(self.bundle)
+        (folder / "config.json").write_text("{}", encoding="utf-8")
+        lines = binarize.vocoder_lines(self.bundle)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("vocoder_ckpt:"))
+        (folder / "model.ckpt").unlink()
+        with self.assertRaisesRegex(FileNotFoundError, "model.ckpt"):
+            binarize.vocoder_lines(self.bundle)
 
     def test_an_existing_config_is_not_overwritten(self):
         (self.job / "acoustic-training.yaml").write_text("keep", encoding="utf-8")
