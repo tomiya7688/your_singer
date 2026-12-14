@@ -55,6 +55,7 @@
 <!-- model-tier -->
 
 - この節は、担当の使い分けに関する他の記述より優先する。
+- 強制の仕組み: 毎回の入力時に `.claude/hooks/prompt_cloud.py` がこの規則を注入する。`implementer` 系の型と model の対応（haiku / sonnet / opus）は `.claude/hooks/delegate_impl.py` が一致しない呼び出しを拒否する。割合は `tools/dev/agent_usage.py` が台帳で集計し、超過を警告する。
 - haiku（`implementer`、基本）: 通常の実装・レビュー・調査。ファイル数が多いだけの作業も haiku。
 - sonnet（`implementer-sonnet`）: 複雑な設計や判断。haiku が同じ作業で2回失敗した場合。
 - opus（`implementer-opus`）: 特に専門的な作業や特に複雑な設計。
