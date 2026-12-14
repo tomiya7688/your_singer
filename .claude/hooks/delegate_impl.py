@@ -29,6 +29,12 @@ EDIT_REASON = (
     "Bash などで回り込んで書かないでください。"
     '呼び出し例: Agent(subagent_type="implementer", model="haiku", description="…", prompt="対象ファイル: … / 変更内容: … / 検証コマンド: …")'
 )
+# 実装担当の型と、その型で許可する model の対応
+IMPLEMENTER_MODELS = {
+    "implementer": "haiku",
+    "implementer-sonnet": "sonnet",
+    "implementer-opus": "opus",
+}
 AGENT_REASON = (
     "[delegate_impl] サブエージェントのモデルが指定されていません。model を指定して呼び直してください。"
     '基本は "haiku"、高度な作業は "sonnet" か "opus" です。'
@@ -172,14 +178,24 @@ def find_definition(name, cwd):
 
 # {
 #   "責務": {"check_agent": "規則2(サブエージェントのモデル指定)を判定する"},
-#   "処理": ["model 指定、fork、プラグインの型は通す", "汎用の型は拒否する", "定義ファイルがあって model が無ければ拒否する"],
+#   "処理": ["実装担当の型で model が対応しない場合は拒否する", "model 指定、fork、プラグインの型は通す", "汎用の型は拒否する", "定義ファイルがあって model が無ければ拒否する"],
 #   "引数": {"data": "フックの入力全体", "tool_input": "ツールの入力"},
 #   "戻り値": {"reason": "拒否する場合は理由、通す場合は None"}
 # }
 def check_agent(data, tool_input):
-    if tool_input.get("model"):
-        return None
     name = tool_input.get("subagent_type")
+    model = tool_input.get("model")
+    # 実装担当の型は、対応する model のときだけ通す(model 未指定は従来どおり定義ファイルで判定する)
+    if name in IMPLEMENTER_MODELS and model:
+        expected = IMPLEMENTER_MODELS[name]
+        if str(model).strip().lower() != expected:
+            return (
+                f'[delegate_impl] "{name}" の model は "{expected}" のみ許可されています。'
+                f'model="{expected}" を指定して呼び直してください。'
+            )
+        return None
+    if model:
+        return None
     if name in GENERIC_TYPES:
         return AGENT_REASON
     if name == "fork" or ":" in name:
