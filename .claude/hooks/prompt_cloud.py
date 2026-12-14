@@ -10,24 +10,39 @@ NEXT_TEXT = (
     "迷う時は進める。完了後は結果と次の候補を1回だけ短く報告する。"
     "破壊的操作・課金・秘密・必須レビュー/CIの迂回は従来どおり確認する。"
 )
+# 毎回の入力に添える実装担当の規則（サブエージェント運用・モデル配分）。
+RULE_TEXT = "\n".join(
+    [
+        "[毎回の規則] 実装（コード・テスト・スクリプトの変更）はサブエージェントで行い、主担当は直接ソースを書かない。",
+        '- 基本は haiku: subagent_type="implementer", model="haiku"。',
+        '- 複数ファイル・込み入った不具合・設計の判断は sonnet: subagent_type="implementer-sonnet", model="sonnet"。',
+        '- 設計をまたぐ特に専門的な難所だけ opus: subagent_type="implementer-opus", model="opus"。',
+        "- 呼び出し回数の目安は haiku 95 / sonnet 5 / opus 0。超えても禁止ではないが tools/dev/agent_usage.py で確認する。",
+    ]
+)
 
 
-# {"責務":{"main":"「次」だけの入力に読み替え指示を添える"},
-#  "処理":["入力JSONを読む","promptが「次」類なら追加文脈を出力する"],
-#  "引数":[],"戻り値":[],"副作用":{"stdout":"追加文脈のJSON"}}
+# {"責務":{"main":"毎回の入力に実装担当の規則を添え、「次」だけの入力には読み替え指示も添える"},
+#  "処理":["入力JSONを読む（読めなければ空として扱う）","RULE_TEXTを常に追加文脈に入れる","promptが「次」類ならNEXT_TEXTも連結する","追加文脈のJSONを出力する"],
+#  "引数":[],"戻り値":[],"副作用":{"stdout":"追加文脈のJSON（hookSpecificOutput.additionalContext）"}}
 def main():
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except ValueError:
-        return
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    contexts = []
     if str(data.get("prompt", "")).strip().lower() in NEXT_WORDS:
-        out = {
-            "hookSpecificOutput": {
-                "hookEventName": "UserPromptSubmit",
-                "additionalContext": NEXT_TEXT,
-            }
+        contexts.append(NEXT_TEXT)
+    contexts.append(RULE_TEXT)
+    out = {
+        "hookSpecificOutput": {
+            "hookEventName": "UserPromptSubmit",
+            "additionalContext": "\n".join(contexts),
         }
-        print(json.dumps(out, ensure_ascii=False))
+    }
+    print(json.dumps(out, ensure_ascii=False))
 
 
 main()
