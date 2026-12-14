@@ -55,7 +55,7 @@ def read_checkpoint_keys(python, checkpoint: Path, environment: dict, timeout: f
 #   処理: [1: 両方の鍵を読む, 2: 読めなければ status=not_run で理由を記録, 3: 比較結果を書く]
 #   引数: [python: 学習用Python, initial: 初期重み, trained: 学習後ckpt, output_dir: 実行フォルダ, environment: 環境変数]
 #   戻り値: [audit: 記録内容(status, missing, unexpected, missing_count)]
-#   副作用: [output_dir/key_audit.json を書く]
+#   副作用: [output_dir が無ければフォルダを作る, output_dir/key_audit.json を書く]
 # }
 def write_key_audit(python, initial: Path, trained: Path, output_dir: Path, environment: dict):
     initial_keys = read_checkpoint_keys(python, initial, environment)
@@ -67,6 +67,7 @@ def write_key_audit(python, initial: Path, trained: Path, output_dir: Path, envi
         audit = dict(
             status="done", missing=missing, unexpected=unexpected, missing_count=len(missing)
         )
+    output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "key_audit.json").write_text(
         json.dumps(audit, ensure_ascii=False, indent=2), encoding="utf-8"
     )
