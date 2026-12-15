@@ -33,6 +33,9 @@ class DiffSingerDurationBinarizeTests(unittest.TestCase):
             "name,ph_seq,ph_dur,ph_num\n" + "".join(f"{n},k a,0.4 0.6,2\n" for n in self.names),
             encoding="utf-8",
         )
+        (inputs / "provenance.json").write_text(
+            json.dumps(dict(held=[dict(name="x", reason="r")])), encoding="utf-8"
+        )
         (inputs / "dictionary-ja.txt").write_text("k\tk\na\ta\n", encoding="utf-8")
         self.payload = dict(
             trainer_root=str(self.bundle),
@@ -70,6 +73,11 @@ class DiffSingerDurationBinarizeTests(unittest.TestCase):
         self.assertTrue(self.command[1].endswith("diffsinger_binarize_entry.py"))
         self.assertNotIn("--exp_name", self.command)
         self.assertEqual(result["item_count"], 12 - len(result["test_prefixes"]))
+        # 保留件数が結果に出て、入力(duration-input)と出力(binary-duration)が設定に組まれる。
+        self.assertEqual(result["held_count"], 1)
+        self.assertTrue(result["binary_data_dir"].endswith("binary-duration"))
+        self.assertIn("binary_data_dir", config)
+        self.assertIn("--config", self.command)
 
     def test_missing_name_record_or_nonzero_exit_leaves_a_failure_marker(self):
         with patch(

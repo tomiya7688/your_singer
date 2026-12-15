@@ -58,4 +58,28 @@ public sealed class DiffSingerDurationBinarizeServiceTests
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             new DiffSingerDurationBinarizeService(client).BinarizeAsync(project.Workspace, Job(), "trainer", TestProject.Token));
     }
+
+    // { 責務: [TheBinarizeResultCarriesTheBinaryLocationCountsAndHeldCount: workerの結果の設定・binary・件数・保留件数が返り値に反映されることを確認する] }
+    [PythonWorkerFact]
+    public async Task TheBinarizeResultCarriesTheBinaryLocationCountsAndHeldCount()
+    {
+        using var project = new TestProject();
+        var jobDirectory = Path.Combine(project.Workspace.RootPath, "training", "diffsinger", "j");
+        Directory.CreateDirectory(Path.Combine(jobDirectory, "duration-input"));
+        await File.WriteAllTextAsync(Path.Combine(jobDirectory, "duration-input", "transcriptions.csv"), "name\n", TestProject.Token);
+        await File.WriteAllTextAsync(Path.Combine(jobDirectory, "duration-training.yaml"), "x", TestProject.Token);
+        var script = Path.Combine(project.Workspace.RootPath, "w.py");
+        var config = Path.Combine(jobDirectory, "duration-training.yaml").Replace("\\", "/");
+        var binary = Path.Combine(jobDirectory, "binary-duration").Replace("\\", "/");
+        await File.WriteAllTextAsync(script,
+            "import json, sys\nr = json.loads(sys.stdin.readline())\n" +
+            $"print(json.dumps({{'request_id': r['request_id'], 'status': 'ok', 'result': {{'config_path': '{config}', 'binary_data_dir': '{binary}', 'item_count': 9, 'held_count': 2}}}}))\n",
+            new UTF8Encoding(false), TestProject.Token);
+        var client = new MlWorkerClient(Environment.GetEnvironmentVariable("YOURSINGER_TEST_PYTHON"), [script]);
+        var result = await new DiffSingerDurationBinarizeService(client)
+            .BinarizeAsync(project.Workspace, Job(), "trainer", TestProject.Token);
+        Assert.Equal(Path.GetFullPath(binary), result.BinaryDataDirectory);
+        Assert.Equal(9, result.ItemCount);
+        Assert.Equal(2, result.HeldCount);
+    }
 }
