@@ -35,6 +35,7 @@ public sealed partial class TrainingHistoryWindow : Window
         _startBatchId = startBatchId;
         Opened += async (_, _) =>
         {
+            await LoadModelCatalogAsync();
             await RunAsync(async token =>
             {
                 if (_workspace is not null) await LoadProjectAsync(_workspace, token);

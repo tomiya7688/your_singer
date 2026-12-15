@@ -2,7 +2,7 @@
 
 import unittest
 
-from your_singer_ml.model_catalog import CATALOG, get_entry, license_notice
+from your_singer_ml.model_catalog import CATALOG, get_entry, license_notice, list_models
 
 IDS = [
     "vocoder-pc-nsf-hifigan-2025-02",
@@ -17,6 +17,12 @@ class ModelCatalogTest(unittest.TestCase):
         self.assertEqual(len(CATALOG), 4)
         for entry_id in IDS:
             self.assertEqual(get_entry(entry_id).id, entry_id)
+
+    def test_list_models_returns_all_entries(self):
+        models = list_models({})["models"]
+        self.assertEqual([m["id"] for m in models], IDS)
+        self.assertEqual(models[0]["license_label"], "CC BY-NC-SA 4.0")
+        self.assertEqual(set(models[0]), set(CATALOG[0].__dataclass_fields__))
 
     def test_unknown_id_raises(self):
         with self.assertRaises(KeyError):

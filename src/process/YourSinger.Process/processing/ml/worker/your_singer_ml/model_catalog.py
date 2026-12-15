@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 ROLE_VOCODER = "vocoder"
 ROLE_SEPARATION = "separation"
@@ -119,3 +119,13 @@ def license_notice(entry: ModelCatalogEntry) -> str:
     if entry.commercial_use == "unknown" or entry.license_status == "unstated":
         text += "。ライセンス未明示"
     return text + f"。{entry.notes}"
+
+
+def list_models(payload: dict) -> dict:
+    """ワーカーのコマンド list_models の入口。
+
+    責務: カタログの全エントリを表示用の辞書のリストにして返す
+    引数: [payload: 使わない（空の辞書でよい）]
+    戻り値: [models: id・role・display_name・source・license_label・license_status・commercial_use・notes を持つ辞書のリスト]
+    """
+    return {"models": [asdict(entry) for entry in CATALOG]}

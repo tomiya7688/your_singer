@@ -14,6 +14,27 @@ public sealed partial class TrainingHistoryWindow
 {
     private CancellationTokenSource? _training;
 
+    // {
+    //   責務: [LoadModelCatalogAsync: 使用するモデルの一覧をworkerから取得して表示する]
+    //   処理: [1: list_modelsを呼ぶ 2: 一覧に表示する。失敗時は一覧を空にし、小さな文言で理由を示す]
+    //   副作用: [画面の一覧と文言を更新する。学習開始は妨げない]
+    // }
+    private async Task LoadModelCatalogAsync()
+    {
+        try
+        {
+            var items = await new ModelCatalogService(new MlWorkerClient()).ListAsync(_lifetime.Token);
+            if (_closed) return;
+            ModelCatalogList.ItemsSource = items;
+            ModelCatalogStatusText.Text = "";
+        }
+        catch (Exception ex) when (!_closed)
+        {
+            ModelCatalogList.ItemsSource = Array.Empty<ModelCatalogItem>();
+            ModelCatalogStatusText.Text = "モデル一覧を取得できませんでした: " + ex.Message;
+        }
+    }
+
     // { 責務: [PendingTalkJob: バッチ内の最初の待機中トークジョブを返す(無ければnull)] }
     private static TrainingJobRecord? PendingTalkJob(TrainingJobBatch batch) =>
         batch.Jobs.FirstOrDefault(x => x.Target == TrainingTarget.Talk && x.State == TrainingJobState.Pending);
