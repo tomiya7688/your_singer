@@ -13,9 +13,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from .model_catalog import get_entry, license_notice
+
 # 取得元。revisionは固定し、取得元が変わっても別物を使わないようにする。
 MIRROR_RESOLVE = "https://huggingface.co/aaatmy/uvr-mdx-net-onnx/resolve"
 MDX_REVISION = "1d1cf7c799e578a6ba1167c6ecbb010fe4c92649"
+# 重み名からモデルカタログのidへの対応（ライセンス通知に使う）。
+CATALOG_IDS = {
+    "UVR-MDX-NET-Voc_FT.onnx": "separation-mdx-voc-ft",
+    "Kim_Vocal_2.onnx": "separation-mdx-kim-vocal-2",
+}
 WEIGHTS_ENV = "YOURSINGER_SEPARATION_WEIGHTS"
 
 
@@ -144,6 +151,9 @@ def ensure_separation_weights(
     target_dir = directory or weights_directory()
     status: dict[str, str] = {}
     for weight in WEIGHTS:
+        catalog_id = CATALOG_IDS.get(weight.name)
+        if catalog_id:
+            print(license_notice(get_entry(catalog_id)), file=sys.stderr)
         try:
             status[weight.name] = ensure_weight(weight, target_dir, opener)
         except Exception as error:  # 通信・I/Oの失敗は記録して次へ進める
