@@ -40,6 +40,11 @@ class ModelCatalogTest(unittest.TestCase):
             self.assertIn("ライセンス未明示", notice)
             self.assertNotIn("非商用限定", notice)
 
+    def test_separation_notice_excludes_generated_outputs(self):
+        for entry_id in IDS[1:]:
+            notice = license_notice(get_entry(entry_id))
+            self.assertIn("分離した音声や作成した音声モデル", notice)
+
     def test_demucs_notice_has_no_non_commercial(self):
         notice = license_notice(get_entry(IDS[3]))
         self.assertNotIn("非商用", notice)
