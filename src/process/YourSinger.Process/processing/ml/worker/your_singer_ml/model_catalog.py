@@ -59,7 +59,8 @@ CATALOG: tuple[ModelCatalogEntry, ...] = (
         license_label="ライセンス未明示",
         license_status="unstated",
         commercial_use="unknown",
-        notes=_UNSTATED_NOTES,
+        notes=_UNSTATED_NOTES
+        + "この区分はモデル本体の扱い。分離した音声や作成した音声モデルには及ばない。",
     ),
     ModelCatalogEntry(
         id="separation-mdx-voc-ft",
@@ -69,7 +70,8 @@ CATALOG: tuple[ModelCatalogEntry, ...] = (
         license_label="ライセンス未明示",
         license_status="unstated",
         commercial_use="unknown",
-        notes=_UNSTATED_NOTES,
+        notes=_UNSTATED_NOTES
+        + "この区分はモデル本体の扱い。分離した音声や作成した音声モデルには及ばない。",
     ),
     ModelCatalogEntry(
         id="separation-demucs-htdemucs",
@@ -79,7 +81,7 @@ CATALOG: tuple[ModelCatalogEntry, ...] = (
         license_label="MIT（リポジトリ表記）",
         license_status="licensed",
         commercial_use="allowed",
-        notes="リポジトリのライセンス表記に従う。重みの個別の明記は未確認。",
+        notes="リポジトリのライセンス表記に従う。重みの個別の明記は未確認。この区分はモデル本体の扱い。分離した音声や作成した音声モデルには及ばない。",
     ),
 )
 
