@@ -35,11 +35,34 @@ public sealed class FfmpegAudioExtractorTests
                 Path.Combine(root, "output.wav"),
                 cancellation.Token);
 
+            // PIDファイルの中身が整数として読めるまで期限内で待つ(作成直後の空ファイルや書きかけを読まない)。
             var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-            while (!File.Exists(pidFile) && DateTime.UtcNow < deadline)
+            var published = "";
+            while (DateTime.UtcNow < deadline)
+            {
+                try
+                {
+                    if (File.Exists(pidFile))
+                    {
+                        published = (await File.ReadAllTextAsync(pidFile, TestProject.Token)).Trim();
+                        if (int.TryParse(
+                                published,
+                                System.Globalization.NumberStyles.None,
+                                System.Globalization.CultureInfo.InvariantCulture,
+                                out var parsed) && parsed > 0)
+                        {
+                            pid = parsed;
+                            break;
+                        }
+                    }
+                }
+                catch (IOException)
+                {
+                    // Windowsではファイルへの書込み中に共有違反となるため、読めない間は次の試行へ回す。
+                }
                 await Task.Delay(20, TestProject.Token);
-            Assert.True(File.Exists(pidFile), "fake FFmpeg did not start");
-            pid = int.Parse((await File.ReadAllTextAsync(pidFile, TestProject.Token)).Trim());
+            }
+            Assert.True(pid > 0, $"fake FFmpeg did not publish a valid PID (content: '{published}')");
 
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
