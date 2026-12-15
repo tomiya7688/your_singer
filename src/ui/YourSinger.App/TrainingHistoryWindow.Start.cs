@@ -138,7 +138,8 @@ public sealed partial class TrainingHistoryWindow
             new DiffSingerDatasetBuilder(dataset), new DiffSingerAcousticInputService(worker),
             new DiffSingerBinarizeService(worker), new DiffSingerTrainerService(worker), _jobs,
             durationInput: new DiffSingerDurationInputService(worker),
-            durationBinarize: new DiffSingerDurationBinarizeService(worker));
+            durationBinarize: new DiffSingerDurationBinarizeService(worker),
+            vocoderFetch: new DiffSingerVocoderFetchService(worker));
     }
 
     // { 責務: [OnCancelTrainingClick: 実行中の学習を取り消す(Trainerの子プロセスごと停止される)] }

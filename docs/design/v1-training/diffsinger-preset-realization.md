@@ -179,7 +179,7 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 
 ## 7. Vocoderと第三者権利に関するリリースゲート
 
-現行`SingingTrainingPipeline.RequireVocoder()`は`models/vocoder/nsf_hifigan/model.ckpt`を要求しており、既定の候補のライセンスを **CC BY-NC-SA 4.0（非商用）** として扱い、同梱せず利用者による取得を案内している（`docs/diffsinger-acoustic-input.md` 参照）。この状態は、ユーザーが手動で外部資源を用意しなくても利用できる製品要件と整合していない。
+現行の歌唱学習は、学習開始時に vocoder（`models/vocoder/nsf_hifigan/model.ckpt`・`config.json`）が無ければ、固定revisionのHuggingFaceミラー（`Nevertree/PC-NSF-HIFIGAN`、公式リリースと同じバイト列をSHA-256で確認済み）から取得し、サイズとSHA-256を検査してから使う（`vocoder_weights.py`、`docs/diffsinger-acoustic-input.md` 参照）。取得か検査に失敗したときは別のvocoderで代用せず、手動配置の案内つきで止める。ライセンスは **CC BY-NC-SA 4.0（非商用、OpenVPI提供）** で、同梱・再配布せず、NOTICE.txtを`model.ckpt`の隣へ保存する。初回に通信が要るため、初回完全オフラインの要件は満たさない。
 
 **プリセット設計の成否と独立のブロッカーとして**: 配布可能かつ対象DiffSingerの音響仕様に互換なVocoderを選定/学習し、ライセンス・成果物・品質を固定する。非商用モデルを勝手に製品へ同梱/再配布しない。再配布できない場合はユーザー向けの明確な権利情報と利用導線を検討するが、初回完全オフラインの要件を満たしたと宣言しない。
 
