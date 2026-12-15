@@ -83,6 +83,19 @@ class DiffSingerDurationInputTests(unittest.TestCase):
         self.assertEqual(record["items"][0]["segment_id"], "seg-c1")
         self.assertTrue((out / "wavs" / "c1.wav").is_file())
 
+    def test_dictionary_contains_only_phones_of_accepted_clips(self):
+        # 保留クリップ("n g a")にしか無い n と g は辞書に入らず、採用クリップの k と a だけが入る。
+        self.build(
+            {
+                "ok": (["k", "a"], [0.3, 0.7], 1.0),
+                "held": (["n", "g", "a"], [0.1, 0.1, 0.8], 1.0),
+            }
+        )
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        dictionary = (self.job / "duration-input" / "dictionary-ja.txt").read_text(encoding="utf-8")
+        self.assertEqual(dictionary, "a\ta\nk\tk\n")
+
     def test_bad_clips_are_held_with_reasons_and_not_discarded_silently(self):
         self.build(
             {

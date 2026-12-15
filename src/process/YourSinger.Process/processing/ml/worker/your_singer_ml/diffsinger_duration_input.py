@@ -82,6 +82,7 @@ def _sha256(path: Path) -> str:
 #     1: acoustic-input の provenance とjob識別情報を照合する
 #     2: 各クリップの音素列・音素長・音声長を検証し、拍で ph_num を導出する
 #     3: 検証できたクリップだけを duration-input へ配置し、保留したクリップと理由を provenance に残す
+#     4: 辞書(dictionary-ja.txt)は採用クリップの音素だけから作る
 #   ]
 #   引数: [payload: project_root, job_id, dataset_fingerprint]
 #   戻り値: [summary: raw_data_dir・採用数・保留数]
@@ -120,6 +121,8 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
     try:
         (staging / "wavs").mkdir()
         accepted, held = [], []
+        # 辞書へ入れる音素。transcriptions.csv に書いた採用クリップの音素だけを集める。
+        accepted_phones: set[str] = set()
         with (staging / "transcriptions.csv").open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream)
             writer.writerow(CSV_COLUMNS)
@@ -139,6 +142,7 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
                 writer.writerow(
                     [name, row["ph_seq"], row["ph_dur"], " ".join(str(n) for n in ph_num)]
                 )
+                accepted_phones.update(phones)
                 accepted.append(
                     dict(
                         name=name,
@@ -152,9 +156,10 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
             raise ValueError(
                 "Duration入力に使えるクリップがありません: " + json.dumps(held, ensure_ascii=False)
             )
-        phones = sorted({p for r in rows.values() for p in r["ph_seq"].split()})
+        # 辞書は採用クリップの音素だけから作る(保留クリップ専用の音素を入れると公式 check_coverage で失敗する)。
         (staging / "dictionary-ja.txt").write_text(
-            "".join(f"{phone}\t{phone}\n" for phone in phones), encoding="utf-8"
+            "".join(f"{phone}\t{phone}\n" for phone in sorted(accepted_phones)),
+            encoding="utf-8",
         )
         result = dict(
             schema=SCHEMA,
