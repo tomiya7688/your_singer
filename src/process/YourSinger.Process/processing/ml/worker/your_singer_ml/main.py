@@ -33,6 +33,7 @@ COMMANDS = {
         "diffsinger_duration_binarize",
         "binarize_diffsinger_duration",
     ),
+    "fetch_vocoder": ("vocoder_weights", "fetch_vocoder"),
     "train_diffsinger": ("diffsinger_training", "train_diffsinger"),
     "train_style_bert_vits2": ("style_bert_vits2_training", "train_style_bert_vits2"),
     "verify_talk_model": ("style_bert_vits2_inference", "verify_talk_model"),

@@ -8,7 +8,7 @@ namespace YourSinger.Process.Processing.Singing;
 // {
 //   責務: [SingingTrainingPipeline: 歌唱学習1件を、棚卸し・GPU・初期重みの確認から、学習入力・binarization・学習・終了状態の記録まで進める]
 //   フィールド: [inventory/execution/jobs: トーク側と同じ共通部品, datasetBuilder/acousticInput/binarize/trainer: 歌唱の各段階,
-//     detectHardware/scanCheckpoints: テストで置き換える取得処理, durationInput/durationBinarize: 指定時だけ音響学習の後にDurationを学習する]
+//     detectHardware/scanCheckpoints: テストで置き換える取得処理, durationInput/durationBinarize: 指定時だけ音響学習の後にDurationを学習する, vocoderFetch: 指定時だけ学習の前にvocoderを取得・検査する]
 //   処理: [1: 棚卸しとGPU・初期重みを集める 2: 計画を解決し実行不可なら止める 3: 実行中に学習入力→音響入力→binarization→学習を順に行う 4: Duration段階が指定されていれば、音響学習の後にDuration入力→binarization→学習を行う]
 // }
 public sealed class SingingTrainingPipeline(
@@ -18,7 +18,8 @@ public sealed class SingingTrainingPipeline(
     Func<CancellationToken, Task<HardwareInfo>>? detectHardware = null,
     Func<CancellationToken, Task<IReadOnlyList<ResolverCheckpoint>>>? scanCheckpoints = null,
     DiffSingerDurationInputService? durationInput = null,
-    DiffSingerDurationBinarizeService? durationBinarize = null)
+    DiffSingerDurationBinarizeService? durationBinarize = null,
+    DiffSingerVocoderFetchService? vocoderFetch = null)
 {
     public static readonly string VocoderRelativePath = Path.Combine("models", "vocoder", "nsf_hifigan", "model.ckpt");
     public static readonly string VocoderConfigRelativePath = Path.Combine("models", "vocoder", "nsf_hifigan", "config.json");
@@ -51,7 +52,7 @@ public sealed class SingingTrainingPipeline(
 
     // {
     //   責務: [RequireVocoder: 音響モデルの学習に必須のvocoder学習済みモデルとconfig.jsonがbundleにあることを確認する]
-    //   エラー: [無いとき InvalidOperationException(置き場所と、本アプリはまだ取得・同梱していない旨と、OpenVPI vocoders の案内ページ https://openvpi.github.io/vocoders を示す)]
+    //   エラー: [無いとき InvalidOperationException(自動取得に失敗した場合の案内として、手動での置き場所と、本アプリは同梱しない旨と、OpenVPI vocoders の案内ページ https://openvpi.github.io/vocoders を示す)]
     // }
     public static void RequireVocoder(string trainerRoot)
     {
@@ -75,6 +76,20 @@ public sealed class SingingTrainingPipeline(
             ?? throw new InvalidOperationException("学習ジョブがありません。");
         if (job.Target != TrainingTarget.Singing)
             throw new InvalidOperationException("歌唱学習ジョブではありません。");
+        // vocoderが無ければ、棚卸しの前に固定revisionから取得してSHA-256で検査する。失敗しても別物で代用せず、手動配置の案内つきで止める。
+        if (vocoderFetch is not null && !HasVocoder(trainerRoot))
+        {
+            try
+            {
+                await vocoderFetch.FetchAsync(trainerRoot, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                throw new InvalidOperationException(
+                    $"vocoderの自動取得に失敗しました: {exception.Message} 手動で置く場合: {VocoderRelativePath} と {Path.GetFileName(VocoderConfigRelativePath)} を配置してください(CC BY-NC-SA 4.0・非商用。OpenVPI vocoders https://openvpi.github.io/vocoders の pc-nsf-hifigan-44.1k-hop512-128bin-2025.02)。", exception);
+            }
+            RequireVocoder(trainerRoot);
+        }
         var speakerInventory = await inventory.BuildAsync(workspace, job, cancellationToken);
         var hardware = await (detectHardware?.Invoke(cancellationToken) ?? HardwareProbe.DetectAsync(cancellationToken));
         var checkpoints = await (scanCheckpoints?.Invoke(cancellationToken)

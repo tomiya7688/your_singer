@@ -180,7 +180,7 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 - 計画から解決器への橋渡し: `SingingResolverBridge.Prepare`（`processing/training/SingingResolverBridge.cs`）は、候補ごとの Recipe を作り、対応済みの候補だけを `ModeResolutionRequest` に入れます。未対応の候補は解決器へ渡さず、停止理由つきで返します。未対応の候補が残っても、解決器が黙って別の候補へ切り替えることはありません。全候補が未対応なら、解決結果は実行不可になります。
 - 学習の起動経路への接続: 歌唱の Preflight（`TrainingPreflightService.SingingCandidates`）は、候補ごとの学習Recipeを作り、未対応の候補を解決器へ渡しません。未対応の理由（不足submodelなど）は計画の停止理由として残り、学習は始まりません。
 - 環境からの submodel 提供: `PreflightEnvironment.ProvidedSingingSubmodels` で、呼び出し側が実測した提供済み submodel を Preflight に渡します。省略（null）すると組み込み既定（acoustic のみ）になり、従来どおり停止します。設定ファイルのスイッチでは提供済みにしません。
-- 学習パイプラインからの提供: `SingingTrainingPipeline.ProvidedSubmodels` が、acoustic（本パイプラインが学習）、duration（Duration入力・binarization・学習の段階が指定されている時だけ。同じ実行で学習する）、vocoder（学習済みファイルが実在する時だけ。同梱せず、中身は読まない）を集めて `ProvidedSingingSubmodels` に渡します。vocoder が無ければ Preflight の段階で「vocoder が不足」と理由付きで止まり、学習入力を作る前に終わります。
+- 学習パイプラインからの提供: `SingingTrainingPipeline.ProvidedSubmodels` が、acoustic（本パイプラインが学習）、duration（Duration入力・binarization・学習の段階が指定されている時だけ。同じ実行で学習する）、vocoder（学習済みファイルが実在する時だけ。同梱せず、中身は読まない）を集めて `ProvidedSingingSubmodels` に渡します。vocoder が無ければ、パイプラインが学習開始時に固定revisionから取得してSHA-256で検査します（CC BY-NC-SA 4.0・非商用・同梱しない・NOTICE保存）。取得に失敗した場合は Preflight の段階で「vocoder が不足」と理由付きで止まり、学習入力を作る前に終わります。
 - 残件: 公式 DiffSinger の実行（GPU・公式ソースの実体）と、vocoder の実ファイルを使った学習は未実施です。本環境では torch・GPU が無く、実行して確かめられていません。
 
 未実施: Recipe の実学習・品質評価、GPUでの submodel 実体の検証は対象外です（構成と対応可否のみ）。
