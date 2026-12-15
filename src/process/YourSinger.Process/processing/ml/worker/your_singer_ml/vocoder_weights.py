@@ -16,9 +16,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from .model_catalog import get_entry, license_notice
+
 # 取得元。revision（コミット）で固定し、ブランチ名では固定しない。
 MIRROR_RESOLVE = "https://huggingface.co/Nevertree/PC-NSF-HIFIGAN/resolve"
 VOCODER_REVISION = "2a1028d486643d4964b04f3e7bd6321a1eb7da7b"
+# モデルカタログ上のid（ライセンス通知に使う）。
+VOCODER_CATALOG_ID = "vocoder-pc-nsf-hifigan-2025-02"
 # trainer配下の保存先（C#側の SingingTrainingPipeline.VocoderRelativePath と一致させる）。
 VOCODER_RELATIVE_DIRECTORY = ("models", "vocoder", "nsf_hifigan")
 
@@ -173,6 +177,8 @@ def ensure_vocoder(
     エラー: [通信・検査の失敗は VocoderFetchError]
     """
     directory = vocoder_directory(trainer_root)
+    # 取得開始時にライセンス通知を1回出す。
+    print(license_notice(get_entry(VOCODER_CATALOG_ID)), file=sys.stderr)
     status: dict[str, str] = {}
     for item in FILES:
         try:
