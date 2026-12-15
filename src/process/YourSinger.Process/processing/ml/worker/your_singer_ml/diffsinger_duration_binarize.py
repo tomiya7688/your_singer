@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -55,7 +56,7 @@ def write_duration_config(
 # {
 #   責務: [binarize_diffsinger_duration: Duration入力の設定を作り、公式variance binarizationを子孫ごと回収できる形で実行して、item名の記録を確認する]
 #   引数: [payload: trainer_root, project_root, job_id, speaker_id, stage_timeout_seconds(省略可)]
-#   戻り値: [summary: config_path, binary_data_dir, test_prefixes, item_count]
+#   戻り値: [summary: config_path, binary_data_dir, test_prefixes, item_count, held_count(Duration入力の段階で保留された件数。保留分はCSVに無いためbinarizationに入らない)]
 #   エラー: [bundle欠落、非0終了、タイムアウト、item名の記録欠落/個数不一致で失敗し、run_failure.jsonに種別を残す]
 #   補足: [Duration trainer の起動は含まない(#96)。合成音声での受理は確認済み、実素材は未検証]
 # }
@@ -102,4 +103,21 @@ def binarize_diffsinger_duration(payload: dict) -> dict:
         binary_data_dir=str(binary_dir),
         test_prefixes=prefixes,
         item_count=len(names),
+        held_count=_held_count(job_dir),
     )
+
+
+# {
+#   責務: [_held_count: Duration入力の来歴から、保留された件数を読む]
+#   引数: [job_dir: 歌唱jobの領域]
+#   戻り値: [保留件数。来歴が無い・読めない場合は0にせず例外にする]
+#   エラー: [provenance.json が無い、または held が一覧でないとき]
+# }
+def _held_count(job_dir: Path) -> int:
+    provenance = json.loads(
+        (job_dir / "duration-input" / "provenance.json").read_text(encoding="utf-8")
+    )
+    held = provenance["held"]
+    if not isinstance(held, list):
+        raise ValueError("Duration入力の来歴の held が一覧ではありません。")
+    return len(held)

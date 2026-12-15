@@ -109,8 +109,8 @@ public sealed class SingingTrainingPipeline(
                     return acousticLog;
                 // Durationは音響モデルと別の出力先で学習する。失敗は例外としてjobをFailedにする(音響の成果は出力先に残る)。
                 await durationInput.PrepareAsync(workspace, fixedJob, token);
-                var durationConfig = await durationBinarize.BinarizeAsync(workspace, fixedJob, trainerRoot, token);
-                await trainer.TrainDurationAsync(workspace, fixedJob, durationConfig, token);
+                var durationResult = await durationBinarize.BinarizeAsync(workspace, fixedJob, trainerRoot, token);
+                await trainer.TrainDurationAsync(workspace, fixedJob, durationResult.ConfigPath, token);
                 return acousticLog;
             }, cancellationToken);
     }
