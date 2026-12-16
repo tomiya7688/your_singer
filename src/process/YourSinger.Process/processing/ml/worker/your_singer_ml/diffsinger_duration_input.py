@@ -77,11 +77,28 @@ def _sha256(path: Path) -> str:
 
 
 # {
+#   責務: [_boundary_flags: 音素列から長音・促音の測定方式に関わる境界フラグを導出する]
+#   処理: [促音(cl)を含めば boundary_quality を low にする。同じ母音が隣接すれば長音の内部は測定していないとする。該当が無ければ空にする]
+#   引数: [phones: 採用クリップの音素列]
+#   戻り値: [flags: 該当するフラグだけを持つ辞書(無ければ空の辞書)]
+#   補足: [母音判定は VOWELS を使う。値は provenance の boundary_flags に残す(D-31)]
+# }
+def _boundary_flags(phones: list[str]) -> dict:
+    flags: dict = {}
+    if "cl" in phones:
+        flags["boundary_quality"] = "low"
+    # 同じ母音が隣接する箇所(例: "a a")は長音の内部を測定していない。
+    if any(a == b and a in VOWELS for a, b in zip(phones, phones[1:])):
+        flags["long_vowel_internal_measured"] = False
+    return flags
+
+
+# {
 #   責務: [prepare_diffsinger_duration: 生成済みの音響学習入力から、公式 variance binarizer 用のDuration入力を作る]
 #   処理: [
 #     1: acoustic-input の provenance とjob識別情報を照合する
 #     2: 各クリップの音素列・音素長・音声長を検証し、拍で ph_num を導出する
-#     3: 検証できたクリップだけを duration-input へ配置し、保留したクリップと理由を provenance に残す
+#     3: 検証できたクリップだけを duration-input へ配置し、保留したクリップと理由を provenance に残す(採用ごとに boundary_flags を付す)
 #     4: 辞書(dictionary-ja.txt)は採用クリップの音素だけから作る
 #   ]
 #   引数: [payload: project_root, job_id, dataset_fingerprint]
@@ -150,6 +167,7 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
                         training_weight=record["training_weight"],
                         measurement=record["measurement"],
                         wav_sha256=_sha256(staging / "wavs" / f"{name}.wav"),
+                        boundary_flags=_boundary_flags(phones),
                     )
                 )
         if not accepted:

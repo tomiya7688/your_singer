@@ -83,6 +83,26 @@ class DiffSingerDurationInputTests(unittest.TestCase):
         self.assertEqual(record["items"][0]["segment_id"], "seg-c1")
         self.assertTrue((out / "wavs" / "c1.wav").is_file())
 
+    def test_boundary_flags_follow_cl_and_adjacent_vowels(self):
+        # 促音 cl を含むクリップは low、同じ母音が隣接するクリップは長音の内部が未測定、通常クリップは空になる。
+        self.build(
+            {
+                "sokuon": (["a", "cl", "t", "a"], [0.2, 0.2, 0.2, 0.4], 1.0),
+                "long": (["k", "a", "a"], [0.2, 0.3, 0.5], 1.0),
+                "plain": (["k", "a", "N"], [0.2, 0.3, 0.5], 1.0),
+            }
+        )
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (3, 0))
+        record = json.loads(
+            (self.job / "duration-input" / "provenance.json").read_text(encoding="utf-8")
+        )
+        flags = {item["name"]: item["boundary_flags"] for item in record["items"]}
+        self.assertEqual(flags["sokuon"]["boundary_quality"], "low")
+        self.assertIs(flags["long"]["long_vowel_internal_measured"], False)
+        self.assertEqual(flags["plain"], {})
+        self.assertFalse(record["word_grouping"]["measured"])
+
     def test_dictionary_contains_only_phones_of_accepted_clips(self):
         # 保留クリップ("n g a")にしか無い n と g は辞書に入らず、採用クリップの k と a だけが入る。
         self.build(
