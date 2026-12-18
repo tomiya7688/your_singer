@@ -358,6 +358,100 @@ def _build_speakers(
 
 
 # {
+#   "責務": "apply_manual_overrides: 手動の話者除外・同一話者指定を再クラスタ結果へ重ねて、再解析で消えないようにする",
+#   "処理": [
+#     "excluded_segment_idsの区間を割り当て・レビュー候補から外し、excluded_segment_idsへ残す",
+#     "same_speaker_groupsの各群を、群内で最も長く確定した話者へ寄せ、merge_historyへ記録する",
+#     "寄せた割り当てにはuser_selected=Trueを付け、旧割り当ての観測値(confidence等)は保持する",
+#     "どの区間も持たなくなった話者は除く"
+#   ],
+#   "引数": [
+#     "result: analyze_segment_embeddingsの結果dict",
+#     "overrides: excluded_segment_ids(区間IDの列)とsame_speaker_groups(区間IDの列の列)を持つdict。Noneまたは旧schemaで項目が無ければ何もしない"
+#   ],
+#   "戻り値": ["手動指定を反映した新しいdict(入力は変更しない)"],
+#   "副作用": "なし"
+# }
+def apply_manual_overrides(result: dict, overrides: dict | None) -> dict:
+    if not overrides:
+        return result
+    excluded = [str(v) for v in overrides.get("excluded_segment_ids") or []]
+    groups = [[str(v) for v in g] for g in overrides.get("same_speaker_groups") or []]
+    excluded_set = set(excluded)
+    assignments = [dict(a) for a in result["assignments"] if a["segment_id"] not in excluded_set]
+    review = [r for r in result["review_candidates"] if r["segment_id"] not in excluded_set]
+    merge_history = list(result.get("merge_history") or [])
+    for group in groups:
+        members = [a for a in assignments if a["segment_id"] in group]
+        if len({a["speaker_id"] for a in members}) < 2:
+            continue
+        totals: dict[str, float] = {}
+        for a in members:
+            totals[a["speaker_id"]] = totals.get(a["speaker_id"], 0.0) + a["duration_sec"]
+        # 同じ長さなら話者IDの小さい方を採る(決定的にする)。
+        target = sorted(totals, key=lambda k: (-totals[k], k))[0]
+        merged_from = sorted(k for k in totals if k != target)
+        for a in members:
+            a["speaker_id"] = target
+            a["user_selected"] = True
+        merge_history.append({"into": target, "from": merged_from, "kind": "user_same_speaker"})
+    kept_ids = {a["speaker_id"] for a in assignments}
+    speakers = []
+    for speaker in result["speakers"]:
+        if speaker["speaker_id"] not in kept_ids:
+            continue
+        rows = [a for a in assignments if a["speaker_id"] == speaker["speaker_id"]]
+        total = float(sum(a["duration_sec"] for a in rows))
+        updated = dict(speaker)
+        updated["total_duration_sec"] = total
+        updated["usable_duration_sec"] = total
+        updated["merged_from"] = sorted(
+            {k for m in merge_history if m["into"] == speaker["speaker_id"] for k in m["from"]}
+        )
+        updated["user_selected"] = any(a.get("user_selected") for a in rows)
+        speakers.append(updated)
+    previous = [str(v) for v in result.get("excluded_segment_ids") or []]
+    return {
+        **result,
+        "speakers": speakers,
+        "assignments": assignments,
+        "review_candidates": review,
+        "merge_history": merge_history,
+        "excluded_segment_ids": sorted(set(previous) | excluded_set),
+    }
+
+
+# {
+#   "責務": "compare_encoder_scores: 複数encoderの区間別scoreをモデル別に残し、不一致を判定する(平均しない)",
+#   "処理": [
+#     "モデル名ごとのscoreをそのまま保存する",
+#     "同一区間でscoreの最大差がdisagreement_threshold以上なら不一致としてレビュー候補にする"
+#   ],
+#   "引数": [
+#     "scores_by_model: モデル名から(区間ID→score)への辞書",
+#     "disagreement_threshold: 不一致とみなす最大差。暫定値"
+#   ],
+#   "戻り値": ["区間IDごとのper_model(モデル別score)・max_gap・disagreementを持つdict"],
+#   "副作用": "なし"
+# }
+def compare_encoder_scores(
+    scores_by_model: dict[str, dict[str, float]],
+    disagreement_threshold: float = 0.20,
+) -> dict[str, dict]:
+    segment_ids = sorted({sid for scores in scores_by_model.values() for sid in scores})
+    out: dict[str, dict] = {}
+    for sid in segment_ids:
+        per_model = {m: float(s[sid]) for m, s in scores_by_model.items() if sid in s}
+        gap = max(per_model.values()) - min(per_model.values()) if len(per_model) > 1 else 0.0
+        out[sid] = {
+            "per_model": per_model,
+            "max_gap": gap,
+            "disagreement": len(per_model) > 1 and gap >= disagreement_threshold,
+        }
+    return out
+
+
+# {
 #   "責務": "_load_mono_16k: 音声ファイルを16kHzのモノラルfloat32配列として読む(遅延import)",
 #   "処理": [
 #     "torchaudioで読み、2chは平均してモノラルにする",
@@ -466,5 +560,7 @@ def analyze_speakers(
             SegmentWindows(segment_id=segment_id, duration_sec=duration, windows=tuple(windows))
         )
 
-    result = analyze_segment_embeddings(segments)
+    result = apply_manual_overrides(
+        analyze_segment_embeddings(segments), payload.get("manual_overrides")
+    )
     return {"stage_version": stage_version, **result}
