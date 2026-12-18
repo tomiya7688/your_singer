@@ -12,7 +12,9 @@ from your_singer_ml.confidence_contract import (
     job_fingerprint,
     layered_calibration_gap,
     map_legacy_status,
+    measured_metric_names,
     quality_input_for_weight,
+    to_selection_candidate,
     ui_label,
 )
 
@@ -229,6 +231,69 @@ class ConfidenceContractTests(unittest.TestCase):
             model_revision="f0-fixture-1",
         )
         self.assertIsNone(quality_input_for_weight(unknown))
+
+    # {
+    #   責務: [test_selection_handover_keeps_unknown_and_uncalibrated_out_of_scores: 候補判定へ渡す値で未計測・未校正を数値として使わない]
+    #   処理: [1: 測定済0・未校正0・未計測を候補へ変換する 2: 測定済0だけ数値で残り、他はNoneになることを確認する 3: 校正済みの指標名だけ集まることを確認する]
+    # }
+    def test_selection_handover_keeps_unknown_and_uncalibrated_out_of_scores(self):
+        values = {
+            "speech_preservation": ConfidenceValue(
+                raw_score=0.0,
+                score_kind="asr_logprob_sigmoid",
+                calibration_status="measured",
+                model_revision="asr-fixture-1",
+                calibration_dataset_id="calib-fixture-1",
+            ),
+            "music_residual": ConfidenceValue(
+                raw_score=0.0,
+                score_kind="classifier_music_score",
+                calibration_status="uncalibrated",
+                model_revision="cls-fixture-1",
+            ),
+            "artifact": ConfidenceValue(
+                raw_score=None,
+                score_kind="artifact_score",
+                calibration_status="unavailable",
+            ),
+        }
+        candidate = to_selection_candidate("raw-0", values)
+        self.assertEqual(candidate["candidate_id"], "raw-0")
+        self.assertEqual(candidate["status"], "valid")
+        self.assertEqual(
+            candidate["metrics"],
+            {"speech_preservation": 0.0, "music_residual": None, "artifact": None},
+        )
+        self.assertEqual(
+            candidate["score_kinds"],
+            {
+                "speech_preservation": "asr_logprob_sigmoid",
+                "music_residual": "classifier_music_score",
+                "artifact": "artifact_score",
+            },
+        )
+        self.assertEqual(measured_metric_names(values), frozenset({"speech_preservation"}))
+
+    # {
+    #   責務: [test_selection_handover_is_not_excluded_as_speech_loss_when_uncalibrated: 未校正0を声の消失として機械除外しない]
+    #   処理: [1: 未校正0の speech_preservation を候補判定へ渡す 2: 声の消失ではなく測定欠損として扱われることを確認する]
+    # }
+    def test_selection_handover_is_not_excluded_as_speech_loss_when_uncalibrated(self):
+        from your_singer_ml.candidate_selection import select_for_task
+
+        values = {
+            "speech_preservation": ConfidenceValue(
+                raw_score=0.0,
+                score_kind="asr_logprob_sigmoid",
+                calibration_status="uncalibrated",
+                model_revision="asr-fixture-1",
+            ),
+        }
+        result = select_for_task("asr", [to_selection_candidate("raw-0", values)], frozenset())
+        verdict = result["candidate_verdicts"]["raw-0"]
+        self.assertEqual(verdict["verdict"], "exclude")
+        self.assertEqual(verdict["reason_codes"], ["unmeasured:speech_preservation"])
+        self.assertNotIn("invalid:speech_loss", verdict["reason_codes"])
 
 
 if __name__ == "__main__":

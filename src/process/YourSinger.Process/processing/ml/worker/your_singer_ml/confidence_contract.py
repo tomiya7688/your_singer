@@ -143,6 +143,50 @@ def quality_input_for_weight(value: ConfidenceValue) -> float | None:
 
 
 # {
+#   責務: [measured_metric_names: 測定済み(校正済み)の指標名だけを集める。候補判定の calibrated 引数へ渡す]
+#   処理: [1: 測定済みで生スコアを持つ指標の名前を集める 2: 未校正・未計測の指標は含めない]
+#   引数: [values: 指標名から ConfidenceValue への辞書]
+#   戻り値: [names: 測定済みの指標名の集合]
+#   補足: [校正の有無は呼出元が領域を合わせた後の値で判定する]
+# }
+def measured_metric_names(values: dict[str, ConfidenceValue]) -> frozenset[str]:
+    return frozenset(
+        name for name, value in values.items() if quality_input_for_weight(value) is not None
+    )
+
+
+# {
+#   責務: [to_selection_candidate: 指標ごとの信頼度を候補判定の入力(候補dict)へ変換する。score_kindの混在を判定に渡す]
+#   処理: [
+#     1: 測定済みの指標だけ生スコアを入れ、それ以外は None にする(未校正0を低品質と誤判定しない)
+#     2: 指標ごとの score_kind を score_kinds に入れる
+#     3: candidate_id・status・metrics・score_kinds を持つ候補dictを返す
+#   ]
+#   引数: [
+#     candidate_id: 候補ID,
+#     values: 指標名から ConfidenceValue への辞書,
+#     status: 候補の状態(valid・invalid・not_run)
+#   ]
+#   戻り値: [candidate: candidate_selection.select_for_task の候補要素]
+#   補足: [未校正の値は用途判定の入力にしない。校正の有無は measured_metric_names で別に渡す]
+# }
+def to_selection_candidate(
+    candidate_id: str, values: dict[str, ConfidenceValue], status: str = "valid"
+) -> dict:
+    metrics: dict[str, float | None] = {}
+    score_kinds: dict[str, str] = {}
+    for name, value in values.items():
+        metrics[name] = quality_input_for_weight(value)
+        score_kinds[name] = value.score_kind
+    return {
+        "candidate_id": candidate_id,
+        "status": status,
+        "metrics": metrics,
+        "score_kinds": score_kinds,
+    }
+
+
+# {
 #   責務: [apply_domain: 校正時と違う領域へ値を使う時、校正済みの名乗りを外す]
 #   処理: [1: 校正領域と対象領域が同じなら変更しない 2: 違えば未校正にし校正データIDを外す]
 #   引数: [value: 信頼度, domain: 今回の対象領域]
