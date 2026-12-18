@@ -54,12 +54,17 @@ public sealed class SpeakerAnalysisService
             }
         }
 
+        // 手動の区間除外と同一話者指定を、前回の保存結果からworkerへ渡して再クラスタでも反映させる。
+        var previousRecord = await _speakerRepository.LoadAsync(workspace, cancellationToken);
+        var manualOverrides = BuildManualOverrides(previousRecord);
+
         var result = await _worker.SendAsync(
             "analyze_speakers",
             new
             {
                 stage_version = StageVersion,
-                segments = segmentInputs
+                segments = segmentInputs,
+                manual_overrides = manualOverrides
             },
             cancellationToken);
 
@@ -72,10 +77,33 @@ public sealed class SpeakerAnalysisService
             }) ?? throw new InvalidDataException("話者解析結果を読み取れませんでした。");
 
         // 再解析で手動の話者統合・区間除外が消えないように、前回の保存結果から戻す。
-        var previous = await _speakerRepository.LoadAsync(workspace, cancellationToken);
-        record = SpeakerManualOverridePolicy.Apply(previous, record);
+        record = SpeakerManualOverridePolicy.Apply(previousRecord, record);
 
         await _speakerRepository.SaveAsync(workspace, record, cancellationToken);
         return record;
+    }
+
+    // {
+    //   責務: [BuildManualOverrides: 前回の保存結果からworkerへ渡す手動指定を組み立てる]
+    //   処理: [除外区間IDと、統合記録の区間ID群(2件以上)を同一話者群として返す]
+    //   引数: [previous: 前回の話者解析結果。無ければnull]
+    //   戻り値: [excluded_segment_idsとsame_speaker_groupsを持つ匿名オブジェクト。手動指定が無ければnull]
+    //   副作用: [なし]
+    // }
+    internal static object? BuildManualOverrides(SpeakerAnalysisRecord? previous)
+    {
+        if (previous is null)
+            return null;
+        var groups = previous.MergeHistory
+            .Where(m => m.MergedSegmentIds.Count >= 2)
+            .Select(m => m.MergedSegmentIds)
+            .ToList();
+        if (previous.ExcludedSegmentIds.Count == 0 && groups.Count == 0)
+            return null;
+        return new
+        {
+            excluded_segment_ids = previous.ExcludedSegmentIds.Order(StringComparer.Ordinal).ToList(),
+            same_speaker_groups = groups
+        };
     }
 }

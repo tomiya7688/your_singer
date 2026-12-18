@@ -229,5 +229,47 @@ class AnalyzeSpeakersWiringTests(unittest.TestCase):
         self.assertEqual(result["excluded_segment_ids"], [])
 
 
+class ManualOverrideTests(unittest.TestCase):
+    def _result(self) -> dict:
+        segs = [segment(f"a{i}", 4.0, [noisy(SPEAKER_A, i)] * 3) for i in range(3)]
+        segs += [segment(f"b{i}", 3.0, [noisy(SPEAKER_B, 10 + i)] * 3) for i in range(3)]
+        return sa.analyze_segment_embeddings(segs)
+
+    def test_excluded_segment_survives_recluster(self) -> None:
+        result = sa.apply_manual_overrides(self._result(), {"excluded_segment_ids": ["a0"]})
+        self.assertNotIn("a0", [a["segment_id"] for a in result["assignments"]])
+        self.assertIn("a0", result["excluded_segment_ids"])
+
+    def test_same_speaker_group_is_merged_and_recorded(self) -> None:
+        result = sa.apply_manual_overrides(self._result(), {"same_speaker_groups": [["a0", "b0"]]})
+        by_id = {a["segment_id"]: a for a in result["assignments"]}
+        self.assertEqual(by_id["a0"]["speaker_id"], by_id["b0"]["speaker_id"])
+        self.assertTrue(by_id["b0"]["user_selected"])
+        self.assertEqual(len(result["merge_history"]), 1)
+        self.assertIn("confidence", by_id["b0"])
+
+    def test_none_and_legacy_overrides_are_noop(self) -> None:
+        base = self._result()
+        self.assertEqual(sa.apply_manual_overrides(base, None), base)
+        self.assertEqual(sa.apply_manual_overrides(base, {}), base)
+
+    def test_tied_duration_picks_smaller_speaker_id(self) -> None:
+        segs = [segment("x", 3.0, [SPEAKER_A] * 3), segment("y", 3.0, [SPEAKER_B] * 3)]
+        base = sa.analyze_segment_embeddings(segs)
+        result = sa.apply_manual_overrides(base, {"same_speaker_groups": [["x", "y"]]})
+        self.assertEqual({a["speaker_id"] for a in result["assignments"]}, {"spk_01"})
+
+
+class EncoderComparisonTests(unittest.TestCase):
+    def test_scores_are_kept_per_model_not_averaged(self) -> None:
+        out = sa.compare_encoder_scores({"m1": {"s": 0.9}, "m2": {"s": 0.5}})
+        self.assertEqual(out["s"]["per_model"], {"m1": 0.9, "m2": 0.5})
+        self.assertTrue(out["s"]["disagreement"])
+
+    def test_single_model_has_no_disagreement(self) -> None:
+        out = sa.compare_encoder_scores({"m1": {"s": 0.9}})
+        self.assertFalse(out["s"]["disagreement"])
+
+
 if __name__ == "__main__":
     unittest.main()

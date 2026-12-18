@@ -148,4 +148,52 @@ public sealed class SpeakerManualOverridePolicyTests
         var merge = Assert.Single(saved.MergeHistory);
         Assert.Equal(["long", "short"], merge.MergedSegmentIds.Order(StringComparer.Ordinal));
     }
+
+    // {
+    //   責務: [BuildManualOverrides_PassesExcludedAndMergedGroups: 前回の手動指定がworkerへ渡す形になり、無ければnullになる]
+    //   処理: [除外1件と統合1件を持つ記録と、空の記録・nullを渡して結果を確認する]
+    //   副作用: [なし]
+    // }
+    [Fact]
+    public void BuildManualOverrides_PassesExcludedAndMergedGroups()
+    {
+        Assert.Null(SpeakerAnalysisService.BuildManualOverrides(null));
+        Assert.Null(SpeakerAnalysisService.BuildManualOverrides(Record(Row("a", "spk_01", 1))));
+
+        var previous = Record(Row("a", "spk_01", 1));
+        previous.ExcludedSegmentIds.Add("x");
+        previous.MergeHistory.Add(new SpeakerMergeRecord
+        {
+            TargetSpeakerId = "spk_01",
+            SourceSpeakerIds = ["spk_02"],
+            MergedSegmentIds = ["a", "b"]
+        });
+        var json = JsonSerializer.Serialize(SpeakerAnalysisService.BuildManualOverrides(previous));
+        Assert.Contains("\"excluded_segment_ids\":[\"x\"]", json);
+        Assert.Contains("\"same_speaker_groups\":[[\"a\",\"b\"]]", json);
+    }
+
+    // {
+    //   責務: [WorkerMergeHistoryKeys_AreReadByRecord: workerが出す統合履歴のキーとencoder別scoreをSpeakerAnalysisRecordが読める]
+    //   処理: [snake_caseのJSONを読み、統合先・区間ID・user_selected・model_scoresを確認する]
+    //   副作用: [なし]
+    // }
+    [Fact]
+    public void WorkerMergeHistoryKeys_AreReadByRecord()
+    {
+        const string json = """
+            {"stage_version":"t","merge_history":[{"target_speaker_id":"spk_01","source_speaker_ids":["spk_02"],"merged_segment_ids":["a","b"],"kind":"user_same_speaker"}],
+             "assignments":[{"segment_id":"a","speaker_id":"spk_01","user_selected":true,"model_scores":{"m1":0.9,"m2":0.5},"encoder_disagreement":true}]}
+            """;
+        var record = JsonSerializer.Deserialize<SpeakerAnalysisRecord>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+        })!;
+        Assert.Equal("spk_01", record.MergeHistory[0].TargetSpeakerId);
+        Assert.Equal(["a", "b"], record.MergeHistory[0].MergedSegmentIds);
+        Assert.True(record.Assignments[0].UserSelected);
+        Assert.Equal(0.5, record.Assignments[0].ModelScores["m2"]);
+        Assert.True(record.Assignments[0].EncoderDisagreement);
+    }
 }
