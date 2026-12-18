@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import hashlib
 import re
 import shutil
 import subprocess
@@ -45,6 +46,25 @@ def _resolve_training_paths(payload: dict) -> tuple[Path, Path, Path, Path, str,
     if not config_path.is_file():
         raise FileNotFoundError(f"学習configがありません: {config_path}")
     return trainer_root, trainer_python, trainer_entry, config_path, exp_name, output_dir
+
+
+# { 責務: [_file_sha256: ファイル全体のSHA-256(16進小文字)を返す] }
+def _file_sha256(path) -> str:
+    with open(str(path), "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+# {
+#   責務: [verify_config_sha256: 実configファイルのSHA-256を、計画が固定したhashと照合する]
+#   引数: [config_path: 学習config, expected: 計画のSHA-256(16進)。None/空なら照合しない]
+#   戻り値: [actual: 実ファイルのSHA-256(16進小文字)]
+#   エラー: [ValueError: 不一致(改ざん・差し替え)]
+# }
+def verify_config_sha256(config_path: Path, expected) -> str:
+    actual = _file_sha256(config_path)
+    if expected and str(expected).lower() != actual:
+        raise ValueError(f"学習configのSHA-256が計画と一致しません: 計画={expected} 実={actual}")
+    return actual
 
 
 # { 責務: [_has_weight_manifest: 学習入力が区間Weight manifestを持つか(重み付き学習が必要か)を返す] }
@@ -100,6 +120,10 @@ def _build_training_environment(output_dir: Path) -> dict[str, str]:
 def train_diffsinger(payload: dict) -> dict:
     trainer_root, trainer_python, trainer_entry, config_path, exp_name, output_dir = (
         _resolve_training_paths(payload)
+    )
+    payload = dict(
+        payload,
+        _config_sha256=verify_config_sha256(config_path, payload.get("expected_config_sha256")),
     )
     output_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -188,6 +212,7 @@ def _run_training(
         "log_path": str(log_path),
         "trainer_root": str(trainer_root),
         "config_path": str(config_path),
+        "config_sha256": payload.get("_config_sha256"),
         "exp_name": exp_name,
     }
     # 重み付きサンプラーが学習中に実際に使われたことを要求する(使われなければ失敗)。

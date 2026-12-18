@@ -49,12 +49,14 @@ public static class SingingRecipeResolver
     //   "引数": {
     //     "candidate": "歌唱の学習候補",
     //     "preset": "採用した質感の登録内容",
-    //     "strategyCapabilities": "戦略が提供する能力（RequiredCapabilities）"
+    //     "strategyCapabilities": "戦略が提供する能力（RequiredCapabilities）",
+    //     "availableTeachers": "実測の表現教師の種類。null は検査しない。不足は BlockingReasons になる"
     //   },
     //   "戻り値": {"recipe": "固定された Recipe。Supported が false なら学習を始めない"}
     // }
     public static SingingRecipe Resolve(
-        SingingPlanCandidate candidate, TexturePresetEntry preset, IReadOnlyList<string> strategyCapabilities)
+        SingingPlanCandidate candidate, TexturePresetEntry preset, IReadOnlyList<string> strategyCapabilities,
+        IReadOnlySet<string>? availableTeachers = null)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(preset);
@@ -62,15 +64,18 @@ public static class SingingRecipeResolver
 
         var presetId = preset.Preset.PresetId;
         var presetVersion = preset.Preset.Version;
+        // OptionsHash は実Trainer設定の正規化内容から作る(Recipe IDや質感hashだけの差では変えない)。
+        var config = DiffSingerConfigRecipeCompiler.Compile(preset.Preset, availableTeachers);
         var stages = candidate.Stages.Select(stage => new SingingRecipeStage(
             stage.StageId, stage.OperationId,
-            Sha256($"{stage.StageId}|{stage.OperationId}|{string.Join(',', stage.InputRoles)}|{preset.Hash}"))).ToList();
+            Sha256($"{stage.StageId}|{stage.OperationId}|{string.Join(',', stage.InputRoles)}|{config.ConfigHash}"))).ToList();
         var resources = candidate.Stages.SelectMany(x => x.InputRoles)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Concat(strategyCapabilities.Select(x => $"capability:{x}"))
             .ToList();
         var unmet = StrategyFitEvaluator.MissingRequiredTags(preset.Preset, strategyCapabilities);
         var reasons = new List<string>();
+        reasons.AddRange(config.BlockingReasons);
         if (candidate.FitOutcome != StrategyOutcome.Met)
             reasons.Add("戦略の要件が満たされていません。");
         if (unmet.Count > 0)

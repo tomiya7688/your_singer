@@ -34,6 +34,8 @@ public sealed class DiffSingerTrainerService
         // 学習前に、解決済みで実行可能な計画を要求する(未解決・実行不可は起動しない)。
         YourSinger.Process.Processing.Training.TrainingPreflightService.RequireResolvedPlan(job);
 
+        // Trainerへ渡す実configのSHA-256を、起動前に固定してworkerへ渡す(通常経路では必ず渡す)。
+        var expectedConfigSha256 = ConfigSha256(configPath);
         var trainerRoot = Path.Combine(AppContext.BaseDirectory, "workers", "diffsinger");
         var outputDirectory = Path.Combine(
             workspace.RootPath,
@@ -48,6 +50,7 @@ public sealed class DiffSingerTrainerService
             {
                 trainer_root = trainerRoot,
                 config_path = configPath,
+                expected_config_sha256 = expectedConfigSha256,
                 exp_name = job.JobId,
                 output_dir = outputDirectory,
                 job_id = job.JobId,
@@ -60,11 +63,38 @@ public sealed class DiffSingerTrainerService
         if (!result.TryGetProperty("log_path", out JsonElement logPath))
             throw new InvalidOperationException("DiffSinger trainer結果にlog_pathがありません。");
 
+        // workerが実際に読んだconfigのhashが、渡したhashと一致することを要求する(欠落も失敗)。
+        VerifyReportedConfigHash(result, expectedConfigSha256);
+
         // worker の実行記録を、計画と実ファイルに照合する。矛盾・欠損は失敗にし、成功として残さない。
         TrainingRunReportVerifier.VerifyAndRecord(job, result, outputDirectory);
 
         return logPath.GetString()
             ?? throw new InvalidOperationException("DiffSinger trainer log pathが空です。");
+    }
+
+    // {
+    //   責務: [ConfigSha256: 学習configファイルのSHA-256(16進小文字)を返す]
+    //   引数: [configPath: 学習config]
+    //   戻り値: [hash: ファイル全体のSHA-256]
+    //   エラー: [ファイルが無い場合は FileNotFoundException]
+    // }
+    public static string ConfigSha256(string configPath) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(configPath)));
+
+    // {
+    //   責務: [VerifyReportedConfigHash: workerの結果のconfig_sha256が、渡したhashと一致するか確認する]
+    //   引数: [result: workerの結果, expected: Trainerへ渡したconfigのSHA-256]
+    //   エラー: [config_sha256が無い・一致しない場合は InvalidOperationException]
+    // }
+    public static void VerifyReportedConfigHash(JsonElement result, string expected)
+    {
+        var reported = result.TryGetProperty("config_sha256", out var element) && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
+        if (!string.Equals(reported, expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"run reportのconfig_sha256が渡したconfigと一致しません(渡した {expected}、記録 {reported ?? "なし"})。");
     }
 
     // {
