@@ -35,7 +35,7 @@ public sealed class SpeakerInventoryProvider(AutoCorrectionService autoCorrectio
     //   引数: [workspace: 作業領域, job: 対象のjob(話者・補正設定・素材のfingerprintを使う)]
     //   戻り値: [inventory: Preflightに渡す棚卸し]
     //   エラー: [内容分類が未保存のとき InvalidOperationException(0件の棚卸しで通さない)]
-    //   補足: [区間の長さはWAVヘッダから読む。読めない区間はnull(0秒と読み替えない)で、測定状況に残る]
+    //   補足: [区間の長さはWAVヘッダから読む。読めない区間はnull(0秒と読み替えない)で、測定状況に残る。音域数は実測F0(TrainingF0Reader)から数える]
     // }
     public async Task<SpeakerDataInventory> BuildAsync(ProjectWorkspace workspace, TrainingJobRecord job,
         CancellationToken cancellationToken = default)
@@ -46,7 +46,8 @@ public sealed class SpeakerInventoryProvider(AutoCorrectionService autoCorrectio
             SpeakerId = job.SpeakerId,
             DatasetFingerprint = job.DatasetFingerprint,
             Classification = classification,
-            DurationSeconds = segment => WavDurationReader.Read(workspace, segment)
+            DurationSeconds = segment => WavDurationReader.Read(workspace, segment),
+            F0Provider = segment => TrainingF0Reader.Read(workspace, segment)
         });
     }
 }

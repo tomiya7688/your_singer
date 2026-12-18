@@ -130,7 +130,7 @@ public sealed class TrainingContractE2ETests
         """;
 
     // { 責務: [SingingMixedMaterialFlowsFromJobToVerificationState: 歌唱の対象話者の歌唱だけが重み一覧と学習要求に渡り、初期重み未観測の成功は未確認として保存されることを確認する] }
-    [Fact(Skip = "本番コードの不具合のため未実施: SpeakerInventoryProvider.BuildAsync が F0Provider を渡さず、実行時の音域数が常に0になり歌唱の基本方式が選ばれない。F0Provider = TrainingF0Reader.Read を渡すよう修正後にこのSkipを外す(一時的に修正して確認済み)。")]
+    [Fact]
     public async Task SingingMixedMaterialFlowsFromJobToVerificationState()
     {
         using var project = new TestProject();
