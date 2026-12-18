@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace YourSinger.Data.Models;
 
 // 学習用の区間評価(適格性・品質・価値・重み)。原本のUniversalVoiceDatasetRecordは改変せず別recordとして保存する。
@@ -32,11 +34,30 @@ public sealed class TrainingAssessmentItem
     public required double TrainingWeight { get; init; }
 }
 
-// 値と状態の組。Value が null(未計測)と 0.0(測定済みの0)はJSON上でも区別する。
+// {
+//   責務: [TrainingMeasurement: 値と状態の組に、値の由来(score_kind・版・校正データ)を任意で添える]
+//   フィールド: [
+//     Value: 値(未計測はnull。測定済の0.0とはJSON上でも区別する),
+//     Status: ConfidenceStatus の一つ,
+//     ScoreKind: 値の種類(旧記録はnull。異種比較の禁止に使う),
+//     ModelRevision: モデル版(不明はnull),
+//     CalibrationDatasetId: 校正データID(校正していなければnull),
+//     CalibrationDomain: 校正の領域(無ければnull)
+//   ]
+//   補足: [追加フィールドは null の時に書き出さない。旧形式のJSONは同じ形で読める。]
+// }
 public sealed class TrainingMeasurement
 {
     public required double? Value { get; init; }
     public required string Status { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ScoreKind { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelRevision { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CalibrationDatasetId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CalibrationDomain { get; init; }
 }
 
 public sealed class TrainingQualityAssessment

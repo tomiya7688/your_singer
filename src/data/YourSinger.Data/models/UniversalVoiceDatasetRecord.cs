@@ -74,10 +74,16 @@ public sealed class UniversalVoiceSegment
     public double AsrConfidence { get; set; }
     // 信頼度の意味。measured=実測、uncalibrated=未校正、unavailable=算出不可、legacy_unknown=旧形式で判別不可
     public string AsrConfidenceStatus { get; set; } = ConfidenceStatus.LegacyUnknown;
+    // ASR信頼度の生スコアの種類(例: avg_logprob)。記録が無い旧形式は null で、指紋・比較では unknown とする。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AsrScoreKind { get; set; }
 
     public List<PhonemeTimingRecord> Phonemes { get; init; } = [];
     public double AlignmentConfidence { get; set; }
     public string AlignmentConfidenceStatus { get; set; } = ConfidenceStatus.LegacyUnknown;
+    // 音素境界の信頼度の生スコアの種類。記録が無い旧形式は null で、指紋・比較では unknown とする。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AlignmentScoreKind { get; set; }
     public string AlignmentMethod { get; set; } = "legacy-uniform-placeholder";
     public string? AlignmentWarning { get; set; }
     public AlignmentMeasurementReference? AlignmentMeasurement { get; set; }

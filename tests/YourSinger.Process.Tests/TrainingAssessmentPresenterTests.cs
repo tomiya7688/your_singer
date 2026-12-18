@@ -75,7 +75,7 @@ public sealed class TrainingAssessmentPresenterTests
         Assert.Contains("品質 未校正", TrainingAssessmentPresenter.Describe(Item("u", "eligible", 0.7, ConfidenceStatus.Uncalibrated, 1)));
         var low = TrainingAssessmentPresenter.Describe(Item("b", "eligible", 0.2, ConfidenceStatus.Measured, 0.4, "rare_phoneme"));
         Assert.Contains("低品質だが採用", low);
-        Assert.Contains("品質 20%", low);
+        Assert.Contains("品質 スコア 0.20", low);
         Assert.Contains("重み 0.40", low);
         Assert.Contains("理由: 珍しい音素を含む", low);
     }
@@ -89,7 +89,7 @@ public sealed class TrainingAssessmentPresenterTests
         Assert.Equal(new TrainingAssessmentCounts("singing", 0, 1, 0, 0), counts);
         var line = TrainingAssessmentPresenter.Describe(item);
         Assert.Contains("低品質だが採用", line);
-        Assert.Contains("有用度 95%", line);
+        Assert.Contains("有用度 スコア 0.95", line);
         Assert.Contains("重み 0.70", line);
         Assert.DoesNotContain("除外", line);
     }
@@ -102,7 +102,7 @@ public sealed class TrainingAssessmentPresenterTests
         var uncalibrated = Item("u", "eligible", 0.05, ConfidenceStatus.Uncalibrated, 1.0);
         var counts = TrainingAssessmentPresenter.Count(Record(measuredZero, uncalibrated));
         Assert.Equal(new TrainingAssessmentCounts("singing", 1, 1, 0, 0), counts);
-        Assert.Contains("品質 0%", TrainingAssessmentPresenter.Describe(measuredZero));
+        Assert.Contains("品質 スコア 0.00", TrainingAssessmentPresenter.Describe(measuredZero));
         var line = TrainingAssessmentPresenter.Describe(uncalibrated);
         Assert.Contains(": 採用 /", line);
         Assert.Contains("品質 未校正", line);
