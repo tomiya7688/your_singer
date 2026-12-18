@@ -193,7 +193,14 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
     }
 
     [Fact]
-    public async Task DiffSingerTrainer_SendsThePlanAndRecordsTheVerification()
+    public async Task DiffSingerTrainer_SendsThePlanAndRecordsTheVerification() =>
+        await RunDiffSingerTrainer(echoConfig: true);
+
+    [Fact]
+    public async Task DiffSingerTrainer_RejectsAReportWhoseConfigHashDiffers() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RunDiffSingerTrainer(echoConfig: false));
+
+    private async Task RunDiffSingerTrainer(bool echoConfig)
     {
         using var project = new TestProject();
         var output = Path.Combine(project.Workspace.RootPath, "training", "diffsinger", "job-1", "trainer");
@@ -208,7 +215,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             report=dict(schema_version='2',job_id='job-1',resolved_mode='from_scratch',observed_mode='from_scratch',seed=7,trainer_exit_code=0,
                         initialization_observed=dict(type='random_initialization',components=[]),initialization_evidence='staged_before_launch',
                         artifacts=[dict(kind='checkpoint',path='checkpoints/job-1/model_ckpt_steps_1.ckpt',sha256='{{sha}}')])
-            print(json.dumps(dict(request_id=request['request_id'],status='ok',result=dict(log_path='x.log',run_report=report))))
+            print(json.dumps(dict(request_id=request['request_id'],status='ok',result=dict(log_path='x.log',config_sha256=payload['expected_config_sha256'] if {{echoConfig}} else 'bad',run_report=report))))
             """;
         var python = Environment.GetEnvironmentVariable("YOURSINGER_TEST_PYTHON") ?? "python";
         var service = new YourSinger.Process.Processing.Singing.DiffSingerTrainerService(
@@ -223,7 +230,9 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             Seed = 7,
             ResolvedPlan = job.ResolvedPlan
         };
-        await service.TrainAsync(project.Workspace, typed, "config.yaml", TestProject.Token);
+        var configPath = Path.Combine(project.Workspace.RootPath, "config.yaml");
+        File.WriteAllText(configPath, "use_energy_embed: false\n");
+        await service.TrainAsync(project.Workspace, typed, configPath, TestProject.Token);
         Assert.Equal(TrainingRunVerificationStatus.Unverified, typed.RunVerification!.Status);
     }
 

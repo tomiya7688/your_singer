@@ -230,4 +230,5 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 - 各stageの `OptionsHash` は、この正規化済み設定差分のSHA-256から作ります。Recipe IDや質感hashだけの差では変わりません。`classic_synthetic` と `expressive_complex` では設定内容が異なるため hash も異なります。
 - 表現教師（breathiness/energy/tension/voicing）が無いのに対応する `use_*_embed=true` は作らず、`BlockingReasons` に不足を返します。未登録のMod質感は `natural` に置き換えず、明示登録を要求します。
 - workerは `expected_config_sha256` を受け取ると実configファイルのSHA-256を照合し、不一致なら失敗します。run報告の `config_sha256` に実ファイルのhashを記録します。
-- 未対応: Duration/Variance/Vocoderの能力不足の個別返却、C#側からの `expected_config_sha256` の自動算出と実configファイル生成は後続です。
+- C#の`DiffSingerTrainerService.TrainAsync`は、Trainerへ渡す実configのSHA-256を起動前に計算して必ず`expected_config_sha256`で渡し、結果の`config_sha256`が一致しなければ失敗します。
+- 未対応: Duration/Variance/Vocoderの能力不足の個別返却と、質感からの実config生成（現状はbinarizeが作ったconfigのhashを固定）は後続です。
