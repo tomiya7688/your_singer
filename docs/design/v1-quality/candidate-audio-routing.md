@@ -119,7 +119,7 @@ Source (immutable)
 
 ここからルールと校正済み指標で用途別選択。スコア統合の係数は「高品質に見える」だけで採用せず、`quality-gates.md` のgold setを使って固定する。
 
-**実装状況（Q04・#121）**: 用途別の選択は `candidate_selection.py` で実装しました（採用条件の版 `q04-provisional-1`）。閾値と重みは暫定値で、gold set による校正は未実施です。詳細は [実装パケット](../packets/accuracy-q00-q12.md) の #121 節を参照してください。
+**実装状況（Q04・#121）**: 用途別の選択は `candidate_selection.py` で実装しました（採用条件の版 `q04-provisional-1`）。閾値と重みは暫定値で、gold set による校正は未実施です。候補ごとの判定（`candidate_verdicts`: adopt・review・alternative・exclude と `reason_codes`）と、閾値の上書き（`thresholds`、既定値は `DEFAULT_THRESHOLDS`）を追加しました。詳細は [実装パケット](../packets/accuracy-q00-q12.md) の #121 節を参照してください。
 
 ## 6. 誤判定・劣化への対策
 

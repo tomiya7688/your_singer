@@ -277,5 +277,120 @@ class CandidateSelectionTests(unittest.TestCase):
         self.assertEqual(result["excluded"]["raw-0"], "invalid:unreadable_wav")
 
 
+# {
+#   責務: [CandidateVerdictTests: 候補ごとの採用・要確認・代替・除外と理由コード、閾値の分離を合成データで確認する]
+#   処理: [1: 勝者・代替・除外・比較待ちの候補別判定を確認する 2: 閾値の上書きと不正値の拒否を確認する 3: 既存キーが残ることを確認する]
+# }
+class CandidateVerdictTests(unittest.TestCase):
+    # {
+    #   責務: [test_each_candidate_gets_verdict_and_reason_codes: 候補ごとに判定と理由コードが付くことを確認する]
+    #   処理: [1: 勝者・次点・声の消失候補を含む用途判定を作る 2: adopt・alternative・exclude と理由コードを確認する]
+    #   戻り値: []
+    # }
+    def test_each_candidate_gets_verdict_and_reason_codes(self):
+        raw = candidate("raw-0", speech_preservation=0.9, music_residual=0.5, artifact=0.1)
+        sep = candidate("sep-A", speech_preservation=0.6, music_residual=0.1, artifact=0.4)
+        lost = candidate("sep-B", speech_preservation=0.2, music_residual=0.0, artifact=0.0)
+        result = select_for_task("asr", [raw, sep, lost], CALIBRATED)
+        verdicts = result["candidate_verdicts"]
+        self.assertEqual(verdicts["raw-0"]["verdict"], "adopt")
+        self.assertEqual(verdicts["raw-0"]["reason_codes"], ["highest_score"])
+        self.assertEqual(verdicts["sep-A"]["verdict"], "alternative")
+        self.assertEqual(verdicts["sep-B"]["verdict"], "exclude")
+        self.assertEqual(verdicts["sep-B"]["reason_codes"], ["invalid:speech_loss"])
+        self.assertEqual(list(verdicts), ["raw-0", "sep-A", "sep-B"])
+
+    # {
+    #   責務: [test_unmeasured_candidate_is_excluded_not_adopted: 測定欠損の候補が0扱いで採用されないことを確認する]
+    #   処理: [1: 伴奏残存を欠損にした候補を作る 2: exclude と unmeasured の理由コードを確認する]
+    #   戻り値: []
+    # }
+    def test_unmeasured_candidate_is_excluded_not_adopted(self):
+        measured = candidate("raw-0", speech_preservation=0.9, music_residual=0.5, artifact=0.1)
+        missing = candidate("sep-A", speech_preservation=0.95, artifact=0.0, music_residual=None)
+        result = select_for_task("asr", [measured, missing], CALIBRATED)
+        self.assertEqual(
+            result["candidate_verdicts"]["sep-A"],
+            {
+                "verdict": "exclude",
+                "reason_codes": ["unmeasured:music_residual"],
+            },
+        )
+        self.assertEqual(result["candidate_verdicts"]["raw-0"]["verdict"], "review")
+        self.assertIn(
+            "unmeasured_candidates_remain", result["candidate_verdicts"]["raw-0"]["reason_codes"]
+        )
+
+    # {
+    #   責務: [test_pending_comparison_marks_valid_candidates_as_review: 比較待ちでは有効候補が要確認になることを確認する]
+    #   処理: [1: 僅差の2候補を作る 2: 両方が review になり理由が残ることを確認する]
+    #   戻り値: []
+    # }
+    def test_pending_comparison_marks_valid_candidates_as_review(self):
+        first = candidate("raw-0", speech_preservation=0.9, music_residual=0.5, artifact=0.1)
+        second = candidate("sep-A", speech_preservation=0.9, music_residual=0.5, artifact=0.12)
+        result = select_for_task("f0", [first, second], CALIBRATED)
+        self.assertEqual(result["decision"], "needs_comparison")
+        for cid in ("raw-0", "sep-A"):
+            self.assertEqual(result["candidate_verdicts"][cid]["verdict"], "review")
+            self.assertIn("score_margin_small", result["candidate_verdicts"][cid]["reason_codes"])
+
+    # {
+    #   責務: [test_unknown_decision_excludes_every_candidate: 比較可能な候補が無い場合に全候補が除外になることを確認する]
+    #   処理: [1: 無効な候補だけを用意する 2: 全候補が exclude になり採用候補が無いことを確認する]
+    #   戻り値: []
+    # }
+    def test_unknown_decision_excludes_every_candidate(self):
+        broken = candidate("raw-0", status="invalid", speech_preservation=1.0)
+        broken["invalid_reason"] = "unreadable_wav"
+        result = select_for_task("asr", [broken], CALIBRATED)
+        self.assertEqual(result["decision"], "unknown")
+        self.assertEqual(
+            result["candidate_verdicts"],
+            {"raw-0": {"verdict": "exclude", "reason_codes": ["invalid:unreadable_wav"]}},
+        )
+
+    # {
+    #   責務: [test_thresholds_are_injectable_and_recorded: 閾値を上書きでき、使った値が結果に残ることを確認する]
+    #   処理: [1: 声の下限を既定より低く上書きする 2: 候補が採用可能になり thresholds に値が残ることを確認する 3: 既定値の結果は変わらないことを確認する]
+    #   戻り値: []
+    # }
+    def test_thresholds_are_injectable_and_recorded(self):
+        weak = candidate("raw-0", speech_preservation=0.4, music_residual=0.1, artifact=0.1)
+        default = select_for_task("f0", [weak], CALIBRATED)
+        self.assertEqual(default["decision"], "unknown")
+        relaxed = select_for_task("f0", [weak], CALIBRATED, {"speech_loss_floor": 0.3})
+        self.assertEqual(relaxed["decision"], "supported")
+        self.assertEqual(relaxed["thresholds"]["speech_loss_floor"], 0.3)
+        self.assertEqual(relaxed["thresholds"]["score_margin"], 0.05)
+        self.assertEqual(relaxed["rule_version"], SELECTION_RULE_VERSION)
+
+    # {
+    #   責務: [test_invalid_threshold_values_are_rejected: 未知の閾値・負の値・真偽値を拒否することを確認する]
+    #   処理: [1: 未知のキー、負の値、bool を与える 2: ValueError になることを確認する]
+    #   戻り値: []
+    # }
+    def test_invalid_threshold_values_are_rejected(self):
+        raw = candidate("raw-0", speech_preservation=0.9, music_residual=0.1, artifact=0.1)
+        for bad in ({"unknown": 0.1}, {"score_margin": -0.1}, {"primary_gap": True}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                select_for_task("asr", [raw], CALIBRATED, bad)
+
+    # {
+    #   責務: [test_source_selection_passes_thresholds_and_verdicts: 元素材単位の選択でも閾値と候補判定が各用途に渡ることを確認する]
+    #   処理: [1: 閾値を上書きして元素材単位で選ぶ 2: 各用途の thresholds と candidate_verdicts が含まれることを確認する]
+    #   戻り値: []
+    # }
+    def test_source_selection_passes_thresholds_and_verdicts(self):
+        raw = candidate("raw-0", speech_preservation=0.9, music_residual=0.1, artifact=0.1)
+        result = select_for_source(
+            "source-1", [raw], CALIBRATED, ("asr", "f0"), {"primary_gap": 0.2}
+        )
+        for task in ("asr", "f0"):
+            decision = result["task_decisions"][task]
+            self.assertEqual(decision["thresholds"]["primary_gap"], 0.2)
+            self.assertEqual(decision["candidate_verdicts"]["raw-0"]["verdict"], "adopt")
+
+
 if __name__ == "__main__":
     unittest.main()
