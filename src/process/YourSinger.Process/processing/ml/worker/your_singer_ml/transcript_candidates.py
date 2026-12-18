@@ -205,11 +205,45 @@ def collect_candidates(
 
 
 # {
-#   "責務": {"_units_match_phonemes": "ASR単語の音素をつないだ結果が候補全体の音素列と一致するかを調べる"},
+#   "責務": {"_alignment_status": "ASR単語の音素をつないだ結果が候補全体の音素列と一致するかを、成功か失敗の理由付きで調べる"},
 #   "処理": [
-#     "長さ0の単語を除き、各単語の文字列を音素化する",
-#     "音素をつないだ列が全体の音素列と一致するかを返す"
+#     "時刻の長さが0以下の単語を除く",
+#     "有効な単語が無い・音素列が空なら、その理由を付けて失敗とする",
+#     "各単語の文字列を音素化してつなぎ、全体の音素列と比べる"
 #   ],
+#   "引数": {
+#     "units": "ASR単語と時刻の一覧",
+#     "phonemes": "候補全体の音素列",
+#     "phonemize": "文字列を音素列へ変換する関数"
+#   },
+#   "戻り値": {"status": "aligned・failedのいずれか", "reason": "成功はaligned、失敗は no_units・no_valid_units・no_phonemes・phoneme_mismatchのいずれか"},
+#   "補足": ["音素化の例外は握りつぶさず呼出元へ送る。"]
+# }
+def _alignment_status(
+    units: list[dict], phonemes: list[str], phonemize: Callable[[str], list[str]]
+) -> tuple[str, str]:
+    if not units:
+        return "failed", "no_units"
+    valid = [
+        unit
+        for unit in units
+        if float(unit.get("end_sec", 0.0)) > float(unit.get("start_sec", 0.0))
+    ]
+    if not valid:
+        return "failed", "no_valid_units"
+    if not phonemes:
+        return "failed", "no_phonemes"
+    joined: list[str] = []
+    for unit in valid:
+        joined.extend(phonemize(normalize_japanese_text(str(unit.get("text", "")))))
+    if joined != phonemes:
+        return "failed", "phoneme_mismatch"
+    return "aligned", "aligned"
+
+
+# {
+#   "責務": {"_units_match_phonemes": "ASR単語の音素が候補全体の音素列と一致するかを真偽で返す"},
+#   "処理": ["_alignment_statusの結果が成功かどうかを返す"],
 #   "引数": {
 #     "units": "ASR単語と時刻の一覧",
 #     "phonemes": "候補全体の音素列",
@@ -220,17 +254,8 @@ def collect_candidates(
 def _units_match_phonemes(
     units: list[dict], phonemes: list[str], phonemize: Callable[[str], list[str]]
 ) -> bool:
-    valid = [
-        unit
-        for unit in units
-        if float(unit.get("end_sec", 0.0)) > float(unit.get("start_sec", 0.0))
-    ]
-    if not valid or not phonemes:
-        return False
-    joined: list[str] = []
-    for unit in valid:
-        joined.extend(phonemize(normalize_japanese_text(str(unit.get("text", "")))))
-    return joined == phonemes
+    status, _ = _alignment_status(units, phonemes, phonemize)
+    return status == "aligned"
 
 
 # {
@@ -259,13 +284,14 @@ def _phoneme_difference(selected: list[str], other: list[str]) -> list[dict]:
 #   "処理": [
 #     "空文字の候補と同一candidate_idの重複を除く",
 #     "正規化文字列を音素化し、同じ音素列の候補を1グループにまとめる",
-#     "グループごとに票数（方式と版の組の数）と単語整合の有無を記録する"
+#     "グループごとに票数（方式と版の組の数）と単語整合の有無を記録する",
+#     "候補ごとに音素整合の成功・失敗と理由を記録する"
 #   ],
 #   "引数": {
 #     "candidates": "文字起こし候補",
 #     "phonemize": "文字列を音素列へ変換する関数"
 #   },
-#   "戻り値": {"groups": "音素・候補・票数・整合の有無を持つグループの一覧"},
+#   "戻り値": {"groups": "音素・候補・票数・整合の有無・候補ごとの整合結果を持つグループの一覧"},
 #   "補足": ["単語整合は同じASRの時刻から作られるため、票数には加えない。"]
 # }
 def _group_by_reading(
@@ -291,12 +317,24 @@ def _group_by_reading(
                 "candidates": [],
                 "backends": set(),
                 "alignment_supported": False,
+                "candidate_alignments": [],
             },
         )
         group["candidates"].append(candidate)
         group["backends"].add((candidate.model_id, candidate.model_revision))
-        if _units_match_phonemes(candidate.alignment_units, phones, phonemize):
+        status, reason = _alignment_status(candidate.alignment_units, phones, phonemize)
+        if status == "aligned":
             group["alignment_supported"] = True
+        group["candidate_alignments"].append(
+            {
+                "candidate_id": candidate.candidate_id,
+                "source_kind": candidate.source_kind,
+                "model_id": candidate.model_id,
+                "alignment_status": status,
+                "alignment_reason": reason,
+                "selected": False,
+            }
+        )
     return list(groups.values())
 
 
@@ -326,7 +364,13 @@ def evaluate_candidates(
     groups = _group_by_reading(candidates, phonemize)
     if not groups:
         return _evaluation(
-            decision="unresolved", reasons=["no_text"], selected=None, votes=0, groups=[]
+            decision="unresolved",
+            reasons=["no_text"],
+            selected=None,
+            votes=0,
+            groups=[],
+            selection_reason="no_text",
+            candidate_alignments=[],
         )
 
     # 票数が多い順に並べ、同数なら単語整合のあるグループを先にする。
@@ -338,6 +382,7 @@ def evaluate_candidates(
     second_votes = len(groups[1]["backends"]) if len(groups) > 1 else 0
 
     reasons: list[str] = []
+    selection_reason = "candidates_disagree"
     if top["alignment_supported"]:
         reasons.append("alignment_supported")
     low_snr = any(
@@ -353,6 +398,7 @@ def evaluate_candidates(
             reasons.append("low_snr")
         decision = "agreed" if top_votes >= 2 and not low_snr else "needs_review"
         selected = top
+        selection_reason = "independent_backends_agree" if top_votes >= 2 else "single_backend"
     elif top_votes >= 2 and top_votes > second_votes:
         # 多数の独立方式が支持する候補だけを、確認が必要な候補として残す。
         reasons.extend(["candidates_disagree", "majority_backend_support"])
@@ -360,19 +406,33 @@ def evaluate_candidates(
             reasons.append("low_snr")
         decision = "needs_review"
         selected = top
+        selection_reason = "majority_backend_support"
     else:
         reasons.append("candidates_disagree")
         decision = "unresolved"
         selected = None
+        selection_reason = "no_majority"
 
     group_views = [_group_view(group, top) for group in groups]
     selected_candidate = min(top["candidates"], key=lambda c: c.candidate_id) if selected else None
+    # 選ばれた候補だけselectedを真にし、候補ごとの整合結果を候補ID順に並べる。
+    selected_id = selected_candidate.candidate_id if selected_candidate else None
+    alignments = sorted(
+        (
+            {**item, "selected": item["candidate_id"] == selected_id}
+            for group in groups
+            for item in group["candidate_alignments"]
+        ),
+        key=lambda item: item["candidate_id"],
+    )
     return _evaluation(
         decision=decision,
         reasons=reasons,
         selected=selected_candidate,
         votes=top_votes,
         groups=group_views,
+        selection_reason=selection_reason,
+        candidate_alignments=alignments,
     )
 
 
@@ -413,20 +473,30 @@ def _group_view(group: dict, top: dict) -> dict:
 #     "reasons": "理由の一覧",
 #     "selected": "選ばれた候補。無ければNone",
 #     "votes": "票数",
-#     "groups": "グループ表示の一覧"
+#     "groups": "グループ表示の一覧",
+#     "selection_reason": "選択理由の短い識別子（例: majority_backend_support・no_majority）",
+#     "candidate_alignments": "候補ごとの音素整合の成否と理由の一覧"
 #   },
 #   "戻り値": {"result": "評価結果の辞書"}
 # }
 def _evaluation(
-    decision: str, reasons: list[str], selected, votes: int, groups: list[dict]
+    decision: str,
+    reasons: list[str],
+    selected,
+    votes: int,
+    groups: list[dict],
+    selection_reason: str,
+    candidate_alignments: list[dict],
 ) -> dict:
     return {
         "decision": decision,
         "reasons": reasons,
         "selected_candidate_id": selected.candidate_id if selected else None,
         "selected_text": selected.text if selected else None,
+        "selection_reason": selection_reason,
         "independent_votes": votes,
         "groups": groups,
+        "candidate_alignments": candidate_alignments,
         "accuracy": {"status": "not_measured"},
         "usable_for": {
             "voice_features": True,
