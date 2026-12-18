@@ -22,6 +22,36 @@ public sealed class SegmentContentClassification
     public double SpeechScore { get; set; }
     public double SingingScore { get; set; }
     public bool UserOverridden { get; set; }
+
+    // 区間内の混在検出と多特徴候補の結果。旧JSONでは null。ContentType は書き換えない。
+    public MixedContentDetection? MixedDetection { get; set; }
+}
+
+public sealed class MixedContentDetection
+{
+    public int SchemaVersion { get; init; } = 1;
+    public string Status { get; init; } = "unavailable";
+    // speech / singing / ambiguous / mixed。mixed は SegmentContentType に無いため文字列で保持する。
+    public string ReconciledType { get; init; } = "ambiguous";
+    public string ScoreKind { get; init; } = "";
+    public List<string> Reasons { get; init; } = [];
+    public List<MixedContentRegion> Regions { get; init; } = [];
+    public List<MixedContentCandidate> Candidates { get; init; } = [];
+}
+
+public sealed class MixedContentRegion
+{
+    public double StartSec { get; init; }
+    public double EndSec { get; init; }
+    public string Kind { get; init; } = "";
+    public List<string> Transitions { get; init; } = [];
+}
+
+public sealed class MixedContentCandidate
+{
+    public string Label { get; init; } = "";
+    public double Score { get; init; }
+    public string ScoreKind { get; init; } = "";
 }
 
 public sealed class ContentClassificationOverride

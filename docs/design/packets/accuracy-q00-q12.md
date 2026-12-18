@@ -190,6 +190,7 @@
 - 試験: 合成信号の単体テスト `tests/worker/test_window_classifier.py`、前処理への接続 `tests/worker/test_preprocessing_routing.py`(持続音は singing、雑音は ambiguous)、C#の読込 `AudioCandidateManifestBuilderTests`。実素材での確認は未実施です。
 - 未実装: 独立系統の音響分類器と追加特徴(`score_kind`)、`mixed` 区分(MC→歌唱の途中変化、ラップ、息声、短歌唱)、既存 `content_classification.py` との比較と接続、`ContentClassificationRecord.cs` への接続、ユーザーoverrideによる後段だけの再処理、分類の結果による分岐。
 - 未実施: gold setでの speech⇔singing の誤投入率、MC＋歌唱・短歌唱・ラップ・BGM付きMC・window境界の実素材試験。
+- 追加実装(Q06): `mixed_content.py` が F0・有声列の多特徴候補(`multi_feature_candidates`、score_kind=`multi_feature_v1`)、窓ラベル列からの混在・短歌唱の検出(`detect_mixed_regions`)、baseline・override との照合(`reconcile_candidates`)を持ちます。合成特徴の単体テスト `tests/worker/test_mixed_content.py` のみ。`content_classification.py` と `ContentClassificationRecord.cs` への接続、実素材・gold setは未実施で、閾値は暫定です。
 - 閾値: 窓長1.0秒・移動0.5秒と各判定閾値(`window_classifier.py` の定数)は暫定で、未校正です。根拠は正本に無く、D-23 に従い Baseline 後に校正します。
 
 ### #124 Q07 文字起こしの複数候補と音素整合を保存・選択する
