@@ -92,3 +92,18 @@ F0の最適経路は **短い時間範囲単位で動的に選択できる**。�
 7. 実OpenUtau歌声のF0/発音への効果を確認し、退行する場合は旧候補へ戻せるようにする。
 
 テストする失敗: 220Hzと440Hz、零音声、裏声、低音域、音域跳躍、BGM強いフレーズ、残響、話者の重なり、語尾伸長、無声化母音、促音、前処理による音声時間ずれ。誤差しきい値は `quality-gates.md` の手動正解付き評価から決める。
+
+## 7. 実装状況（Issue #125: 複数推定器とオクターブ誤り検出）
+
+要約: 自己相関とYINの2推定器を同じ10ミリ秒格子で求め、一致したフレームだけ採用し、F0 recordへ由来を追加で保存します。RMVPEは未導入です。
+
+- API（`your_singer_ml/f0_octave.py`）: `estimate_yin_pitch`、`estimate_frame_series`、`classify_octave_relation`、`judge_frames`、`summarize_relations`、`score_against_reference`、`default_estimators`、`annotate_f0_records`。
+- F0 recordへの追加キー（既存の `time_sec`・`value`・`confidence` は変えません）: `candidates_hz`、`octave_relation`、`octave_reason`、`adopted_hz`、`interpolated_hz`、`score_kind`。`score_kind` は `estimator_agreement` で、基準F0に対する正解率ではありません。
+- 区間の保存: `extract_universal_features` の戻り値へ `f0_provenance`（推定器の状態、`adopted_segments`、`unresolved_segments`、関係ごとの件数）を追加しました。
+- 補完: 一致区間に挟まれた短い欠損（既定3フレーム以内）で、両端差が300セント以内、無声を含まない場合だけ、セント空間の線形補間を `interpolated_hz` に保存します。元の `value` は残します。2推定器の平均で中間音高は作りません。
+- 推定器が利用不可（モデル未導入など）の場合は理由を記録し、採用なしとして続行します。
+- テスト: `PYTHONPATH=$PWD/src/process/YourSinger.Process/processing/ml/worker python3 -m unittest tests.worker.test_f0_octave`（合成音のみ。オクターブ差、無音、裏声、音域跳躍、雑音、サンプルレート変更、モデル未導入、補完上限）。
+
+未実施:
+- RMVPE: 実モデル資源とライセンスの確認は未実施です。導入していません。
+- 実音源・正解付きデータでのRPA・オクターブ誤り率の測定は未実施です。
