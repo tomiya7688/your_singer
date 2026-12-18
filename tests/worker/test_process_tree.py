@@ -88,6 +88,22 @@ class ProcessTreeTests(unittest.TestCase):
             self.assertEqual(record, dict(kind="timeout", message="理由"))
             self.assertFalse((Path(directory) / "out" / "result.json").exists())
 
+    # {
+    #   責務: [test_timeout_stops_a_sleeping_trainer_without_children: 子を起動しない眠るだけのTrainerが、タイムアウトで停止することを確認する]
+    # }
+    def test_timeout_stops_a_sleeping_trainer_without_children(self):
+        sleeping_trainer = (
+            "import os,sys,time;open(sys.argv[1],'w').write(str(os.getpid()));time.sleep(60)"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            pid_file = Path(directory) / "trainer.pid"
+            with self.assertRaises(TimeoutError):
+                process_tree.run_reclaiming(
+                    [sys.executable, "-c", sleeping_trainer, str(pid_file)], timeout=2
+                )
+            trainer = int(pid_file.read_text())
+            self.assertTrue(wait_until_dead(trainer), "タイムアウト後に眠るTrainerが残っています")
+
 
 # 作業者(worker)の代わりに Trainer 相当を起動する補助プログラム。Trainer は孫(sleep相当)を起動し、
 # 自分・孫のPIDを書き出してから待ち続ける。作業者は run_reclaiming の戻りを待つだけで、外からSIGINT/SIGKILLされる。
@@ -99,6 +115,12 @@ TRAINER_WITH_GRANDCHILD = (
     "import os,subprocess,sys,time;"
     "c=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);"
     "open(sys.argv[1],'w').write(f'{os.getpid()} {c.pid}');time.sleep(60)"
+)
+# SIGTERMを例外(SystemExit)へ変換して作業者を終了させる補助プログラム。停止要求を取消と同じ経路で回収できるかを確認する。
+WORKER_HELPER_SIGTERM_AS_EXIT = (
+    "import signal,sys;signal.signal(signal.SIGTERM,lambda *a:sys.exit(143));"
+    "from your_singer_ml import process_tree as pt;"
+    "pt.run_reclaiming([sys.executable,'-c',sys.argv[2],sys.argv[1]],timeout=None)"
 )
 
 
@@ -115,10 +137,18 @@ def wait_until_dead(pid: int, seconds: float = 5) -> bool:
 # }
 @unittest.skipIf(sys.platform == "win32", "Windowsの停止方式はこの環境では未検証(Linuxのみ実行)")
 class WorkerAbnormalExitTests(unittest.TestCase):
-    def start_worker(self, directory: str) -> tuple[subprocess.Popen, Path]:
+    # {
+    #   責務: [start_worker: 作業者補助プログラムを起動し、Trainerと孫のPIDが書かれるまで待つ]
+    #   引数: [directory: PIDファイルを置く一時ディレクトリ, helper: 作業者の起動コード(省略時は WORKER_HELPER)]
+    #   戻り値: [(作業者のPopen, PIDファイルのPath)]
+    #   エラー: [10秒以内にPIDが書かれなければ失敗として報告する]
+    # }
+    def start_worker(
+        self, directory: str, helper: str = WORKER_HELPER
+    ) -> tuple[subprocess.Popen, Path]:
         pid_file = Path(directory) / "tree.pid"
         worker = subprocess.Popen(
-            [sys.executable, "-c", WORKER_HELPER, str(pid_file), TRAINER_WITH_GRANDCHILD]
+            [sys.executable, "-c", helper, str(pid_file), TRAINER_WITH_GRANDCHILD]
         )
         deadline = time.monotonic() + 10
         while not pid_file.is_file() and time.monotonic() < deadline:
@@ -146,6 +176,33 @@ class WorkerAbnormalExitTests(unittest.TestCase):
             worker.wait(timeout=20)
             self.assertTrue(wait_until_dead(trainer), "作業者の異常終了後にTrainerが残っています")
             # 注意: 孫は Trainer 側の責務であり、作業者の強制終了では回収できない場合がある(既知の制約)。
+            if alive(grandchild):
+                os.kill(grandchild, signal.SIGKILL)
+
+    # {
+    #   責務: [test_sigterm_as_cancellation_reclaims_the_trainer_and_its_grandchild: 停止要求(SIGTERM)を取消として扱う作業者が、Trainerと孫の両方を回収することを確認する]
+    # }
+    def test_sigterm_as_cancellation_reclaims_the_trainer_and_its_grandchild(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, pid_file = self.start_worker(directory, WORKER_HELPER_SIGTERM_AS_EXIT)
+            trainer, grandchild = (int(x) for x in pid_file.read_text().split())
+            worker.send_signal(signal.SIGTERM)
+            worker.wait(timeout=20)
+            self.assertNotEqual(worker.returncode, 0)
+            self.assertTrue(wait_until_dead(trainer), "SIGTERM後にTrainerが残っています")
+            self.assertTrue(wait_until_dead(grandchild), "SIGTERM後に孫プロセスが残っています")
+
+    # {
+    #   責務: [test_raw_sigterm_to_worker_reclaims_the_trainer: SIGTERMを処理しない作業者が既定動作で終了したとき、Trainer(直接の子)が親死亡シグナルで回収されることを確認する]
+    #   補足: [既知の制約: 既定動作では終了処理が走らないため、孫は回収されない場合がある(作業者のSIGTERM処理が必要)。孫の確認は行わず、残れば後始末する]
+    # }
+    def test_raw_sigterm_to_worker_reclaims_the_trainer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker, pid_file = self.start_worker(directory)
+            trainer, grandchild = (int(x) for x in pid_file.read_text().split())
+            worker.send_signal(signal.SIGTERM)
+            worker.wait(timeout=20)
+            self.assertTrue(wait_until_dead(trainer), "既定のSIGTERM終了後にTrainerが残っています")
             if alive(grandchild):
                 os.kill(grandchild, signal.SIGKILL)
 
