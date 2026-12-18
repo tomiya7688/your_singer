@@ -146,3 +146,99 @@ def measurement_reuse_status(record: dict, audio_sha256: str, phonemes: list[str
     if record.get("phoneme_sha256") != phoneme_sequence_sha256(phonemes):
         return "stale_phonemes"
     return "reusable"
+
+
+# {
+#   責務: [evaluate_lyric_alignment: MFA結果の音素列が歌詞由来の期待音素列と一致するかを判定し、不一致を未校正として記録する]
+#   処理: [1: 形式が壊れていればinvalid_format 2: 日本語MFAへ対応できない音素があればunsupported_phoneme 3: 有声音素列が一致しなければlyric_mismatch 4: 一致すればmatched 5: 信頼度は常に未校正のNoneとする]
+#   引数: [document: MFA JSON, phonemes: 歌詞由来の内部音素列, duration_sec: 音声長]
+#   戻り値: [record: lyric_status、confidence(None)、confidence_status(uncalibrated)、phoneme_sha256、duration_teacher_usable(matchedかつ時刻検査が全てokの時だけTrue)]
+#   エラー: [なし(失敗はすべてlyric_statusで返し、例外にしない)]
+#   補足: [歌詞不一致のMFA境界は歌唱duration教師へ投入しない。MFAの0は実測0ではないためNoneで返す]
+# }
+def evaluate_lyric_alignment(document: dict, phonemes: list[str], duration_sec: float) -> dict:
+    checks = build_verification_checks(document, phonemes, duration_sec)
+    try:
+        MfaPronunciation.encode(phonemes)
+        supported = True
+    except ValueError:
+        supported = False
+    if checks["phoneme_sequence"] == "invalid":
+        lyric_status = "invalid_format"
+    elif not supported:
+        lyric_status = "unsupported_phoneme"
+    elif checks["phoneme_sequence"] == "mismatch":
+        lyric_status = "lyric_mismatch"
+    else:
+        lyric_status = "matched"
+    timing_ok = all(checks[name] == "ok" for name in ("monotonic", "time_range", "overlap"))
+    return {
+        "lyric_status": lyric_status,
+        "confidence": None,
+        "confidence_status": "uncalibrated",
+        "phoneme_sha256": phoneme_sequence_sha256(list(phonemes)),
+        "duration_teacher_usable": lyric_status == "matched" and timing_ok,
+    }
+
+
+# {
+#   責務: [evaluate_boundary_candidates: 候補の音素境界を構造検査し、既存の手動正解測定があれば誤差を比べる]
+#   処理: [1: 各候補の音素並び・開始終了・単調性・範囲・重なりを検査する 2: 検査に通った候補だけ手動正解との誤差を求める 3: 参照が無い候補は誤差を未計測とする]
+#   引数: [candidates: 候補名から音素区間リスト(phoneme, start_sec, end_secを持つ)への対応, phonemes: 歌詞由来の内部音素列, duration_sec: 音声長, reference: 既存の手動正解区間リスト、無ければNone]
+#   戻り値: [results: 候補名ごとのstatus(valid/invalid)、reasons(違反の一覧)、error(誤差の結果、無効候補はNone)]
+#   エラー: [なし(不正な候補は例外にせずinvalidとして返す)]
+#   補足: [音声との一致はこの関数では測らないためverified_against_audioは常にFalseとする。構造検査に通ることは正しさの証明にしない]
+# }
+def evaluate_boundary_candidates(
+    candidates: dict[str, list[dict]],
+    phonemes: list[str],
+    duration_sec: float,
+    reference: list[dict] | None,
+) -> dict:
+    results = {}
+    for name, timings in candidates.items():
+        reasons = _candidate_violations(timings, phonemes, duration_sec)
+        valid = not reasons
+        error = None
+        if valid:
+            error = evaluate_boundary_error(timings, reference)
+        results[name] = {
+            "status": "valid" if valid else "invalid",
+            "reasons": reasons,
+            "error": error,
+            "verified_against_audio": False,
+        }
+    return results
+
+
+# {
+#   責務: [_candidate_violations: 候補音素境界の違反を種類ごとに一覧する]
+#   引数: [timings: 候補の音素区間リスト, phonemes: 歌詞由来の内部音素列, duration_sec: 音声長]
+#   戻り値: [reasons: 違反名の一覧、違反が無ければ空リスト]
+# }
+def _candidate_violations(
+    timings: list[dict], phonemes: list[str], duration_sec: float
+) -> list[str]:
+    try:
+        spans = [
+            (str(item["phoneme"]), float(item["start_sec"]), float(item["end_sec"]))
+            for item in timings
+        ]
+    except (KeyError, TypeError, ValueError):
+        return ["invalid_format"]
+    if not math.isfinite(duration_sec) or duration_sec <= 0:
+        return ["invalid_duration"]
+    if any(not math.isfinite(start) or not math.isfinite(end) for _, start, end in spans):
+        return ["invalid_format"]
+    reasons = []
+    if [phone for phone, _, _ in spans] != list(phonemes):
+        reasons.append("phoneme_sequence")
+    if any(end <= start for _, start, end in spans) or any(
+        spans[index][1] < spans[index - 1][1] for index in range(1, len(spans))
+    ):
+        reasons.append("monotonic")
+    if any(start < -1e-6 or end > duration_sec + 1e-6 for _, start, end in spans):
+        reasons.append("time_range")
+    if any(spans[index][1] < spans[index - 1][2] - 1e-6 for index in range(1, len(spans))):
+        reasons.append("overlap")
+    return reasons
