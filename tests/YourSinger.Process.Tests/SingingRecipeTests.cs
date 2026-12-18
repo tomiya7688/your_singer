@@ -145,8 +145,15 @@ public sealed class SingingRecipeTests
 
     private static TexturePresetRecord Preset(string id) => new()
     {
-        SchemaVersion = "1", PresetId = id, Version = "1.0.0", DisplayNameJa = id, DescriptionJa = id,
-        SupportedTargets = ["singing"], Traits = [], RequiredCapabilityTags = [], PreferredStrategyTags = []
+        SchemaVersion = "1",
+        PresetId = id,
+        Version = "1.0.0",
+        DisplayNameJa = id,
+        DescriptionJa = id,
+        SupportedTargets = ["singing"],
+        Traits = [],
+        RequiredCapabilityTags = [],
+        PreferredStrategyTags = []
     };
 
     [Fact]
