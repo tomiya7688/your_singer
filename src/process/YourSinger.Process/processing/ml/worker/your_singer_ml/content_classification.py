@@ -6,6 +6,8 @@ from array import array
 from pathlib import Path
 
 from .audio_features import _estimate_pitch as _shared_estimate_pitch
+from .mixed_content import detect_mixed_regions, multi_feature_candidates, reconcile_candidates
+from .window_classifier import MIN_SAMPLE_RATE, classify_windows
 
 # 分類で音高を採用する信頼度の下限。従来の分類側の有声判定と同じ値を保つ。
 _CLASSIFICATION_PITCH_CONFIDENCE = 0.55
@@ -41,6 +43,7 @@ def _classify_segment(segment_id: str, path: Path) -> dict:
 
     voiced_frames = 0
     pitch_values: list[float] = []
+    f0_track: list[float | None] = []
     energy_values: list[float] = []
     zero_crossing_values: list[float] = []
 
@@ -53,10 +56,12 @@ def _classify_segment(segment_id: str, path: Path) -> dict:
         energy_values.append(rms)
 
         if rms < 300.0:
+            f0_track.append(None)
             continue
 
         voiced_frames += 1
         pitch = _estimate_pitch(frame, sample_rate)
+        f0_track.append(pitch)
         if pitch is not None:
             pitch_values.append(pitch)
 
@@ -99,13 +104,45 @@ def _classify_segment(segment_id: str, path: Path) -> dict:
         content_type = "speech"
         confidence = _clamp(0.5 + abs(difference) * 0.8)
 
-    return _result(
+    result = _result(
         segment_id,
         content_type,
         confidence,
         speech_score,
         singing_score,
     )
+    result["mixed_detection"] = _mixed_detection(
+        result, samples, sample_rate, f0_track, hop_size / sample_rate
+    )
+    return result
+
+
+# {
+#   "責務": "_mixed_detection: 区間内の混在検出と多特徴候補をbaselineと照合し、追加キー用の辞書を作る",
+#   "処理": [
+#     "窓分類が使える(8000Hz以上)場合だけ混在区間を検出する",
+#     "F0列から多特徴候補を作り、baselineと照合する",
+#     "baselineのcontent_typeは書き換えず、reconciled_typeに結果を残す"
+#   ],
+#   "引数": ["baseline: 規則ベースの結果", "samples: PCM16", "sample_rate: Hz", "f0_track: フレームF0", "hop_sec: フレーム間隔"],
+#   "戻り値": ["status, reconciled_type, score_kind, regions, candidates, reasons を持つ辞書"],
+#   "エラー": ["なし。特徴を出せない場合はstatus=unavailableでbaselineを維持"]
+# }
+def _mixed_detection(baseline, samples, sample_rate, f0_track, hop_sec) -> dict:
+    regions = []
+    if sample_rate >= MIN_SAMPLE_RATE and len(samples) > 0:
+        regions = detect_mixed_regions(classify_windows(samples, sample_rate))
+    multi = multi_feature_candidates(f0_track, hop_sec) if hop_sec > 0 else None
+    reconciled = reconcile_candidates(baseline, multi, regions)
+    return {
+        "schema_version": 1,
+        "status": "ok" if multi and multi.get("candidates") else "unavailable",
+        "reconciled_type": reconciled["content_type"],
+        "score_kind": reconciled["score_kind"],
+        "reasons": reconciled["reasons"],
+        "regions": regions,
+        "candidates": (multi or {}).get("candidates", []),
+    }
 
 
 def _load_pcm16_mono(path: Path) -> tuple[int, array]:

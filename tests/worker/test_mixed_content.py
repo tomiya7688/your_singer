@@ -128,3 +128,43 @@ class MixedContentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# {
+#   "責務": "ClassifyContentConnectionTests: classify_contentが既存キーを保ち mixed_detection を追加することを確認する"
+# }
+class ClassifyContentConnectionTests(unittest.TestCase):
+    def test_result_has_mixed_detection_and_old_keys(self):
+        import math
+        import tempfile
+        import wave
+        from pathlib import Path
+
+        from your_singer_ml.content_classification import classify_content
+
+        rate = 16000
+        pcm = b"".join(
+            int(8000 * math.sin(2 * math.pi * 220 * i / rate)).to_bytes(2, "little", signed=True)
+            for i in range(rate * 2)
+        )
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "a.wav"
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(rate)
+                w.writeframes(pcm)
+            out = classify_content(
+                {"stage_version": "v", "segments": [{"segment_id": "s", "audio_path": str(path)}]}
+            )
+        item = out["classifications"][0]
+        for key in (
+            "content_type",
+            "confidence",
+            "speech_score",
+            "singing_score",
+            "user_overridden",
+        ):
+            self.assertIn(key, item)
+        self.assertEqual(item["mixed_detection"]["schema_version"], 1)
+        self.assertEqual(item["mixed_detection"]["status"], "ok")
