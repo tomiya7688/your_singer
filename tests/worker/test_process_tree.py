@@ -122,6 +122,14 @@ WORKER_HELPER_SIGTERM_AS_EXIT = (
     "from your_singer_ml import process_tree as pt;"
     "pt.run_reclaiming([sys.executable,'-c',sys.argv[2],sys.argv[1]],timeout=None)"
 )
+# 作業者本体(main.py の main)を既定の SIGTERM 設定のまま動かす補助プログラム。
+# 探針コマンド probe を登録し、要求を受けると Trainer 相当を run_reclaiming で起動する。要求は stdin から渡す。
+WORKER_ENTRY_PROBE = (
+    "import sys,types;from your_singer_ml import main as m,process_tree as pt;"
+    "probe=types.ModuleType('your_singer_ml.probe');"
+    "probe.run=lambda payload:pt.run_reclaiming([sys.executable,'-c',sys.argv[2],sys.argv[1]],timeout=None);"
+    "sys.modules['your_singer_ml.probe']=probe;m.COMMANDS['probe']=('probe','run');m.main()"
+)
 
 
 def wait_until_dead(pid: int, seconds: float = 5) -> bool:
@@ -144,12 +152,17 @@ class WorkerAbnormalExitTests(unittest.TestCase):
     #   エラー: [10秒以内にPIDが書かれなければ失敗として報告する]
     # }
     def start_worker(
-        self, directory: str, helper: str = WORKER_HELPER
+        self, directory: str, helper: str = WORKER_HELPER, request: str | None = None
     ) -> tuple[subprocess.Popen, Path]:
         pid_file = Path(directory) / "tree.pid"
         worker = subprocess.Popen(
-            [sys.executable, "-c", helper, str(pid_file), TRAINER_WITH_GRANDCHILD]
+            [sys.executable, "-c", helper, str(pid_file), TRAINER_WITH_GRANDCHILD],
+            stdin=subprocess.PIPE if request is not None else None,
+            text=True,
         )
+        if request is not None:
+            worker.stdin.write(request + "\n")
+            worker.stdin.close()
         deadline = time.monotonic() + 10
         while not pid_file.is_file() and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -191,6 +204,26 @@ class WorkerAbnormalExitTests(unittest.TestCase):
             self.assertNotEqual(worker.returncode, 0)
             self.assertTrue(wait_until_dead(trainer), "SIGTERM後にTrainerが残っています")
             self.assertTrue(wait_until_dead(grandchild), "SIGTERM後に孫プロセスが残っています")
+
+    # {
+    #   責務: [test_default_sigterm_to_worker_main_reclaims_the_trainer_and_its_grandchild: 作業者本体(main)へ既定のSIGTERMを送ったとき、Trainerと孫の両方が残らないことを確認する]
+    #   処理: [main を WORKER_ENTRY_PROBE で起動し、stdinの要求で Trainer と孫を起動してから SIGTERM を送る]
+    #   補足: [SIGTERM は main の取消ハンドラで SystemExit(143) に変換され、run_reclaiming の回収経路で子孫を停止する]
+    # }
+    def test_default_sigterm_to_worker_main_reclaims_the_trainer_and_its_grandchild(self):
+        request = json.dumps(dict(request_id="sigterm", command="probe", payload={}))
+        with tempfile.TemporaryDirectory() as directory:
+            worker, pid_file = self.start_worker(directory, WORKER_ENTRY_PROBE, request)
+            trainer, grandchild = (int(x) for x in pid_file.read_text().split())
+            worker.send_signal(signal.SIGTERM)
+            worker.wait(timeout=20)
+            self.assertEqual(worker.returncode, 143)
+            self.assertTrue(
+                wait_until_dead(trainer), "作業者本体のSIGTERM後にTrainerが残っています"
+            )
+            self.assertTrue(
+                wait_until_dead(grandchild), "作業者本体のSIGTERM後に孫プロセスが残っています"
+            )
 
     # {
     #   責務: [test_raw_sigterm_to_worker_reclaims_the_trainer: SIGTERMを処理しない作業者が既定動作で終了したとき、Trainer(直接の子)が親死亡シグナルで回収されることを確認する]
