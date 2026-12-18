@@ -105,5 +105,6 @@ F0の最適経路は **短い時間範囲単位で動的に選択できる**。�
 - テスト: `PYTHONPATH=$PWD/src/process/YourSinger.Process/processing/ml/worker python3 -m unittest tests.worker.test_f0_octave`（合成音のみ。オクターブ差、無音、裏声、音域跳躍、雑音、サンプルレート変更、モデル未導入、補完上限）。
 
 未実施:
+
 - RMVPE: 実モデル資源とライセンスの確認は未実施です。導入していません。
 - 実音源・正解付きデータでのRPA・オクターブ誤り率の測定は未実施です。
