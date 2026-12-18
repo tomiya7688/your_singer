@@ -277,7 +277,8 @@
 
 - 実装: `mfa_boundary_quality.py` を追加した。音素列の順序つきhash（`phoneme_sequence_sha256`）、形式検査（音素並び・単調性・時間範囲・重なり・音声一致を別statusで保存。音声一致は既定で `unmeasured`）、手動正解による境界誤差（正解が無ければ `unmeasured`、音素不一致は `mismatch`）、旧hash・旧記録の再利用判定（`measurement_reuse_status`）を定めた。
 - 既存への変更: MFA測定記録に `phoneme_sha256`・`boundary_kind: "estimated"`・`checks` を追加した。音素時刻には `confidence_status: "uncalibrated"` を付け、`confidence: 0.0` を実測0と区別する。既存の `confidence_calibrated: false` は維持した。
-- 未完了: 手動境界付き素材での誤差測定は実素材が必要なため未実施（未計測と表示される）。歌詞修正時の再アラインを行う測定キャッシュ（旧記録を読む側）は本作業では作っていないため、判定関数のみ用意した。`universal_features.py` の保存フィールド接続と C# 側の読取は #124 の未統合により着手していない。
+- 追加（歌詞不一致と候補評価）: `evaluate_lyric_alignment` は、MFAが形式的に成功しても転写音素が歌詞と一致しなければ `lyric_status: lyric_mismatch` として未校正（`confidence: None`、実測0ではない）で残し、`duration_teacher_usable` を False にする。未対応音素（促音など）と壊れた出力も例外にせず `unsupported_phoneme` / `invalid_format` で返す。`evaluate_boundary_candidates` は候補の音素並び・単調性・範囲・重なりを個別に検査し、検査に通った候補だけ既存の手動正解と誤差を比べる（参照が無ければ `unmeasured`）。既存の測定キーは変更していない。
+- 未完了: 手動境界付き素材での誤差測定は実素材が必要なため未実施（未計測と表示される）。歌詞修正時の再アラインを行う測定キャッシュ（旧記録を読む側）は本作業では作っていないため、判定関数のみ用意した。`evaluate_lyric_alignment` を `MfaAlignmentResultReader` の失敗経路（現状は `ValueError` で停止）へ接続する作業は未実施で、既存の失敗挙動を変えないため残件とした。`universal_features.py` の保存フィールド接続と C# 側の読取は #124 の未統合により着手していない。
 
 ### #127 Q10 信頼度の測定状態・校正・用途別評価への引渡しを統一する
 
