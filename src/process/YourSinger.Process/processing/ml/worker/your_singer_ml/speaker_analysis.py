@@ -394,7 +394,15 @@ def apply_manual_overrides(result: dict, overrides: dict | None) -> dict:
         for a in members:
             a["speaker_id"] = target
             a["user_selected"] = True
-        merge_history.append({"into": target, "from": merged_from, "kind": "user_same_speaker"})
+        # C#のSpeakerMergeRecordと同じキーで残す。
+        merge_history.append(
+            {
+                "target_speaker_id": target,
+                "source_speaker_ids": merged_from,
+                "merged_segment_ids": sorted(a["segment_id"] for a in members),
+                "kind": "user_same_speaker",
+            }
+        )
     kept_ids = {a["speaker_id"] for a in assignments}
     speakers = []
     for speaker in result["speakers"]:
@@ -406,7 +414,12 @@ def apply_manual_overrides(result: dict, overrides: dict | None) -> dict:
         updated["total_duration_sec"] = total
         updated["usable_duration_sec"] = total
         updated["merged_from"] = sorted(
-            {k for m in merge_history if m["into"] == speaker["speaker_id"] for k in m["from"]}
+            {
+                k
+                for m in merge_history
+                if m["target_speaker_id"] == speaker["speaker_id"]
+                for k in m["source_speaker_ids"]
+            }
         )
         updated["user_selected"] = any(a.get("user_selected") for a in rows)
         speakers.append(updated)

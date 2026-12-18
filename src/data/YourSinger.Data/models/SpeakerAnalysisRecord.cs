@@ -48,6 +48,12 @@ public sealed class SpeakerSegmentAssignment
     public string CalibrationStatus { get; init; } = "uncalibrated";
     public double? ClusterMargin { get; set; }
     public double DurationSec { get; set; }
+    // 手動の同一話者指定で寄せた割り当てか。旧schemaではfalse。
+    public bool UserSelected { get; set; }
+    // encoder名ごとのscore。平均せず別々に残す。第2encoderが無い・旧schemaでは空。
+    public Dictionary<string, double> ModelScores { get; init; } = [];
+    // encoder間でscoreが大きく食い違った場合にtrue。旧schemaではfalse。
+    public bool EncoderDisagreement { get; set; }
 }
 
 // {
@@ -73,4 +79,6 @@ public sealed class SpeakerMergeRecord
     public DateTimeOffset MergedAt { get; init; } = DateTimeOffset.UtcNow;
     // 統合の対象になった区間。再解析後も手動統合を同じ区間の集まりとして再現するために使う。
     public List<string> MergedSegmentIds { get; init; } = [];
+    // 統合の種別(例: user_same_speaker)。旧記録では空。
+    public string? Kind { get; init; }
 }
