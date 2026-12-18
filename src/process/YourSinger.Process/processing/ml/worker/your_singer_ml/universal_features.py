@@ -5,7 +5,6 @@ from pathlib import Path
 from .f0_octave import annotate_f0_records
 from .mfa_alignment import ALIGNMENT_METHOD, MfaForcedAligner
 from .audio_features import (
-    _clamp,
     _coefficient_of_variation,
     _extract_frame_features,
     _load_pcm16_mono,
