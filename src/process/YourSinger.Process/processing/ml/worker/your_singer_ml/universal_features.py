@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .f0_octave import annotate_f0_records
 from .mfa_alignment import ALIGNMENT_METHOD, MfaForcedAligner
 from .audio_features import (
-    _clamp,
     _coefficient_of_variation,
     _extract_frame_features,
     _load_pcm16_mono,
@@ -70,6 +70,8 @@ def extract_universal_features(payload: dict) -> dict:
         samples,
         sample_rate,
     )
+    # 複数推定器の照合結果をF0 recordへ追加する(既存キーは変えない)。
+    f0_provenance = annotate_f0_records(f0_values, samples, sample_rate)
     f0_path, energy_path, voicing_path = _write_feature_series(
         workspace, segment_id, f0_values, energy_values, voicing_values
     )
@@ -103,6 +105,7 @@ def extract_universal_features(payload: dict) -> dict:
         "alignment_method": alignment_method,
         "alignment_warning": alignment_warning,
         "alignment_measurement": measurement_reference,
+        "f0_provenance": f0_provenance,
         "f0_feature_path": f0_path,
         "energy_feature_path": energy_path,
         "voicing_feature_path": voicing_path,
