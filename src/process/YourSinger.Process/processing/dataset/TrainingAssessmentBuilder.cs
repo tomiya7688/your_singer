@@ -21,6 +21,8 @@ public sealed class TrainingAssessmentBuildInput
 public sealed class TrainingAssessmentBuilder
 {
     private const string PlaceholderAlignment = "legacy-uniform-placeholder";
+    // 生スコアの種類が記録されていない旧形式の既定値(ConfidenceValue.FromLegacy と同じ)。
+    private const string UnknownScoreKind = "unknown";
     private readonly TrainingEligibilityService _eligibility = new();
     private readonly TrainingUtilityService _utility = new();
     private readonly TrainingWeightPolicy _weights = new();
@@ -42,7 +44,8 @@ public sealed class TrainingAssessmentBuilder
         var byId = all.ToDictionary(x => x.SegmentId, StringComparer.Ordinal);
         var decisions = _eligibility.Evaluate(all, new TrainingEligibilityInput
         {
-            SpeakerId = input.SpeakerId, Target = input.Target,
+            SpeakerId = input.SpeakerId,
+            Target = input.Target,
             UserExcludedSegmentIds = input.UserExcludedSegmentIds,
             ConfirmedWrongSpeakerSegmentIds = input.ConfirmedWrongSpeakerSegmentIds,
             IsAudioReadable = input.IsAudioReadable
@@ -56,12 +59,15 @@ public sealed class TrainingAssessmentBuilder
             }), input.Target);
         var unavailableUtility = () => new TrainingUtilityAssessment
         {
-            Value = null, Status = ConfidenceStatus.Unavailable, ReasonCodes = []
+            Value = null,
+            Status = ConfidenceStatus.Unavailable,
+            ReasonCodes = []
         };
 
         var weightInputs = decisions.Select(x => new TrainingWeightInput
         {
-            SegmentId = x.SegmentId, Eligibility = x.Eligibility,
+            SegmentId = x.SegmentId,
+            Eligibility = x.Eligibility,
             QualityComponents = QualityComponents(byId[x.SegmentId], input.Target),
             Utility = utilities.GetValueOrDefault(x.SegmentId) ?? unavailableUtility()
         }).ToArray();
@@ -70,17 +76,24 @@ public sealed class TrainingAssessmentBuilder
         return new TrainingAssessmentRecord
         {
             SchemaVersion = TrainingAssessmentRecord.CurrentSchemaVersion,
-            PolicyVersion = TrainingWeightPolicy.PolicyVersion, JobId = input.JobId, SpeakerId = input.SpeakerId,
-            Target = input.Target, SourceDatasetFingerprint = input.SourceDatasetFingerprint,
+            PolicyVersion = TrainingWeightPolicy.PolicyVersion,
+            JobId = input.JobId,
+            SpeakerId = input.SpeakerId,
+            Target = input.Target,
+            SourceDatasetFingerprint = input.SourceDatasetFingerprint,
             ManualOverrideRevision = input.ManualOverrideRevision,
             Items = weightInputs.OrderBy(x => x.SegmentId, StringComparer.Ordinal).Select(x =>
             {
                 var decision = decisions.First(d => d.SegmentId == x.SegmentId);
                 return new TrainingAssessmentItem
                 {
-                    SegmentId = x.SegmentId, Eligibility = x.Eligibility, ReasonCodes = [.. decision.ReasonCodes],
-                    Quality = weights[x.SegmentId].Quality, Utility = x.Utility,
-                    RawWeight = weights[x.SegmentId].RawWeight, TrainingWeight = weights[x.SegmentId].TrainingWeight
+                    SegmentId = x.SegmentId,
+                    Eligibility = x.Eligibility,
+                    ReasonCodes = [.. decision.ReasonCodes],
+                    Quality = weights[x.SegmentId].Quality,
+                    Utility = x.Utility,
+                    RawWeight = weights[x.SegmentId].RawWeight,
+                    TrainingWeight = weights[x.SegmentId].TrainingWeight
                 };
             }).ToList()
         };
@@ -92,21 +105,32 @@ public sealed class TrainingAssessmentBuilder
     {
         var result = new Dictionary<string, TrainingMeasurement>(StringComparer.Ordinal)
         {
-            ["asr_confidence"] = Measurement(s.IsAsrConfidenceMeasured(), s.AsrConfidence, s.AsrConfidenceStatus),
+            ["asr_confidence"] = Measurement(s.IsAsrConfidenceMeasured(), s.AsrConfidence, s.AsrConfidenceStatus, s.AsrScoreKind),
             ["alignment_confidence"] = s.AlignmentMethod == PlaceholderAlignment
-                ? new TrainingMeasurement { Value = null, Status = ConfidenceStatus.Unavailable }
-                : Measurement(s.IsAlignmentConfidenceMeasured(), s.AlignmentConfidence, s.AlignmentConfidenceStatus)
+                ? new TrainingMeasurement { Value = null, Status = ConfidenceStatus.Unavailable, ScoreKind = UnknownScoreKind }
+                : Measurement(s.IsAlignmentConfidenceMeasured(), s.AlignmentConfidence, s.AlignmentConfidenceStatus, s.AlignmentScoreKind)
         };
         if (target == "singing")
             result["f0_reliability"] = new TrainingMeasurement { Value = null, Status = ConfidenceStatus.LegacyUnknown };
         return result;
     }
 
-    private static TrainingMeasurement Measurement(bool measured, double value, string status)
+    // {
+    //   責務: [Measurement: 区間の信頼度を計測状態と score_kind の組で評価の指標にする]
+    //   処理: [
+    //     1: score_kind が無い旧記録は unknown にする
+    //     2: 計測されていなければ値を持たず元の状態を保つ
+    //     3: 計測済みでも値が有限かつ0〜1の範囲外なら無効にする
+    //   ]
+    //   引数: [measured: 実測として使えるか, value: 信頼度, status: 元の状態, scoreKind: 生スコアの種類(無ければnull)]
+    //   戻り値: [measurement: 値・状態・score_kind の組]
+    // }
+    private static TrainingMeasurement Measurement(bool measured, double value, string status, string? scoreKind)
     {
-        if (!measured) return new TrainingMeasurement { Value = null, Status = status };
+        var kind = scoreKind ?? UnknownScoreKind;
+        if (!measured) return new TrainingMeasurement { Value = null, Status = status, ScoreKind = kind };
         return double.IsFinite(value) && value is >= 0 and <= 1
-            ? new TrainingMeasurement { Value = value, Status = ConfidenceStatus.Measured }
-            : new TrainingMeasurement { Value = null, Status = ConfidenceStatus.Invalid };
+            ? new TrainingMeasurement { Value = value, Status = ConfidenceStatus.Measured, ScoreKind = kind }
+            : new TrainingMeasurement { Value = null, Status = ConfidenceStatus.Invalid, ScoreKind = kind };
     }
 }

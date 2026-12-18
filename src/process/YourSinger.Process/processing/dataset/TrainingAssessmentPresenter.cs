@@ -81,10 +81,18 @@ public static class TrainingAssessmentPresenter
         return $"{item.SegmentId}: {category} / 品質 {Measure(item.Quality.Value, item.Quality.Status)} / 有用度 {Measure(item.Utility.Value, item.Utility.Status)} / 重み {item.TrainingWeight:0.00}{reasonText}";
     }
 
-    // 未計測・未校正などは数値にせず状態名で示す(0%と誤解させない)。
+    // {
+    //   責務: [Measure: 指標の値を状態に応じた表示文にし、0〜1のスコアを正解率に見せない]
+    //   処理: [
+    //     1: 計測済みの値は「スコア 0.00」の形で小数のまま示す(%や正解率とは書かない)
+    //     2: 未校正・未計測・旧形式は数値にせず状態名で示す
+    //   ]
+    //   引数: [value: 指標の値(無ければnull), status: 計測状態]
+    //   戻り値: [text: 表示文]
+    // }
     private static string Measure(double? value, string status) => status switch
     {
-        ConfidenceStatus.Measured when value is { } v => $"{v * 100:0}%",
+        ConfidenceStatus.Measured when value is { } v => $"スコア {v:0.00}",
         ConfidenceStatus.Uncalibrated => "未校正",
         ConfidenceStatus.Unavailable => "未計測",
         ConfidenceStatus.LegacyUnknown => "旧形式(不明)",

@@ -22,7 +22,7 @@ public sealed class TrainingInputFingerprintInput
 // 正本: docs/design/v1-training/contracts-and-weighting.md「5. 再計算・指紋・キャッシュ」。
 public static class TrainingInputFingerprint
 {
-    public const string Version = "training-input-v1";
+    public const string Version = "training-input-v2";
 
     // {
     //   責務: [Compute: 素材・評価・重み・学習方式・backendから決定的なhashを返す]
@@ -62,13 +62,15 @@ public static class TrainingInputFingerprint
     private static string Describe(TrainingAssessmentItem item)
     {
         var components = string.Join(',', item.Quality.Components.OrderBy(x => x.Key, StringComparer.Ordinal)
-            .Select(x => $"{x.Key}:{x.Value.Status}:{Number(x.Value.Value)}"));
+            .Select(x => $"{x.Key}:{x.Value.Status}:{Number(x.Value.Value)}:{Text(x.Value.ScoreKind)}:{Text(x.Value.ModelRevision)}:{Text(x.Value.CalibrationDatasetId)}:{Text(x.Value.CalibrationDomain)}"));
         return string.Join('|', item.SegmentId, item.Role ?? "none", item.Eligibility,
             string.Join(',', item.ReasonCodes.Order(StringComparer.Ordinal)),
             $"q={item.Quality.Status}:{Number(item.Quality.Value)}[{components}]",
             $"u={item.Utility.Status}:{Number(item.Utility.Value)}", $"raw={Number(item.RawWeight)}",
             $"w={Number(item.TrainingWeight)}");
     }
+
+    private static string Text(string? value) => value ?? "none";
 
     private static string Number(double? value) =>
         value is { } v ? v.ToString("R", CultureInfo.InvariantCulture) : "null";
