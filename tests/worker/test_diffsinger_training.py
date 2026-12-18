@@ -22,6 +22,15 @@ class DiffSingerTrainingTests(unittest.TestCase):
             "output_dir": str(self.output_dir),
         }
 
+    def test_config_sha256_mismatch_is_rejected_and_match_returns_hash(self):
+        import hashlib
+
+        actual = hashlib.sha256(self.config_path.read_bytes()).hexdigest()
+        self.assertEqual(actual, diffsinger_training.verify_config_sha256(self.config_path, actual))
+        self.assertEqual(actual, diffsinger_training.verify_config_sha256(self.config_path, None))
+        with self.assertRaisesRegex(ValueError, "SHA-256が計画と一致しません"):
+            diffsinger_training.verify_config_sha256(self.config_path, "0" * 64)
+
     def test_missing_trainer_entry_fails_before_starting_a_process(self):
         with patch.object(Path, "is_file", new=lambda path: False):
             with patch("your_singer_ml.diffsinger_training.run_reclaiming") as run:

@@ -27,7 +27,8 @@ public sealed class DiffSingerTrainerService
         ProjectWorkspace workspace,
         TrainingJobRecord job,
         string configPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? expectedConfigSha256 = null)
     {
         if (job.Target != TrainingTarget.Singing)
             throw new InvalidOperationException("歌唱学習ジョブのみDiffSinger trainerを実行できます。");
@@ -48,6 +49,7 @@ public sealed class DiffSingerTrainerService
             {
                 trainer_root = trainerRoot,
                 config_path = configPath,
+                expected_config_sha256 = expectedConfigSha256,
                 exp_name = job.JobId,
                 output_dir = outputDirectory,
                 job_id = job.JobId,

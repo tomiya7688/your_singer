@@ -142,4 +142,55 @@ public sealed class SingingRecipeTests
 
         SingingRecipeGate.RequireSupported(recipe);
     }
+
+    private static TexturePresetRecord Preset(string id) => new()
+    {
+        SchemaVersion = "1", PresetId = id, Version = "1.0.0", DisplayNameJa = id, DescriptionJa = id,
+        SupportedTargets = ["singing"], Traits = [], RequiredCapabilityTags = [], PreferredStrategyTags = []
+    };
+
+    [Fact]
+    public void ConfigHash_DiffersBetweenClassicAndExpressive_AndIsStable()
+    {
+        var classic = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic"));
+        var expressive = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.expressive_complex"));
+        Assert.NotEqual(classic.ConfigHash, expressive.ConfigHash);
+        Assert.False(classic.Overrides["use_breathiness_embed"]);
+        Assert.True(expressive.Overrides["use_breathiness_embed"]);
+        Assert.Equal(classic.ConfigHash, DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic")).ConfigHash);
+    }
+
+    [Fact]
+    public void MissingBreathinessTeacher_BlocksExpressive()
+    {
+        var teachers = new HashSet<string>(["energy", "tension", "voicing"]);
+        var result = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.expressive_complex"), teachers);
+        Assert.False(result.Ready);
+        Assert.Contains(result.BlockingReasons, x => x.Contains("breathiness"));
+    }
+
+    [Fact]
+    public void UnknownModPreset_IsBlocked_AndNotReplacedByNatural()
+    {
+        var result = DiffSingerConfigRecipeCompiler.Compile(Preset("acme.unknown"));
+        Assert.False(result.Ready);
+        var registered = DiffSingerConfigRecipeCompiler.Compile(Preset("acme.unknown"), null,
+            new Dictionary<string, IReadOnlyDictionary<string, bool>> { ["acme.unknown"] = new Dictionary<string, bool> { ["use_energy_embed"] = true } });
+        Assert.True(registered.Ready);
+        var badKey = DiffSingerConfigRecipeCompiler.Compile(Preset("acme.unknown"), null,
+            new Dictionary<string, IReadOnlyDictionary<string, bool>> { ["acme.unknown"] = new Dictionary<string, bool> { ["use_foo_embed"] = true } });
+        Assert.False(badKey.Ready);
+    }
+
+    [Fact]
+    public void OptionsHash_FollowsConfigContent_NotRecipeId()
+    {
+        var classic = Recipes("builtin.classic_synthetic", WithEncoderAndExpression).First().Stages[0].OptionsHash;
+        var clean = Recipes("builtin.clean_controlled", WithEncoderAndExpression).First().Stages[0].OptionsHash;
+        var natural = Recipes("builtin.natural", WithEncoderAndExpression).First().Stages[0].OptionsHash;
+        Assert.Equal(clean, natural);
+        Assert.Equal(classic, natural);
+        var expressive = Recipes("builtin.expressive_complex", WithEncoderAndExpression).First().Stages[0].OptionsHash;
+        Assert.NotEqual(natural, expressive);
+    }
 }
