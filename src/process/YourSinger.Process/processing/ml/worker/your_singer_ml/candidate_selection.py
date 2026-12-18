@@ -58,7 +58,7 @@ CALIBRATION_REQUIRED = frozenset({"music_residual", "artifact", "speaker_preserv
 #   ]
 #   処理: [
 #     1: 用途の規則を取得し、未定義の用途は例外にする
-#     2: 候補ごとに無効・未実行・測定欠損・未校正・声の消失を確認し、除外理由を残す
+#     2: 指標の score_kind が候補間で混在すれば全候補を invalid:score_kind_mismatch とし比較しない。それ以外は候補ごとに無効・未実行・測定欠損・未校正・声の消失を確認し、除外理由を残す
 #     3: 残った候補を総合点で並べ、候補の保存順に依存しないよう同点はIDで決める
 #     4: 比較不能なら unknown、僅差や主指標の不一致なら needs_comparison、それ以外は supported とする
 #     5: 代替候補ID・点数・除外理由を結果へ残す
@@ -90,8 +90,13 @@ def select_for_task(
     scores: dict[str, float] = {}
     primary_values: dict[str, float] = {}
     excluded: dict[str, str] = {}
+    # 同じ指標の score_kind が候補間で違えば、値を比べず全候補を比較不能にする。
+    mismatch = _find_score_kind_mismatch(candidates, rule)
     for item in candidates:
         candidate_id = item["candidate_id"]
+        if mismatch is not None and item.get("status", "valid") == "valid":
+            excluded[candidate_id] = "invalid:score_kind_mismatch:" + mismatch
+            continue
         outcome = _score_candidate(item, rule, calibrated, limits)
         if outcome["excluded"] is not None:
             excluded[candidate_id] = outcome["excluded"]
@@ -111,6 +116,8 @@ def select_for_task(
         reasons.append("unmeasured_candidates_remain")
     if "budget_limited" in soft_reasons:
         reasons.append("budget_limited")
+    if mismatch is not None:
+        reasons.append("score_kind_mismatch")
 
     if not ranked:
         decision = "unknown"
@@ -310,6 +317,32 @@ def _score_candidate(
     total_weight = sum(rule["weights"].values())
     score = sum(rule["weights"][name] * goodness[name] for name in rule["weights"]) / total_weight
     return {"excluded": None, "score": score, "primary": goodness[rule["primary"]]}
+
+
+# {
+#   責務: [
+#     _find_score_kind_mismatch: 用途で使う指標について、有効な候補の間で score_kind が異なるものを探す
+#   ]
+#   処理: [
+#     1: 有効な候補の score_kinds から、用途の指標ごとの種類の集合を作る
+#     2: 種類が2つ以上ある指標を名前の昇順で探し、最初の1つを返す
+#   ]
+#   引数: [candidates: 候補の一覧, rule: 用途の規則]
+#   戻り値: [metric: 種類の混在する指標名。混在が無ければNone]
+#   補足: [score_kinds を持たない候補は種類を判定しない(既存の入力との互換)。異種の値は比較しない]
+# }
+def _find_score_kind_mismatch(candidates: list[dict], rule: dict) -> str | None:
+    kinds: dict[str, set[str]] = {}
+    for item in candidates:
+        if item.get("status", "valid") != "valid":
+            continue
+        for name, kind in (item.get("score_kinds") or {}).items():
+            if name in rule["weights"] and kind is not None:
+                kinds.setdefault(name, set()).add(kind)
+    for name in sorted(kinds):
+        if len(kinds[name]) > 1:
+            return name
+    return None
 
 
 # {

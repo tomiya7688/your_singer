@@ -391,6 +391,47 @@ class CandidateVerdictTests(unittest.TestCase):
             self.assertEqual(decision["thresholds"]["primary_gap"], 0.2)
             self.assertEqual(decision["candidate_verdicts"]["raw-0"]["verdict"], "adopt")
 
+    # {
+    #   責務: [test_mixed_score_kinds_for_a_metric_are_not_compared: 同じ指標の score_kind が候補間で違えば比較せず unknown にする]
+    #   処理: [1: 2候補で speech_preservation の種類を変える 2: unknown と理由コードを確認する 3: 全候補が invalid:score_kind_mismatch で除外されることを確認する]
+    # }
+    def test_mixed_score_kinds_for_a_metric_are_not_compared(self):
+        first = candidate("raw-0", speech_preservation=0.9, music_residual=0.1, artifact=0.1)
+        first["score_kinds"] = {"speech_preservation": "asr_logprob_sigmoid"}
+        second = candidate("sep-1", speech_preservation=0.5, music_residual=0.1, artifact=0.1)
+        second["score_kinds"] = {"speech_preservation": "f0_periodicity"}
+        result = select_for_task("asr", [first, second], CALIBRATED)
+        self.assertEqual(result["decision"], "unknown")
+        self.assertIsNone(result["candidate_id"])
+        self.assertIn("score_kind_mismatch", result["reasons"])
+        for cid in ("raw-0", "sep-1"):
+            verdict = result["candidate_verdicts"][cid]
+            self.assertEqual(verdict["verdict"], "exclude")
+            self.assertEqual(
+                verdict["reason_codes"], ["invalid:score_kind_mismatch:speech_preservation"]
+            )
+
+    # {
+    #   責務: [test_same_score_kind_is_compared_normally: 同じ score_kind の候補は従来どおり比較する]
+    #   処理: [1: 全候補で同じ種類を付ける 2: 採用が従来どおり決まり、混在の理由が出ないことを確認する]
+    # }
+    def test_same_score_kind_is_compared_normally(self):
+        first = candidate("raw-0", speech_preservation=0.9, music_residual=0.1, artifact=0.1)
+        second = candidate("sep-1", speech_preservation=0.5, music_residual=0.1, artifact=0.1)
+        for item in (first, second):
+            item["score_kinds"] = {"speech_preservation": "asr_logprob_sigmoid"}
+        result = select_for_task("asr", [first, second], CALIBRATED)
+        self.assertEqual(result["candidate_id"], "raw-0")
+        self.assertNotIn("score_kind_mismatch", result["reasons"])
+
+    # {
+    #   責務: [test_missing_score_kind_keeps_existing_behavior: score_kinds を持たない既存の入力は従来どおり判定する]
+    #   処理: [1: score_kinds を付けない候補で判定する 2: 理由に混在が出ないことを確認する]
+    # }
+    def test_missing_score_kind_keeps_existing_behavior(self):
+        result = select_for_task("asr", [candidate("raw-0", speech_preservation=0.9)], CALIBRATED)
+        self.assertNotIn("score_kind_mismatch", result["reasons"])
+
 
 if __name__ == "__main__":
     unittest.main()

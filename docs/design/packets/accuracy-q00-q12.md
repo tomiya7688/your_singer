@@ -298,6 +298,8 @@
 #### #127 実装記録（Python worker側の契約・合成データで確認した範囲）
 
 - 実装: `confidence_contract.py` を追加した。`ConfidenceValue`（raw_score・score_kind・calibration_status・model_revision・calibration_dataset_id・calibration_domain）の組合せ検証、旧記録の読込（欠落は `legacy_unknown`、未知の値は `invalid`、D-20の対応表）、同一score_kindのみの比較、UI表示文（未校正を正解率と呼ばない）、重みのQへ渡す値（未校正0はNone、測定済0は0.0）、領域違いでの未校正化（domain shift）、学習ジョブの指紋、Brier・ECE・層別ECE（最低件数未満は `insufficient_labels`）を定めた。
+- 候補判定への引渡し（追加）: `to_selection_candidate` で指標ごとの信頼度を候補判定（`candidate_selection.py`）の入力へ変換し、`measured_metric_names` で校正済みの指標名を集める。測定済みの値だけ生スコアを入れ、未校正・未計測は `None` にする（未校正0を声の消失として機械除外しない）。
+- score_kind の異種比較禁止（追加）: 同じ指標の `score_kind` が有効な候補の間で違えば、値を比べず全候補を `invalid:score_kind_mismatch:<指標名>` で除外し、判定は `unknown`・理由 `score_kind_mismatch` とする。`score_kinds` を持たない既存の入力は従来どおり判定する。
 - 未完了: `src/data/YourSinger.Data/models/` のC#側の型と保存、`TrainingAssessment` への接続、学習weightの数式変更（#83の別policy）は未実施。依存の #122・#124 が未統合のため、実データのscore_kindの配線は行っていない。ECEの最低件数・bin数は根拠が無いため呼出元の引数とし、既定値を置いていない（D-00）。
 - 未検証: 実モデル・実ラベル付き素材での校正誤差は未実施（未計測と表示）。
 
