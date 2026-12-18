@@ -44,7 +44,8 @@ public sealed class TrainingAssessmentBuilder
         var byId = all.ToDictionary(x => x.SegmentId, StringComparer.Ordinal);
         var decisions = _eligibility.Evaluate(all, new TrainingEligibilityInput
         {
-            SpeakerId = input.SpeakerId, Target = input.Target,
+            SpeakerId = input.SpeakerId,
+            Target = input.Target,
             UserExcludedSegmentIds = input.UserExcludedSegmentIds,
             ConfirmedWrongSpeakerSegmentIds = input.ConfirmedWrongSpeakerSegmentIds,
             IsAudioReadable = input.IsAudioReadable
@@ -58,12 +59,15 @@ public sealed class TrainingAssessmentBuilder
             }), input.Target);
         var unavailableUtility = () => new TrainingUtilityAssessment
         {
-            Value = null, Status = ConfidenceStatus.Unavailable, ReasonCodes = []
+            Value = null,
+            Status = ConfidenceStatus.Unavailable,
+            ReasonCodes = []
         };
 
         var weightInputs = decisions.Select(x => new TrainingWeightInput
         {
-            SegmentId = x.SegmentId, Eligibility = x.Eligibility,
+            SegmentId = x.SegmentId,
+            Eligibility = x.Eligibility,
             QualityComponents = QualityComponents(byId[x.SegmentId], input.Target),
             Utility = utilities.GetValueOrDefault(x.SegmentId) ?? unavailableUtility()
         }).ToArray();
@@ -72,17 +76,24 @@ public sealed class TrainingAssessmentBuilder
         return new TrainingAssessmentRecord
         {
             SchemaVersion = TrainingAssessmentRecord.CurrentSchemaVersion,
-            PolicyVersion = TrainingWeightPolicy.PolicyVersion, JobId = input.JobId, SpeakerId = input.SpeakerId,
-            Target = input.Target, SourceDatasetFingerprint = input.SourceDatasetFingerprint,
+            PolicyVersion = TrainingWeightPolicy.PolicyVersion,
+            JobId = input.JobId,
+            SpeakerId = input.SpeakerId,
+            Target = input.Target,
+            SourceDatasetFingerprint = input.SourceDatasetFingerprint,
             ManualOverrideRevision = input.ManualOverrideRevision,
             Items = weightInputs.OrderBy(x => x.SegmentId, StringComparer.Ordinal).Select(x =>
             {
                 var decision = decisions.First(d => d.SegmentId == x.SegmentId);
                 return new TrainingAssessmentItem
                 {
-                    SegmentId = x.SegmentId, Eligibility = x.Eligibility, ReasonCodes = [.. decision.ReasonCodes],
-                    Quality = weights[x.SegmentId].Quality, Utility = x.Utility,
-                    RawWeight = weights[x.SegmentId].RawWeight, TrainingWeight = weights[x.SegmentId].TrainingWeight
+                    SegmentId = x.SegmentId,
+                    Eligibility = x.Eligibility,
+                    ReasonCodes = [.. decision.ReasonCodes],
+                    Quality = weights[x.SegmentId].Quality,
+                    Utility = x.Utility,
+                    RawWeight = weights[x.SegmentId].RawWeight,
+                    TrainingWeight = weights[x.SegmentId].TrainingWeight
                 };
             }).ToList()
         };
