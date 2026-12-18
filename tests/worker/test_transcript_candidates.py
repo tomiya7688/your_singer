@@ -405,5 +405,92 @@ class PlanReanalysisTests(unittest.TestCase):
         self.assertEqual([], plan["kept_unit_indices"])
 
 
+# {
+#   "責務": {"CandidateAlignmentTests": "候補ごとの音素整合の成否・理由と選択理由を確認する"},
+#   "処理": [
+#     "単語整合が一致・不一致・無しの各候補で成否と理由を検証する",
+#     "合成データだけで、同じ誤りへの同意と低SNRの候補を区別する"
+#   ],
+#   "補足": ["合成データのみ。実モデルや非公開の音声・歌詞は使わない。"]
+# }
+class CandidateAlignmentTests(unittest.TestCase):
+    def test_matching_units_are_recorded_as_aligned_with_reason(self):
+        units = [
+            {"text": "きみ", "start_sec": 0.0, "end_sec": 0.5, "confidence": 0.9},
+            {"text": "の", "start_sec": 0.5, "end_sec": 0.7, "confidence": 0.9},
+        ]
+        result = evaluate_candidates(
+            [_candidate("きみの", "asr-a", alignment_units=units)], _fake_phonemize
+        )
+
+        (item,) = result["candidate_alignments"]
+        self.assertEqual("aligned", item["alignment_status"])
+        self.assertEqual("aligned", item["alignment_reason"])
+        self.assertTrue(item["selected"])
+
+    def test_mismatching_units_are_recorded_as_failed_with_phoneme_mismatch(self):
+        units = [{"text": "あめ", "start_sec": 0.0, "end_sec": 0.5, "confidence": 0.9}]
+        result = evaluate_candidates(
+            [_candidate("きみの", "asr-a", alignment_units=units)], _fake_phonemize
+        )
+
+        (item,) = result["candidate_alignments"]
+        self.assertEqual("failed", item["alignment_status"])
+        self.assertEqual("phoneme_mismatch", item["alignment_reason"])
+        self.assertFalse(any(group["alignment_supported"] for group in result["groups"]))
+
+    def test_missing_or_zero_length_units_give_distinct_failure_reasons(self):
+        zero = [{"text": "きみ", "start_sec": 0.5, "end_sec": 0.5, "confidence": 0.9}]
+        result = evaluate_candidates(
+            [
+                _candidate("きみ", "asr-a", alignment_units=[]),
+                _candidate("きみ", "asr-b", alignment_units=zero),
+            ],
+            _fake_phonemize,
+        )
+
+        reasons = {
+            item["model_id"]: item["alignment_reason"] for item in result["candidate_alignments"]
+        }
+        self.assertEqual({"asr-a": "no_units", "asr-b": "no_valid_units"}, reasons)
+
+    def test_selection_reason_and_selected_flag_follow_the_majority(self):
+        result = evaluate_candidates(
+            [
+                _candidate("きみの声", "asr-a"),
+                _candidate("きみの声", "asr-b"),
+                _candidate("君の声", "asr-c"),
+            ],
+            _fake_phonemize,
+        )
+
+        self.assertEqual("needs_review", result["decision"])
+        self.assertEqual("majority_backend_support", result["selection_reason"])
+        selected = [item for item in result["candidate_alignments"] if item["selected"]]
+        # 同じ読みの候補は1つだけを選択済みとして記録する。
+        self.assertEqual(1, len(selected))
+        self.assertEqual(3, len(result["candidate_alignments"]))
+
+    def test_tied_candidates_record_no_majority_and_no_selected_flag(self):
+        result = evaluate_candidates(
+            [_candidate("きみの声", "asr-a"), _candidate("君の声", "asr-b")],
+            _fake_phonemize,
+        )
+
+        self.assertEqual("unresolved", result["decision"])
+        self.assertEqual("no_majority", result["selection_reason"])
+        self.assertFalse(any(item["selected"] for item in result["candidate_alignments"]))
+
+    def test_low_snr_single_backend_keeps_selection_reason_and_needs_review(self):
+        result = evaluate_candidates(
+            [_candidate("きみの声", "asr-a", input_snr_db=3.0)], _fake_phonemize
+        )
+
+        self.assertEqual("needs_review", result["decision"])
+        self.assertEqual("single_backend", result["selection_reason"])
+        self.assertIn("low_snr", result["reasons"])
+        self.assertEqual(1, result["independent_votes"])
+
+
 if __name__ == "__main__":
     unittest.main()
