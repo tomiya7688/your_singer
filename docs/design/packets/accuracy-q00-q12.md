@@ -152,6 +152,8 @@
   - 声が消えた候補(speech_preservation が下限未満)は、他の指標が良くても採用しません。
   - 上位2候補の差が小さい場合、主指標で大きく負ける候補がある場合、測定できなかった候補が残る場合は、確定せず `needs_comparison` にし、第2候補と代替候補を残します。候補が無いときは `unknown` にします。
   - 候補の保存順に結果が依存しないようにしています。
+  - 候補ごとに `candidate_verdicts` を付けました。採用は `adopt`、比較待ちの有効候補は `review`、勝者に次ぐ候補は `alternative`、除外は `exclude` で、理由コードを `reason_codes` に残します。
+  - 閾値(`speech_loss_floor`・`score_margin`・`primary_gap`)は `thresholds` で上書きでき、使った値を結果へ残します。未知のキーや範囲外の値は拒否します。
 - **伴奏残存の扱い**: 既存の `music_leak` は分離後のRMS比であり、伴奏残存の測定ではありません。新しく `separated_energy_ratio` を分離を測った場合だけ出力します。`music_leak` は旧記録との互換のため残しています。伴奏残存を表す `music_residual` は、校正済みの場合にだけ採用根拠になります。
 - **C#側の保存と検証**: `AudioCandidate` に `InvalidReason` を、`AudioTaskDecision` に `SecondBestCandidateId`・`AlternativeCandidateIds`・`RuleVersion` を追加しました。検証では、無効な候補を採用・比較待ちの判定先にすること、未定義の判定名、第2候補と代替候補の不整合を報告します。
 - **テスト**: raw勝ち、sep勝ち、音声消失、無効候補、未校正、測定欠損、範囲外・真偽値、低GPU(budget_limited)、僅差、主指標の不一致、保存順への非依存、用途ごとの別候補、source単位の判定、全候補が無効の場合を、合成値で確認しています。

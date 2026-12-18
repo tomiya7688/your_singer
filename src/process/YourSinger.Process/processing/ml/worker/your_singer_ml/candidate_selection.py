@@ -13,6 +13,13 @@ SCORE_MARGIN = 0.05
 # 主指標で別候補がこの差以上勝つ場合は、総合点の勝者を確定させず比較待ちにする。
 PRIMARY_GAP = 0.15
 
+# 閾値の既定値。呼び出し側が thresholds で一部だけ上書きできる。キー名は設定ファイルの名前として固定する。
+DEFAULT_THRESHOLDS = {
+    "speech_loss_floor": SPEECH_LOSS_FLOOR,
+    "score_margin": SCORE_MARGIN,
+    "primary_gap": PRIMARY_GAP,
+}
+
 # 用途ごとに必要な指標と重み。伴奏残存と声の歪みは別の指標として扱い、
 # RMS比(music_leak)は伴奏残存の代わりに使わない。
 TASK_RULES = {
@@ -55,31 +62,37 @@ CALIBRATION_REQUIRED = frozenset({"music_residual", "artifact", "speaker_preserv
 #     3: 残った候補を総合点で並べ、候補の保存順に依存しないよう同点はIDで決める
 #     4: 比較不能なら unknown、僅差や主指標の不一致なら needs_comparison、それ以外は supported とする
 #     5: 代替候補ID・点数・除外理由を結果へ残す
+#     6: 候補ごとに採用・要確認・代替・除外のいずれかと理由コードを付ける
 #   ]
 #   引数: [
 #     task: 用途名(asr, speaker, f0, acoustic_training),
 #     candidates: 候補の一覧。各要素は candidate_id, status(valid/invalid/not_run), invalid_reason(任意), metrics(指標名から0から1の値またはNone)を持つ,
-#     calibrated: 校正済みとして扱う指標名の集合
+#     calibrated: 校正済みとして扱う指標名の集合,
+#     thresholds: 閾値の上書き(任意)。キーは DEFAULT_THRESHOLDS と同じ
 #   ]
 #   戻り値: [
-#     result: task, decision, candidate_id, second_best_candidate_id, alternative_candidate_ids, reasons, scores, excluded, rule_version
+#     result: task, decision, candidate_id, second_best_candidate_id, alternative_candidate_ids, reasons, scores, excluded, candidate_verdicts, thresholds, rule_version
 #   ]
-#   エラー: [未定義の用途を指定した場合はValueErrorを送出する]
-#   補足: [測定欠損を0として扱わない。未実行の候補がある場合は確定させず理由を残す]
+#   エラー: [未定義の用途を指定した場合はValueErrorを送出する。未知の閾値キーや範囲外の閾値はValueErrorを送出する]
+#   補足: [測定欠損を0として扱わない。未実行の候補がある場合は確定させず理由を残す。candidate_verdicts の verdict は adopt・review・alternative・exclude のいずれか]
 # }
 def select_for_task(
-    task: str, candidates: list[dict], calibrated: frozenset[str] = frozenset()
+    task: str,
+    candidates: list[dict],
+    calibrated: frozenset[str] = frozenset(),
+    thresholds: dict | None = None,
 ) -> dict:
     rule = TASK_RULES.get(task)
     if rule is None:
         raise ValueError(f"未定義の用途です: {task}")
+    limits = _resolve_thresholds(thresholds)
 
     scores: dict[str, float] = {}
     primary_values: dict[str, float] = {}
     excluded: dict[str, str] = {}
     for item in candidates:
         candidate_id = item["candidate_id"]
-        outcome = _score_candidate(item, rule, calibrated)
+        outcome = _score_candidate(item, rule, calibrated, limits)
         if outcome["excluded"] is not None:
             excluded[candidate_id] = outcome["excluded"]
             continue
@@ -110,17 +123,21 @@ def select_for_task(
         alternatives = ranked[1:]
         second_best = alternatives[0] if alternatives else None
         # 上位2候補の差が小さい場合は、どちらを採るかを確定しない。
-        if second_best is not None and scores[candidate_id] - scores[second_best] < SCORE_MARGIN:
+        if (
+            second_best is not None
+            and scores[candidate_id] - scores[second_best] < limits["score_margin"]
+        ):
             reasons.append("score_margin_small")
         # 総合点の勝者より主指標で大きく勝る候補がある場合は、用途の目的と食い違うため比較待ちにする。
         best_primary = max(ranked, key=lambda cid: (primary_values[cid], -scores[cid], cid))
         if (
             best_primary != candidate_id
-            and primary_values[best_primary] - primary_values[candidate_id] >= PRIMARY_GAP
+            and primary_values[best_primary] - primary_values[candidate_id] >= limits["primary_gap"]
         ):
             reasons.append("primary_metric_disagreement")
         decision = "needs_comparison" if reasons else "supported"
 
+    verdicts = _build_verdicts(decision, candidate_id, ranked, excluded, reasons, candidates)
     return {
         "task": task,
         "decision": decision,
@@ -130,8 +147,79 @@ def select_for_task(
         "reasons": reasons,
         "scores": {cid: round(scores[cid], 4) for cid in sorted(scores)},
         "excluded": dict(sorted(excluded.items())),
+        "candidate_verdicts": verdicts,
+        "thresholds": dict(limits),
         "rule_version": SELECTION_RULE_VERSION,
     }
+
+
+# {
+#   責務: [
+#     _resolve_thresholds: 既定値に呼び出し側の上書きを合わせ、値の範囲を検証する
+#   ]
+#   処理: [
+#     1: 既定値の写しを作る 2: 未知のキーを拒否する 3: 有限な非負の実数だけを受け入れる
+#   ]
+#   引数: [thresholds: 上書きする閾値(None可)]
+#   戻り値: [limits: 用途判定に使う閾値の完全な辞書]
+#   エラー: [未知のキー、非数、負の値、無限大・NaNの場合はValueErrorを送出する]
+# }
+def _resolve_thresholds(thresholds: dict | None) -> dict:
+    limits = dict(DEFAULT_THRESHOLDS)
+    for name, value in (thresholds or {}).items():
+        if name not in DEFAULT_THRESHOLDS:
+            raise ValueError(f"未知の閾値です: {name}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"閾値は数値で指定してください: {name}")
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"閾値は0以上の有限な値で指定してください: {name}")
+        limits[name] = float(value)
+    return limits
+
+
+# {
+#   責務: [
+#     _build_verdicts: 用途判定の結果から、候補ごとの採用・要確認・代替・除外と理由コードを作る
+#   ]
+#   処理: [
+#     1: 除外された候補は exclude と除外理由を付ける
+#     2: 判定が supported なら勝者を adopt、残りの有効候補を alternative にする
+#     3: 判定が needs_comparison なら有効候補を review にし、判定理由を付ける
+#     4: 判定が unknown なら有効候補が無いため除外理由だけを残す
+#   ]
+#   引数: [
+#     decision: 用途の判定, candidate_id: 勝者ID(無ければNone), ranked: 有効候補のID(総合点順),
+#     excluded: 除外理由の辞書, reasons: 判定理由の一覧, candidates: 入力候補の一覧
+#   ]
+#   戻り値: [verdicts: 候補IDから verdict・reason_codes(理由コードの一覧)を持つ辞書(ID順)]
+#   補足: [測定欠損や未実行の候補は採用・要確認にせず、除外理由をそのまま reason_codes に残す]
+# }
+def _build_verdicts(
+    decision: str,
+    candidate_id: str | None,
+    ranked: list[str],
+    excluded: dict[str, str],
+    reasons: list[str],
+    candidates: list[dict],
+) -> dict[str, dict]:
+    verdicts: dict[str, dict] = {}
+    for item in candidates:
+        cid = item["candidate_id"]
+        if cid in excluded:
+            verdicts[cid] = {"verdict": "exclude", "reason_codes": [excluded[cid]]}
+        elif cid not in ranked:
+            verdicts[cid] = {"verdict": "exclude", "reason_codes": ["no_comparable_candidate"]}
+        elif decision == "supported" and cid == candidate_id:
+            verdicts[cid] = {"verdict": "adopt", "reason_codes": ["highest_score"]}
+        elif decision == "supported":
+            verdicts[cid] = {"verdict": "alternative", "reason_codes": ["lower_score"]}
+        else:
+            # 比較待ちでは勝者も確定しないため、有効候補はすべて要確認にする。
+            verdicts[cid] = {
+                "verdict": "review",
+                "reason_codes": list(reasons) or ["needs_comparison"],
+            }
+    return dict(sorted(verdicts.items()))
 
 
 # {
@@ -145,7 +233,8 @@ def select_for_task(
 #     source_id: 元素材ID,
 #     candidates: 候補の一覧,
 #     calibrated: 校正済みの指標名の集合,
-#     tasks: 判定する用途名の列
+#     tasks: 判定する用途名の列,
+#     thresholds: 閾値の上書き(任意)
 #   ]
 #   戻り値: [
 #     result: source_id, rule_version, task_decisions(用途名から判定結果)
@@ -157,11 +246,14 @@ def select_for_source(
     candidates: list[dict],
     calibrated: frozenset[str] = frozenset(),
     tasks: tuple[str, ...] = tuple(TASK_RULES),
+    thresholds: dict | None = None,
 ) -> dict:
     return {
         "source_id": source_id,
         "rule_version": SELECTION_RULE_VERSION,
-        "task_decisions": {task: select_for_task(task, candidates, calibrated) for task in tasks},
+        "task_decisions": {
+            task: select_for_task(task, candidates, calibrated, thresholds) for task in tasks
+        },
     }
 
 
@@ -178,14 +270,17 @@ def select_for_source(
 #   引数: [
 #     item: 候補,
 #     rule: 用途の規則,
-#     calibrated: 校正済みの指標名の集合
+#     calibrated: 校正済みの指標名の集合,
+#     limits: 解決済みの閾値(省略時は既定値)
 #   ]
 #   戻り値: [
 #     outcome: excluded(除外理由。採用可能ならNone), score(総合点), primary(主指標の値)
 #   ]
 #   補足: [指標の値は0から1の実数だけを受け入れる。真偽値は数値として扱わない]
 # }
-def _score_candidate(item: dict, rule: dict, calibrated: frozenset[str]) -> dict:
+def _score_candidate(
+    item: dict, rule: dict, calibrated: frozenset[str], limits: dict | None = None
+) -> dict:
     status = item.get("status", "valid")
     if status == "invalid":
         return _excluded("invalid:" + (item.get("invalid_reason") or "unspecified"))
@@ -207,8 +302,9 @@ def _score_candidate(item: dict, rule: dict, calibrated: frozenset[str]) -> dict
         goodness[name] = 1.0 - float(value) if name in LOWER_IS_BETTER else float(value)
 
     # 声が残っていない候補は、他の指標が良くても採用しない。
+    floor = (limits or DEFAULT_THRESHOLDS)["speech_loss_floor"]
     speech = goodness.get("speech_preservation")
-    if speech is not None and speech < SPEECH_LOSS_FLOOR:
+    if speech is not None and speech < floor:
         return _excluded("invalid:speech_loss")
 
     total_weight = sum(rule["weights"].values())
