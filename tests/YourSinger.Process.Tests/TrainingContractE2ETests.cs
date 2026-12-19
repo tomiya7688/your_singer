@@ -360,9 +360,9 @@ public sealed class TrainingContractE2ETests
     // {
     //   責務: [BrokenAudioIsSavedAsUnreadableAudio: 音声が壊れた区間が、読めない理由つきで学習の評価に保存されることを確認する]
     //   処理: [1: 対象話者の1区間の音声を壊してjobを作ろうとする 2: 作成できた場合は、評価の該当区間が読めない音声として保存されたことを確認する]
-    //   補足: [現状は計画時の補完用音声の検証が例外で止まり、jobも評価も保存されない。本番の挙動の問題として扱うため Skip にする。直す場合は本番の修正と同時に外す]
+    //   補足: [計画時の例外は解消済み。評価の保存は確認済みだが、通しの結果は設計(excluded/unreadable_audio の区間を除いて学習する)に従い Succeeded になるため、テストの期待値 Failed と食い違う。期待値の決定まで Skip にする]
     // }
-    [Fact(Skip = "本番の不具合: 壊れた音声は計画時に例外で止まり、評価もjobも利用者向けの状態として保存されない(本番は修正しない方針)")]
+    [Fact(Skip = "期待値の未決定: 壊れた区間は評価で excluded/unreadable_audio になり、残りの eligible 区間で学習が成功する。通しの結果を Failed とするか Succeeded とするかを決めてから外す")]
     public async Task BrokenAudioIsSavedAsUnreadableAudio()
     {
         using var project = new TestProject();
