@@ -25,6 +25,27 @@ internal static class MfaMeasurementValidator
         catch (JsonException) { return false; }
     }
 
+    // {
+    //   責務: [IsAudioReadableAsync: 音声を補完用と同じPCM16 WAV規則で読めるかを確かめ、読めなければ例外にせず false を返す]
+    //   処理: [1: 作業領域内の音声を上限付きで開く 2: 補完用リーダーでヘッダとデータ範囲を検査する 3: 読めない・無い場合は false にする]
+    //   引数: [workspace: 作業領域, segment: 確かめる区間, token: 中断]
+    //   戻り値: [読めるとき true、壊れている・存在しないとき false]
+    //   副作用: [音声を読み取るだけで、どのファイルも変更しない]
+    // }
+    internal static async Task<bool> IsAudioReadableAsync(ProjectWorkspace workspace, UniversalVoiceSegment segment, CancellationToken token)
+    {
+        try
+        {
+            using var stream = MfaMeasurementFiles.OpenRead(workspace, segment.AudioPath, MfaMeasurementFiles.MaxAudioBytes);
+            await using var audio = await Pcm16PeriodicityReader.OpenAsync(stream, token, MfaMeasurementFiles.MaxAudioBytes);
+            return true;
+        }
+        catch (InvalidDataException) { return false; }
+        catch (EndOfStreamException) { return false; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
     // { 責務: [ValidateFeatureAsync: 実測方式と参照の整合を検証し、異常を明示して拒否する] }
     internal static async Task ValidateFeatureAsync(ProjectWorkspace workspace, UniversalVoiceSegment segment, CancellationToken token)
     {

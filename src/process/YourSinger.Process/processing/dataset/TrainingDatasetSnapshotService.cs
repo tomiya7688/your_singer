@@ -30,8 +30,9 @@ public sealed class TrainingDatasetSnapshotService(UniversalVoiceDatasetReposito
         foreach (var segment in dataset.Segments)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // { 処理: [保存済みsegmentの実測参照を投影とfingerprint作成前に検証する] }
-            if (segment.AlignmentMeasurement is not null)
+            // { 処理: [保存済みsegmentの実測参照を投影とfingerprint作成前に検証する。音声が壊れた区間は例外にせず、評価で読めない音声として扱う] }
+            if (segment.AlignmentMeasurement is not null &&
+                await MfaMeasurementValidator.IsAudioReadableAsync(workspace, segment, cancellationToken))
                 await MfaMeasurementValidator.ValidateFeatureAsync(workspace, segment, cancellationToken);
             if (speakerBySegment is not null)
             {
