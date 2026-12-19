@@ -58,7 +58,7 @@ public static class DiffSingerConfigRecipeCompiler
             {
                 "builtin.expressive_complex" or "builtin.characterized" => KnownKeys,
                 "builtin.soft_breathy" => ["use_breathiness_embed"],
-                "builtin.powerful" => ["use_tension_embed"],
+                "builtin.powerful" => ["use_voicing_embed", "use_tension_embed"],
                 _ => (IReadOnlyList<string>)[]
             };
             foreach (var key in expressive) overrides[key] = true;

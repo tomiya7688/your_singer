@@ -167,6 +167,20 @@ public sealed class SingingRecipeTests
         Assert.Equal(classic.ConfigHash, DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic")).ConfigHash);
     }
 
+    // {
+    //   "責務": {"Powerful_EnablesVoicingAndTensionEmbedsOnly": "builtin.powerful の設定差分が設計どおり Voicing/Tension だけを有効にすることを確かめる"},
+    //   "補足": ["設計: docs/design/v1-training/diffsinger-preset-realization.md の D-D (powerful は Voicing/Tension の条件付け)"]
+    // }
+    [Fact]
+    public void Powerful_EnablesVoicingAndTensionEmbedsOnly()
+    {
+        var result = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.powerful"));
+        Assert.True(result.Overrides["use_voicing_embed"]);
+        Assert.True(result.Overrides["use_tension_embed"]);
+        Assert.False(result.Overrides["use_breathiness_embed"]);
+        Assert.False(result.Overrides["use_energy_embed"]);
+    }
+
     [Fact]
     public void MissingBreathinessTeacher_BlocksExpressive()
     {

@@ -77,6 +77,8 @@
 
 - `soft_breathy`: 同一人物の柔らかい歌唱の出現・音色を基礎に、Breathiness/Voicing系に必要なharmonic/noiseを検証してから条件付け。単に小音量化/帯域カットしたWAVを「息声学習」と呼ばない。
 - `powerful`: 張りある同一人物の教師を選び、Voicing/Tensionの条件を能力/実測に応じたRecipeへ。無検証の固定高Tensionは不自然な鼻声/音割れに繋がりうるため禁止。
+  - 実装（builtin.powerful の overrides は `use_voicing_embed` / `use_tension_embed` を true）。実測教師の有無による不足判定は Compile の教師検査が担う。
+  - 未決: 教師の種類を検査しない呼び出し（`availableTeachers` が null）で、true の Tension/Voicing をそのまま出してよいか。設計で決まるまでコードは変えない。
 - **どちらも**特徴が無い/導入できない場合は、Acoustic variantとしてのデータ選択・学習stageでどこまで実現できるかを比較し、達成できないtraitを黙って「済」にしない。
 
 ### D-E: `characterized` / `reference_match`
