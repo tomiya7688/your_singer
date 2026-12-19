@@ -236,3 +236,14 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 - 完了内容(#274): 4つの `use_*_embed` キーと既定値(false)を、固定版 `configs/acoustic.yaml` の54-57行の原文抜粋 `tests/YourSinger.Process.Tests/Fixtures/diffsinger-v2.5.1-acoustic-embed-keys.yaml` と照合するテストを追加しました(`KnownKeys_MatchOfficialAcousticConfig_WithFalseDefaults`)。`classic_synthetic` の ConfigHash が、公式既定値から作った hash と一致することも確認します(`ClassicConfigHash_EqualsOfficialDefaultConfigHash`)。抜粋の全文hash(`ae7c509b…`)は `diffsinger-source.lock.json` と一致します。
 - 未実施: 実GPU・実モデルによる学習とOpenUtau実機での検証は、CPUだけの範囲では行いません。実configファイルのSHA-256照合は、C#の起動経路で `expected_config_sha256` を渡す既存テストで確認します。
 - 未対応: Duration/Variance/Vocoderの能力不足の個別返却と、質感からの実config生成（現状はbinarizeが作ったconfigのhashを固定）は後続です。
+
+## 実Python WorkerのCPUスモーク（再現手順）
+
+要約: 実Workerの`main.py`へ`train_diffsinger`要求を標準入力で渡し、CPUで3ステップの学習が完走することを確認しました（実GPU学習は未実施）。
+
+- 環境: Python 3.11、torch 2.15.0（CUDAなし）、lightning 2.3.3、公式DiffSinger 323a569。
+- trainer_root: `source`を公式ソースへのリンク、`runtime/python.exe`を検証用Pythonを呼ぶ実行スクリプトにして用意します。
+- 設定: 合成データのbinarize済み設定で`max_updates: 3`、`vocoder_ckpt`を必ず指定します（未指定だとNSF-HiFiGAN不在で失敗します）。
+- 実行: Worker配下で`CUDA_VISIBLE_DEVICES= python -m your_singer_ml.main < request.json`。要求は`command=train_diffsinger`、`accelerator=cpu`です。
+- 結果: `status=ok`、`exit_code=0`、`accelerator=cpu`、`model_ckpt_steps_3.ckpt`を出力しました。
+- 未実施: 実GPU学習、重みmanifest付き入口(`diffsinger_train_entry.py`)、binarize段のWorker経由実行。
