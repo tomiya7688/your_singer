@@ -218,6 +218,42 @@ public sealed class TrainingProviderTests : IDisposable
         Assert.False(Directory.Exists(jobDir));
     }
 
+    // {
+    //   責務: [InputHashMismatch_ThroughTrainingJobRunner_IsSavedAsFailed: TrainingJobRunner経由でProviderを呼び、入力sha256不一致が既存の Failed として保存されることを確認する]
+    //   処理: [1: 有効なProviderと不一致の入力artifactを用意する 2: 保存済みjobをTrainingJobRunnerで実行し、学習処理内でPluginWorkerAdapterを呼ぶ 3: Failedと理由の保存、Workerを起動せず出力先が作られないことを確認する]
+    //   補足: [偽workerは使わない(入力確認で起動前に失敗する)。CPUだけで動く]
+    // }
+    [Fact]
+    public async Task InputHashMismatch_ThroughTrainingJobRunner_IsSavedAsFailed()
+    {
+        var (registry, entry) = Enabled();
+        var input = Path.Combine(_root, "runner-input");
+        Directory.CreateDirectory(input);
+        File.WriteAllText(Path.Combine(input, "in.txt"), "data");
+        var context = new PluginRequestContext("job-1", "plan-1", input, [new PluginArtifact("in.txt", Sha("other"))]);
+        var jobDir = Path.Combine(_root, "runner-job");
+
+        using var project = new TestProject();
+        await project.SeedAsync(project.Segment("a", type: SegmentContentType.Singing));
+        var planner = project.Planner();
+        var batch = await planner.CreateBatchAsync(project.Workspace,
+            [new SpeakerTrainingSelection { SpeakerId = "spk_a", Target = TrainingTarget.Singing, AutoCorrectionEnabled = false }], TestProject.Token);
+        var jobId = Assert.Single(batch.Jobs).JobId;
+
+        var state = await new TrainingJobRunner(planner).RunAsync(project.Workspace, batch.BatchId, jobId, async token =>
+        {
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Failed, state);
+        var loaded = await project.Jobs.LoadBatchAsync(project.Workspace, batch.BatchId, TestProject.Token);
+        var job = Assert.Single(loaded!.Jobs);
+        Assert.Equal(TrainingJobState.Failed, job.State);
+        Assert.Contains("入力artifactのhashが一致しません", job.ErrorMessage);
+        Assert.False(Directory.Exists(jobDir));
+    }
+
     [Fact]
     public async Task Execute_TimesOut_AndKillsTheWorker()
     {
