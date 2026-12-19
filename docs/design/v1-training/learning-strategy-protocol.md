@@ -238,6 +238,7 @@ TexturePreset            TrainingStrategy             Backend/Provider
 ### Host側の要求（必須）
 
 - リクエストの `request_id`、`job_id`、`plan_hash`、`provider_id`、`operation_id/version`、入力artifactの `sha256` と許可した出力先を照合する。
+  - 実装（#138、`PluginWorkerAdapter`）: 要求の payload に `job_id`・`plan_hash` を入れ、応答の `job_id`・`plan_hash` が一致しなければ拒否する。入力artifactの `sha256` は実行前に照合し、不一致なら Worker を起動しない。`plan_hash` の算出方法は未決。
 - Provider stdoutを不正なJSON・サイズ上限超過・別request応答・予期しないeventで拒否する。
 - Providerが成功と応答しても、成果物ファイルの存在・許可path・hash・型・必須内容をHostが再確認し、偽成功を防止する。
 - 中断時はworker子プロセスも回収する。時間超過、GPU不足、worker crash、Provider削除、resource改竄を原因別に記録する。
