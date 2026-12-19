@@ -14,6 +14,24 @@ public sealed class PitchFeatureCompletionService
     };
     private const int MaxFeatureBytes = 32 * 1024 * 1024;
 
+    // {
+    //   "責務": {"ApplyAsync": "歌唱区間の音高欠損を補完し、補完結果と判定記録を返す。壊れた音声の区間は例外にせず補完対象から外す"},
+    //   "処理": [
+    //     "設定と対象種別を検証する",
+    //     "音声が読めなければ unreadable_audio として除外記録を返す",
+    //     "特徴と音声を読み補完を判定する",
+    //     "適用分だけ別ファイルへ保存し区間の参照を差し替える"
+    //   ],
+    //   "引数": {
+    //     "workspace": "作業領域",
+    //     "segment": "補完する区間(適用時に特徴の参照を書き換える)",
+    //     "settings": "音高補完の設定",
+    //     "cancellationToken": "中断"
+    //   },
+    //   "戻り値": {"補完判定の記録": "対象外・特徴なし・音声破損のときは理由つきの記録1件、対象外の区間は空"},
+    //   "副作用": {"features/completion": "補完が適用されたときだけ結果を保存し、segment の特徴の参照を更新する"},
+    //   "エラー": {"InvalidDataException": "特徴ファイルの形式不正・保存済み結果の破損", "OperationCanceledException": "中断"}
+    // }
     public async Task<IReadOnlyList<CorrectionRecord>> ApplyAsync(ProjectWorkspace workspace,
         UniversalVoiceSegment segment, PitchCompletionSettings settings, CancellationToken cancellationToken = default)
     {
@@ -30,6 +48,16 @@ public sealed class PitchFeatureCompletionService
                 Reason = "必要な音高・音量・有声性の特徴がないため、音高補完は未適用です。"
             }];
 
+        // 壊れた音声は例外で学習準備を止めず、補完対象から外す。評価の unreadable_audio と同じ判定(MfaMeasurementValidator)を使う。
+        if (!await MfaMeasurementValidator.IsAudioReadableAsync(workspace, segment, cancellationToken))
+            return [new CorrectionRecord
+            {
+                SegmentId = segment.SegmentId, SpeakerId = segment.SpeakerId,
+                State = CorrectionState.Rejected, Method = "unreadable-audio-rejection",
+                ApplicationStatus = CorrectionApplicationStatus.Applied,
+                Reason = "unreadable_audio: 音声を読み込めないため、音高補完の対象から外しました。"
+            }];
+
         var originalF0Path = segment.F0FeaturePath;
         var f0 = await ReadFramesAsync(Path.GetFullPath(originalF0Path, workspace.RootPath), cancellationToken);
         var energy = await ReadFramesAsync(Path.GetFullPath(segment.EnergyFeaturePath, workspace.RootPath), cancellationToken);
@@ -38,9 +66,17 @@ public sealed class PitchFeatureCompletionService
             Path.GetFullPath(segment.AudioPath, workspace.RootPath), cancellationToken);
         var inputFingerprint = Hash(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            algorithm = PitchGapInterpolator.Version, settings, segment.SegmentId, segment.SourceId,
-            segment.SpeakerId, segment.CacheKey, segment.Phonemes,
-            audio = wave.ContentHash, f0 = f0.Hash, energy = energy.Hash, voicing = voicing.Hash
+            algorithm = PitchGapInterpolator.Version,
+            settings,
+            segment.SegmentId,
+            segment.SourceId,
+            segment.SpeakerId,
+            segment.CacheKey,
+            segment.Phonemes,
+            audio = wave.ContentHash,
+            f0 = f0.Hash,
+            energy = energy.Hash,
+            voicing = voicing.Hash
         }, JsonOptions));
 
         var completed = new PitchGapInterpolator().Complete(f0.Frames, energy.Frames, voicing.Frames,
@@ -63,8 +99,11 @@ public sealed class PitchFeatureCompletionService
                 ["voicing.json"] = voicingBytes,
                 ["manifest.json"] = JsonSerializer.SerializeToUtf8Bytes(new
                 {
-                    schema_version = 1, algorithm = PitchGapInterpolator.Version, input_fingerprint = inputFingerprint,
-                    f0_sha256 = Hash(f0Bytes), voicing_sha256 = Hash(voicingBytes),
+                    schema_version = 1,
+                    algorithm = PitchGapInterpolator.Version,
+                    input_fingerprint = inputFingerprint,
+                    f0_sha256 = Hash(f0Bytes),
+                    voicing_sha256 = Hash(voicingBytes),
                     estimated_frame_count = completed.Decisions.Where(x => x.Applied).Sum(x => x.EndFrameExclusive - x.StartFrame)
                 }, JsonOptions)
             };
@@ -87,16 +126,22 @@ public sealed class PitchFeatureCompletionService
         };
         records.AddRange(completed.Decisions.Select(decision => new CorrectionRecord
         {
-            SegmentId = segment.SegmentId, SpeakerId = segment.SpeakerId, Phoneme = decision.Phoneme,
+            SegmentId = segment.SegmentId,
+            SpeakerId = segment.SpeakerId,
+            Phoneme = decision.Phoneme,
             State = decision.Applied
                 ? decision.OriginalValues.All(x => x == 0) ? CorrectionState.Estimated : CorrectionState.Corrected
                 : CorrectionState.WeakObserved,
             Method = PitchGapInterpolator.Version,
             ApplicationStatus = decision.Applied ? CorrectionApplicationStatus.Applied : CorrectionApplicationStatus.Deferred,
-            Confidence = decision.Confidence, Reason = decision.Reason,
-            StartFrame = decision.StartFrame, EndFrameExclusive = decision.EndFrameExclusive,
-            OriginalValues = [.. decision.OriginalValues], ResultValues = [.. decision.ResultValues],
-            OriginalFeaturePath = originalF0Path, ResultFeaturePath = decision.Applied ? correctedF0Path : null,
+            Confidence = decision.Confidence,
+            Reason = decision.Reason,
+            StartFrame = decision.StartFrame,
+            EndFrameExclusive = decision.EndFrameExclusive,
+            OriginalValues = [.. decision.OriginalValues],
+            ResultValues = [.. decision.ResultValues],
+            OriginalFeaturePath = originalF0Path,
+            ResultFeaturePath = decision.Applied ? correctedF0Path : null,
             InputFingerprint = inputFingerprint
         }));
         return records;
