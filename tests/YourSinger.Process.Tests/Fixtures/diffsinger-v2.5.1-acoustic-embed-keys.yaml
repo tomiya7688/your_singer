@@ -1,0 +1,7 @@
+# 固定DiffSinger v2.5.1 (openvpi/DiffSinger 323a5693245b827caba0ab1a7371fe5ca885b061, Apache-2.0) の configs/acoustic.yaml からの抜粋。
+# 全文の SHA-256 は ae7c509bea25ed2d8ea036800ebb4071a9988878d5a0b059c9758ded52383600 (diffsinger-source.lock.json と一致)。
+# 行は公式ファイルの54-57行を原文のまま写したもの。OptionsHash の既定値の照合に使う。
+use_energy_embed: false
+use_breathiness_embed: false
+use_voicing_embed: false
+use_tension_embed: false

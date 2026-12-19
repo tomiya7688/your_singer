@@ -231,4 +231,6 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 - 表現教師（breathiness/energy/tension/voicing）が無いのに対応する `use_*_embed=true` は作らず、`BlockingReasons` に不足を返します。未登録のMod質感は `natural` に置き換えず、明示登録を要求します。
 - workerは `expected_config_sha256` を受け取ると実configファイルのSHA-256を照合し、不一致なら失敗します。run報告の `config_sha256` に実ファイルのhashを記録します。
 - C#の`DiffSingerTrainerService.TrainAsync`は、Trainerへ渡す実configのSHA-256を起動前に計算して必ず`expected_config_sha256`で渡し、結果の`config_sha256`が一致しなければ失敗します。
+- 完了内容(#274): 4つの `use_*_embed` キーと既定値(false)を、固定版 `configs/acoustic.yaml` の54-57行の原文抜粋 `tests/YourSinger.Process.Tests/Fixtures/diffsinger-v2.5.1-acoustic-embed-keys.yaml` と照合するテストを追加しました(`KnownKeys_MatchOfficialAcousticConfig_WithFalseDefaults`)。`classic_synthetic` の ConfigHash が、公式既定値から作った hash と一致することも確認します(`ClassicConfigHash_EqualsOfficialDefaultConfigHash`)。抜粋の全文hash(`ae7c509b…`)は `diffsinger-source.lock.json` と一致します。
+- 未実施: 実GPU・実モデルによる学習とOpenUtau実機での検証は、CPUだけの範囲では行いません。実configファイルのSHA-256照合は、C#の起動経路で `expected_config_sha256` を渡す既存テストで確認します。
 - 未対応: Duration/Variance/Vocoderの能力不足の個別返却と、質感からの実config生成（現状はbinarizeが作ったconfigのhashを固定）は後続です。
