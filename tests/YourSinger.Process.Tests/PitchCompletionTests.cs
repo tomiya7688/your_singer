@@ -273,6 +273,30 @@ public sealed class PitchCompletionTests
         Assert.False(Directory.Exists(Path.Combine(p.Workspace.FeaturesPath, "completion")));
     }
 
+    // {
+    //   "責務": {"BrokenAudioIsExcludedFromCompletionWithoutThrowing": "AutoCorrection有効時に壊れたWAVの歌唱区間を例外にせず、unreadable_audio として補完対象から外すことを確認する"},
+    //   "処理": [
+    //     "歌唱区間の音声を壊れたバイト列に置き換える",
+    //     "AutoCorrection を有効にして補正を作る",
+    //     "例外が出ないことと、区間が unreadable_audio の除外記録になることを確認する",
+    //     "補完結果が保存されず、区間の特徴の参照が変わらないことを確認する"
+    //   ],
+    //   "補足": ["期待値は docs/design/packets/training-a20-a35.md の #107 節と training-a01-a19.md の「破損・読めない音声は excluded / unreadable_audio として除外し、残りで学習続行」に従う。CPUのみで動く"]
+    // }
+    [Fact]
+    public async Task BrokenAudioIsExcludedFromCompletionWithoutThrowing()
+    {
+        using var p = new TestProject();
+        var source = await SeedPitchAsync(p);
+        await File.WriteAllBytesAsync(Path.Combine(p.Workspace.RootPath, source.AudioPath), [0x00, 0x01, 0x02], Token);
+        var view = await p.Correction().BuildAsync(p.Workspace, true, Token);
+        var record = Assert.Single(view.AppliedCorrections, x => x.Method == "unreadable-audio-rejection" && x.SegmentId == source.SegmentId);
+        Assert.Equal(CorrectionState.Rejected, record.State);
+        Assert.Contains("unreadable_audio", record.Reason);
+        Assert.Equal(source.F0FeaturePath, view.Segments.Single(x => x.SegmentId == source.SegmentId).F0FeaturePath);
+        Assert.False(Directory.Exists(Path.Combine(p.Workspace.FeaturesPath, "completion")));
+    }
+
     [Fact]
     public async Task ManualExclusionIsNotReintroducedByCompletion()
     {
