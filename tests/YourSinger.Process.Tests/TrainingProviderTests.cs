@@ -39,8 +39,9 @@ public sealed class TrainingProviderTests : IDisposable
             path = os.path.join(out, name); open(path, 'w', encoding='utf-8').write(text)
             return dict(path=name, sha256=hashlib.sha256(text.encode('utf-8')).hexdigest())
         def reply(result): print(json.dumps(dict(request_id=request['request_id'], status='ok', result=result)))
-        base = dict(protocol_version='1', operation_id=payload['operation_id'])
+        base = dict(protocol_version='1', operation_id=payload['operation_id'], job_id=payload['job_id'], plan_hash=payload['plan_hash'])
         if mode == 'hang': time.sleep(60)
+        elif mode == 'wrongjob': reply(dict(base, job_id='other-job', artifacts=[]))
         elif mode == 'malformed': print('not json')
         elif mode == 'protocol': reply(dict(base, protocol_version='2', artifacts=[]))
         elif mode == 'badhash':
@@ -77,6 +78,13 @@ public sealed class TrainingProviderTests : IDisposable
         ProviderVersion = entry.Provider.Version,
         ProviderHash = entry.Hash
     };
+
+    // {
+    //   責務: [Ctx: テスト用の既定の要求文脈(job_id・plan_hash・入力基準ディレクトリ)を作る]
+    //   引数: [inputs: 照合する入力artifact(省略可)]
+    //   戻り値: [context: 要求文脈]
+    // }
+    private PluginRequestContext Ctx(params PluginArtifact[] inputs) => new("job-1", "plan-1", _root, inputs);
 
     private (TrainingProviderRegistry Registry, TrainingProviderEntry Entry) Enabled(string name = "p")
     {
@@ -148,7 +156,7 @@ public sealed class TrainingProviderTests : IDisposable
     public async Task Execute_Succeeds_AndReturnsVerifiedArtifacts()
     {
         var (registry, entry) = Enabled();
-        var result = await Adapter(registry).ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job"), new { mode = "ok" }, TestProject.Token);
+        var result = await Adapter(registry).ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job"), new { mode = "ok" }, TestProject.Token);
         Assert.Equal("a.txt", Assert.Single(result.Artifacts).Path);
     }
 
@@ -159,13 +167,13 @@ public sealed class TrainingProviderTests : IDisposable
         var entry = registry.Register(MakeProvider("p")).Entry!;
         var adapter = Adapter(registry);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            adapter.ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
+            adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
         registry.Enable("acme.provider", "1.0.0", entry.Origin);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            adapter.ExecuteAsync(Ref(entry), "acme.other", Path.Combine(_root, "job"), new { }, TestProject.Token));
+            adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.other", Path.Combine(_root, "job"), new { }, TestProject.Token));
         File.AppendAllText(Path.Combine(entry.Root, "worker.py"), "\n# tampered\n");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            adapter.ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
+            adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
     }
 
     [Theory]
@@ -174,11 +182,40 @@ public sealed class TrainingProviderTests : IDisposable
     [InlineData("badhash")]
     [InlineData("unexpected")]
     [InlineData("escape")]
+    [InlineData("wrongjob")]
     public async Task Execute_NeverTreatsBrokenResponsesAsSuccess(string mode)
     {
         var (registry, entry) = Enabled();
         await Assert.ThrowsAnyAsync<Exception>(() => Adapter(registry)
-            .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-" + mode), new { mode }, TestProject.Token));
+            .ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-" + mode), new { mode }, TestProject.Token));
+    }
+
+    [Fact]
+    public async Task InputArtifactHashMatch_RunsWithTheJobAndPlanIds()
+    {
+        var (registry, entry) = Enabled();
+        var input = Path.Combine(_root, "input-ok");
+        Directory.CreateDirectory(input);
+        File.WriteAllText(Path.Combine(input, "in.txt"), "data");
+        var context = new PluginRequestContext("job-1", "plan-1", input, [new PluginArtifact("in.txt", Sha("data"))]);
+        // 入力のsha256が一致し、応答の job_id・plan_hash も一致するので成功として受け入れる。
+        var result = await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", Path.Combine(_root, "job-input-ok"), new { mode = "ok" }, TestProject.Token);
+        Assert.Equal("a.txt", Assert.Single(result.Artifacts).Path);
+    }
+
+    [Fact]
+    public async Task InputArtifactHashMismatch_IsRefusedBeforeTheWorkerStarts()
+    {
+        var (registry, entry) = Enabled();
+        var input = Path.Combine(_root, "input-ng");
+        Directory.CreateDirectory(input);
+        File.WriteAllText(Path.Combine(input, "in.txt"), "data");
+        var context = new PluginRequestContext("job-1", "plan-1", input, [new PluginArtifact("in.txt", Sha("other"))]);
+        var jobDir = Path.Combine(_root, "job-input-ng");
+        // sha256 が一致しない入力は失敗(InvalidDataException)になり、Workerを起動しないので出力先も作られない。
+        await Assert.ThrowsAsync<InvalidDataException>(() => Adapter(registry).ExecuteAsync(
+            Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, TestProject.Token));
+        Assert.False(Directory.Exists(jobDir));
     }
 
     [Fact]
@@ -187,7 +224,7 @@ public sealed class TrainingProviderTests : IDisposable
         var (registry, entry) = Enabled();
         var started = DateTime.UtcNow;
         await Assert.ThrowsAsync<TimeoutException>(() => Adapter(registry, 2)
-            .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-hang"), new { mode = "hang" }, TestProject.Token));
+            .ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-hang"), new { mode = "hang" }, TestProject.Token));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30));
     }
 
@@ -203,8 +240,8 @@ public sealed class TrainingProviderTests : IDisposable
 
         // 異常終了は成功扱いにせず、登録と有効化の状態も変えない。
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(crashing), "acme.train", Path.Combine(_root, "job-crash"), new { mode = "crash" }, TestProject.Token));
-        var ok = await adapter.ExecuteAsync(Ref(healthy), "acme.train", Path.Combine(_root, "job-healthy"), new { mode = "ok" }, TestProject.Token);
+            Ref(crashing), Ctx(), "acme.train", Path.Combine(_root, "job-crash"), new { mode = "crash" }, TestProject.Token));
+        var ok = await adapter.ExecuteAsync(Ref(healthy), Ctx(), "acme.train", Path.Combine(_root, "job-healthy"), new { mode = "ok" }, TestProject.Token);
         Assert.Single(ok.Artifacts);
         Assert.Equal(2, registry.Entries.Count(x => x.Enabled));
     }
@@ -218,7 +255,7 @@ public sealed class TrainingProviderTests : IDisposable
         var started = DateTime.UtcNow;
         // 呼出し元の取消は、タイムアウト(TimeoutException)ではなく取消として返す。
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Adapter(registry, 20)
-            .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-cancel"), new { mode = "hang" }, cancel.Token));
+            .ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-cancel"), new { mode = "hang" }, cancel.Token));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30));
     }
 
@@ -227,10 +264,10 @@ public sealed class TrainingProviderTests : IDisposable
     {
         var (registry, entry) = Enabled("disable");
         var adapter = Adapter(registry);
-        await adapter.ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-disable-1"), new { mode = "ok" }, TestProject.Token);
+        await adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-disable-1"), new { mode = "ok" }, TestProject.Token);
         registry.Disable("acme.provider", "1.0.0");
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(entry), "acme.train", Path.Combine(_root, "job-disable-2"), new { mode = "ok" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-disable-2"), new { mode = "ok" }, TestProject.Token));
     }
 
     [Fact]
@@ -250,13 +287,13 @@ public sealed class TrainingProviderTests : IDisposable
         // 資源の欠損は、資源なしで続行せず実行を拒否する。
         File.Delete(Path.Combine(resourceDir, "model.bin"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(withResource), "acme.train", Path.Combine(_root, "job-res"), new { mode = "ok" }, TestProject.Token));
+            Ref(withResource), Ctx(), "acme.train", Path.Combine(_root, "job-res"), new { mode = "ok" }, TestProject.Token));
 
         // 実行ファイルの欠損も同様に拒否する。
         registry.Enable("acme.second", "1.0.0", withoutWorker.Origin);
         File.Delete(Path.Combine(entryDir, "worker.py"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(withoutWorker), "acme.train", Path.Combine(_root, "job-entry"), new { mode = "ok" }, TestProject.Token));
+            Ref(withoutWorker), Ctx(), "acme.train", Path.Combine(_root, "job-entry"), new { mode = "ok" }, TestProject.Token));
     }
 
     [Fact]
@@ -269,13 +306,13 @@ public sealed class TrainingProviderTests : IDisposable
         var adapter = Adapter(registry);
 
         // 宣言された probe は、書込みなしの空の応答として受け入れる。
-        var probe = await adapter.InvokeAsync(Ref(entry), "acme.train", "probe", Path.Combine(_root, "job-probe"), new { mode = "empty" }, TestProject.Token);
+        var probe = await adapter.InvokeAsync(Ref(entry), Ctx(), "acme.train", "probe", Path.Combine(_root, "job-probe"), new { mode = "empty" }, TestProject.Token);
         Assert.Empty(probe.Artifacts);
         // 宣言していない段階は、Workerを起動せずに拒否する。
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.InvokeAsync(
-            Ref(entry), "acme.train", "execute", Path.Combine(_root, "job-exec"), new { mode = "empty" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", "execute", Path.Combine(_root, "job-exec"), new { mode = "empty" }, TestProject.Token));
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.InvokeAsync(
-            Ref(entry), "acme.train", "train_forever", Path.Combine(_root, "job-x"), new { mode = "empty" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", "train_forever", Path.Combine(_root, "job-x"), new { mode = "empty" }, TestProject.Token));
     }
 
     [Fact]
@@ -286,7 +323,7 @@ public sealed class TrainingProviderTests : IDisposable
         registry.Enable("acme.provider", "1.0.0", entry.Origin);
         // 書込みを宣言していないProviderが出力を返しても、成功として受け入れない。
         await Assert.ThrowsAsync<InvalidDataException>(() => Adapter(registry).ExecuteAsync(
-            Ref(entry), "acme.train", Path.Combine(_root, "job-readonly"), new { mode = "ok" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-readonly"), new { mode = "ok" }, TestProject.Token));
     }
 
     [Fact]
