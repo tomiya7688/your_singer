@@ -358,17 +358,17 @@ public sealed class TrainingContractE2ETests
     }
 
     // {
-    //   責務: [BrokenAudioIsSavedAsUnreadableAudio: 音声が壊れた区間が、読めない理由つきで学習の評価に保存されることを確認する]
-    //   処理: [1: 対象話者の1区間の音声を壊してjobを作ろうとする 2: 作成できた場合は、評価の該当区間が読めない音声として保存されたことを確認する]
-    //   補足: [計画時の例外は解消済み。評価の保存は確認済みだが、通しの結果は設計(excluded/unreadable_audio の区間を除いて学習する)に従い Succeeded になるため、テストの期待値 Failed と食い違う。期待値の決定まで Skip にする]
+    //   責務: [BrokenAudioIsSavedAsUnreadableAudio: 音声が壊れた区間を除外して学習が成功し、読めない理由つきで評価に保存されることを確認する]
+    //   処理: [1: 対象話者の1区間の音声を壊してjobを作る 2: 学習を実行し、結果が Succeeded であることを確認する 3: 評価の該当区間が unreadable_audio として除外されて保存されたことを確認する]
+    //   補足: [壊れた区間は excluded/unreadable_audio とし、残りの eligible 区間で学習を続行する設計(docs/design/packets/training-a01-a19.md)に従う]
     // }
-    [Fact(Skip = "期待値の未決定: 壊れた区間は評価で excluded/unreadable_audio になり、残りの eligible 区間で学習が成功する。通しの結果を Failed とするか Succeeded とするかを決めてから外す")]
+    [Fact]
     public async Task BrokenAudioIsSavedAsUnreadableAudio()
     {
         using var project = new TestProject();
         var (batchId, jobId) = await PlanAsync(project, corruptFirstSpeechAudio: true);
         var outcome = await Pipeline(project, "ok").RunAsync(project.Workspace, batchId, jobId, "trainer", "lock", TestProject.Token);
-        Assert.Equal(TrainingJobState.Failed, outcome.State);
+        Assert.Equal(TrainingJobState.Succeeded, outcome.State);
         var assessment = await new TrainingAssessmentRepository().LoadAsync(project.Workspace, jobId, TestProject.Token);
         var item = Assert.Single(assessment!.Items, x => x.SegmentId == "speech_00");
         Assert.NotEqual("eligible", item.Eligibility);
