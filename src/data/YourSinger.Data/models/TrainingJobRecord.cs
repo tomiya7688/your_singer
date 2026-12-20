@@ -93,6 +93,8 @@ public sealed class TrainingResolvedPlanRecord
     // 実行できないときの理由(候補ごとの停止理由を平らにしたもの)。
     public List<string> StopReasons { get; init; } = [];
     public DateTimeOffset ResolvedAt { get; init; } = DateTimeOffset.UtcNow;
+    // 計画の正規JSON(キー昇順)のsha256(D-35)。Preflight が計算して保存する。null は未計算(旧データ)。ResolvedAt は含めない。
+    public string? PlanHash { get; set; }
 }
 
 public sealed class TrainingRejectedAlternativeRecord
