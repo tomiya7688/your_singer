@@ -207,7 +207,8 @@ def cluster_average_linkage(matrix: np.ndarray, threshold: float) -> np.ndarray:
 #   "引数": [
 #     "vector: 区間の代表ベクトル",
 #     "own_label: 所属しているクラスタのラベル",
-#     "centroids: ラベルから話者中心ベクトルへの辞書"
+#     "centroids: ラベルから話者中心ベクトルへの辞書",
+#     "own_centroid: 区間自身を除いた所属話者中心。省略時はcentroids[own_label]を使う"
 #   ],
 #   "戻り値": ["MembershipDecision"],
 #   "副作用": "なし"
@@ -216,8 +217,10 @@ def decide_membership(
     vector: np.ndarray,
     own_label: int,
     centroids: dict[int, np.ndarray],
+    own_centroid: np.ndarray | None = None,
 ) -> MembershipDecision:
-    own_distance = _cosine_distance(vector, centroids[own_label])
+    base = centroids[own_label] if own_centroid is None else own_centroid
+    own_distance = _cosine_distance(vector, base)
     others = [
         _cosine_distance(vector, centroid)
         for label, centroid in centroids.items()
@@ -241,7 +244,7 @@ def decide_membership(
 #     "短すぎる・窓が無い区間を低情報としてレビュー候補にする",
 #     "窓同士の最大cos距離が閾値以上の区間を二人の重なり疑いとしてレビュー候補にする",
 #     "残りの区間の窓平均を代表ベクトルにし、平均連結でクラスタを作る",
-#     "各区間を所属判定し、確定したものだけ話者と割り当てにする",
+#     "各区間を自分を除いた所属中心で所属判定し、確定したものだけ話者と割り当てにする",
 #     "話者ごとに確定区間の長さ・代表区間・中心ベクトルを求める"
 #   ],
 #   "引数": ["segments: SegmentWindowsの列"],
@@ -284,7 +287,10 @@ def analyze_segment_embeddings(
     assigned: list[tuple[int, SegmentWindows, np.ndarray, MembershipDecision]] = []
     for index, (segment, vector) in enumerate(candidates):
         label = int(labels[index])
-        decision = decide_membership(vector, label, centroids)
+        # 区間自身を所属中心に含めると自己一致で同点が見えなくなるため、自分を除いた中心で判定する。
+        peers = [k for k in range(len(candidates)) if k != index and int(labels[k]) == label]
+        own_centroid = _normalize(matrix[peers].mean(axis=0)) if peers else None
+        decision = decide_membership(vector, label, centroids, own_centroid)
         if decision.kind == "assigned":
             assigned.append((label, segment, vector, decision))
         else:
