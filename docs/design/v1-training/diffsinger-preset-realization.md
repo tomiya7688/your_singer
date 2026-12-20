@@ -235,4 +235,7 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 - C#の`DiffSingerTrainerService.TrainAsync`は、Trainerへ渡す実configのSHA-256を起動前に計算して必ず`expected_config_sha256`で渡し、結果の`config_sha256`が一致しなければ失敗します。
 - 完了内容(#274): 4つの `use_*_embed` キーと既定値(false)を、固定版 `configs/acoustic.yaml` の54-57行の原文抜粋 `tests/YourSinger.Process.Tests/Fixtures/diffsinger-v2.5.1-acoustic-embed-keys.yaml` と照合するテストを追加しました(`KnownKeys_MatchOfficialAcousticConfig_WithFalseDefaults`)。`classic_synthetic` の ConfigHash が、公式既定値から作った hash と一致することも確認します(`ClassicConfigHash_EqualsOfficialDefaultConfigHash`)。抜粋の全文hash(`ae7c509b…`)は `diffsinger-source.lock.json` と一致します。
 - 未実施: 実GPU・実モデルによる学習とOpenUtau実機での検証は、CPUだけの範囲では行いません。実configファイルのSHA-256照合は、C#の起動経路で `expected_config_sha256` を渡す既存テストで確認します。
-- 未対応: Duration/Variance/Vocoderの能力不足の個別返却と、質感からの実config生成（現状はbinarizeが作ったconfigのhashを固定）は後続です。
+- 未対応: Duration/Variance/Vocoderの能力不足の個別返却は後続です。
+- 実装状況（質感→overlay）: `DiffSingerConfigRecipeCompiler.ToOverlayYaml` が、作成済み(Ready)のRecipeの overrides を公式キーのYAML（キー昇順）にします。教師不足・未登録質感のRecipeは例外にし、overlayを作りません。テストは `PowerfulOverlayYaml_SetsOfficialKeysFromRecipe` と `BlockedRecipe_DoesNotProduceOverlayYaml` です。
+- 未接続: 現在Trainerへ渡る実configは `diffsinger_binarize.write_training_config` が作り、`use_*_embed` を含みません（公式既定false）。`ToOverlayYaml` の出力はworker payloadへまだ渡していません。`use_*_embed=true` を実configへ入れるのは、教師の特徴列をbinarizeで用意してからの後続です（空値を0にして水増ししない契約を守るため）。
+- 未決: 教師の種類を検査しない呼出し（`availableTeachers` が null）で、true の Tension/Voicing をそのまま出してよいか。設計で決まるまでコードは変えません。

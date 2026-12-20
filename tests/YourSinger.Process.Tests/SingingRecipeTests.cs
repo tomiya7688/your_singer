@@ -181,6 +181,30 @@ public sealed class SingingRecipeTests
         Assert.False(result.Overrides["use_energy_embed"]);
     }
 
+    // {
+    //   "責務": {"PowerfulOverlayYaml_SetsOfficialKeysFromRecipe": "builtin.powerful のRecipeから出したoverlay YAMLに、その overrides の公式キーが設定されていることを確かめる"},
+    //   "補足": ["CPUのみ。Trainerは起動しない", "教師検査なし(availableTeachers が null)で作る"]
+    // }
+    [Fact]
+    public void PowerfulOverlayYaml_SetsOfficialKeysFromRecipe()
+    {
+        var recipe = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.powerful"));
+        var yaml = DiffSingerConfigRecipeCompiler.ToOverlayYaml(recipe);
+        Assert.Contains("use_voicing_embed: true\n", yaml);
+        Assert.Contains("use_tension_embed: true\n", yaml);
+        Assert.Contains("use_breathiness_embed: false\n", yaml);
+        Assert.Contains("use_energy_embed: false\n", yaml);
+    }
+
+    [Fact]
+    public void BlockedRecipe_DoesNotProduceOverlayYaml()
+    {
+        var teachers = new HashSet<string>(["energy", "tension", "voicing"]);
+        var recipe = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.expressive_complex"), teachers);
+        Assert.False(recipe.Ready);
+        Assert.Throws<InvalidOperationException>(() => DiffSingerConfigRecipeCompiler.ToOverlayYaml(recipe));
+    }
+
     [Fact]
     public void MissingBreathinessTeacher_BlocksExpressive()
     {
