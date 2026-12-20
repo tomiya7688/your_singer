@@ -57,6 +57,8 @@ public sealed class TrainingPreflightService(
             target, job.SpeakerId, texture, inventory, job.RequestedTrainingMode!.Value, candidates,
             environment.Hardware, environment.Checkpoints, job.Seed));
         var record = ToRecord(resolved, plannerReasons);
+        // D-35: 解決結果の正規JSONのhashを計画と一緒に保存し、実行前後で計画が変わっていないかの照合に使えるようにする。
+        record.PlanHash = TrainingPlanHash.Compute(record);
         job.ResolvedPlan = record;
         await jobRepository.SaveBatchAsync(workspace, batch, cancellationToken);
         return record;
