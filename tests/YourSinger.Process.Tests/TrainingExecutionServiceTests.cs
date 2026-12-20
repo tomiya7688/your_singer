@@ -101,6 +101,21 @@ public sealed class TrainingExecutionServiceTests
         Assert.Equal(TrainingJobState.Succeeded, (await LoadAsync(project)).State);
     }
 
+    // {
+    //   責務: [PreflightStoresThePlanHash...: Preflight が保存する plan_hash が、保存済み計画の内容と一致することを確認する(D-35)]
+    // }
+    [Fact]
+    public async Task PreflightStoresThePlanHashInTheJobAndItMatchesTheSavedPlan()
+    {
+        using var project = new TestProject();
+        await StoreAsync(project);
+        // Preflight の保存後に読み直しても、保存済みの PlanHash が計画の内容のhashと一致する(D-35)。
+        var plan = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0), Ready, TestProject.Token);
+        var saved = (await LoadAsync(project)).ResolvedPlan!;
+        Assert.Equal(TrainingPlanHash.Compute(plan), saved.PlanHash);
+        Assert.Equal(TrainingPlanHash.Compute(saved), saved.PlanHash);
+    }
+
     [Fact]
     public async Task ANonExecutablePlanNeverStartsTheTrainerAndKeepsTheJobPending()
     {

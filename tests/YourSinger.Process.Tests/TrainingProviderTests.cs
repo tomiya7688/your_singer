@@ -423,4 +423,20 @@ public sealed class TrainingProviderTests : IDisposable
         var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireProviderIntact(job, registry));
         Assert.Contains("登録後に変更", error.Message);
     }
+
+    // {
+    //   責務: [UnregisteredProviderPlan_IsRefusedBeforeAnyStart: 登録簿にないProviderを使う計画が、Workerを起動する前に拒否されることを確認する(D-35)]
+    //   処理: [1: 空の登録簿に対し、Providerを使う計画の照合を行う 2: 例外になり、Providerが登録されていないことが理由に含まれることを確認する]
+    //   補足: [Preflight は計画を作り直すため、実行直前の照合(RequireProviderIntact)で判定する。偽workerは使わない]
+    // }
+    [Fact]
+    public void UnregisteredProviderPlan_IsRefusedBeforeAnyStart()
+    {
+        var source = new TrainingProviderRegistry();
+        var entry = source.Register(MakeProvider("gate-unregistered")).Entry!;
+        var job = PlanJob(entry);
+        var empty = new TrainingProviderRegistry();
+        var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireProviderIntact(job, empty));
+        Assert.Contains("登録されていない", error.Message);
+    }
 }
