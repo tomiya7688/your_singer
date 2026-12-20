@@ -254,6 +254,111 @@ public sealed class TrainingProviderTests : IDisposable
         Assert.False(Directory.Exists(jobDir));
     }
 
+    // {
+    //   責務: [SaveJobWithPlan: 学習ジョブを作り、保存済みのPlanHashを持つ解決済み計画を書き込む]
+    //   引数: [project: テスト用プロジェクト, planHash: 保存するplan_hash(null は計画なしの旧データ)]
+    //   戻り値: [batchId・jobId: 対象ジョブ]
+    //   副作用: [ジョブのバッチを保存する]
+    // }
+    private static async Task<(string BatchId, string JobId)> SaveJobWithPlan(TestProject project, string? planHash)
+    {
+        await project.SeedAsync(project.Segment("a", type: SegmentContentType.Singing));
+        var batch = await project.Planner().CreateBatchAsync(project.Workspace,
+            [new SpeakerTrainingSelection { SpeakerId = "spk_a", Target = TrainingTarget.Singing, AutoCorrectionEnabled = false }], TestProject.Token);
+        var job = Assert.Single(batch.Jobs);
+        if (planHash is not null)
+        {
+            job.ResolvedPlan = new TrainingResolvedPlanRecord
+            {
+                ManifestHash = "m",
+                InventoryRevision = "r",
+                Executable = true,
+                ProviderId = "acme.provider",
+                PlanHash = planHash
+            };
+            await project.Jobs.SaveBatchAsync(project.Workspace, batch, TestProject.Token);
+        }
+        return (batch.BatchId, job.JobId);
+    }
+
+    // {
+    //   責務: [SavedPlanHash_IsPassedToTheRequest_AndTheWorkerEchoesIt: 保存済みPlanHashが実行経路の要求に入り、Workerの応答と一致して成功することを確認する]
+    //   処理: [1: 保存済みPlanHashのジョブを用意する 2: 実行経路で要求を作りAdapterで実行する 3: 成功と出力の保存を確認する]
+    // }
+    [Fact]
+    public async Task SavedPlanHash_IsPassedToTheRequest_AndTheWorkerEchoesIt()
+    {
+        var (registry, entry) = Enabled();
+        using var project = new TestProject();
+        var (batchId, jobId) = await SaveJobWithPlan(project, "plan-saved");
+        var jobDir = Path.Combine(_root, "wired-job");
+
+        var state = await new TrainingJobRunner(project.Planner()).RunAsync(project.Workspace, batchId, jobId, async token =>
+        {
+            var job = (await project.Jobs.LoadBatchAsync(project.Workspace, batchId, token))!.Jobs.Single();
+            var context = TrainingExecutionService.CreatePluginRequest(job, _root, []);
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Succeeded, state);
+        Assert.True(File.Exists(Path.Combine(jobDir, "a.txt")));
+    }
+
+    // {
+    //   責務: [SavedPlanHashMismatch_RefusesBeforeWorkerStarts: 要求のplan_hashが保存済みと違うとき、Workerを起動せずFailedとして保存されることを確認する]
+    //   処理: [1: 保存済みPlanHashのジョブを用意する 2: 要求のplan_hashだけ別の値にして実行する 3: Failed・理由の保存と出力先が作られないことを確認する]
+    // }
+    [Fact]
+    public async Task SavedPlanHashMismatch_RefusesBeforeWorkerStarts_AndIsSavedAsFailed()
+    {
+        var (registry, entry) = Enabled();
+        using var project = new TestProject();
+        var (batchId, jobId) = await SaveJobWithPlan(project, "plan-saved");
+        var jobDir = Path.Combine(_root, "mismatch-job");
+
+        var state = await new TrainingJobRunner(project.Planner()).RunAsync(project.Workspace, batchId, jobId, async token =>
+        {
+            var job = (await project.Jobs.LoadBatchAsync(project.Workspace, batchId, token))!.Jobs.Single();
+            var context = TrainingExecutionService.CreatePluginRequest(job, _root, []) with { PlanHash = "plan-other" };
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Failed, state);
+        var saved = Assert.Single((await project.Jobs.LoadBatchAsync(project.Workspace, batchId, TestProject.Token))!.Jobs);
+        Assert.Contains("保存済みの計画と一致しません", saved.ErrorMessage);
+        Assert.False(Directory.Exists(jobDir));
+    }
+
+    // {
+    //   責務: [LegacyJobWithoutPlanHash_KeepsTheExistingBehavior: 旧データ(PlanHashなし)は要求のplan_hashが空のままになり、従来どおりWorkerを起動せず拒否されることを確認する]
+    //   処理: [1: 計画なしのジョブを用意する 2: 実行経路で要求を作る 3: 要求が空の照合値を持ち、Workerを起動せずFailedになることを確認する]
+    // }
+    [Fact]
+    public async Task LegacyJobWithoutPlanHash_KeepsTheExistingBehavior()
+    {
+        var (registry, entry) = Enabled();
+        using var project = new TestProject();
+        var (batchId, jobId) = await SaveJobWithPlan(project, null);
+        var jobDir = Path.Combine(_root, "legacy-job");
+
+        var state = await new TrainingJobRunner(project.Planner()).RunAsync(project.Workspace, batchId, jobId, async token =>
+        {
+            var job = (await project.Jobs.LoadBatchAsync(project.Workspace, batchId, token))!.Jobs.Single();
+            var context = TrainingExecutionService.CreatePluginRequest(job, _root, []);
+            Assert.Equal(string.Empty, context.PlanHash);
+            Assert.Null(context.StoredPlanHash);
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Failed, state);
+        var saved = Assert.Single((await project.Jobs.LoadBatchAsync(project.Workspace, batchId, TestProject.Token))!.Jobs);
+        Assert.Contains("plan_hashがありません", saved.ErrorMessage);
+        Assert.False(Directory.Exists(jobDir));
+    }
+
     [Fact]
     public async Task Execute_TimesOut_AndKillsTheWorker()
     {
