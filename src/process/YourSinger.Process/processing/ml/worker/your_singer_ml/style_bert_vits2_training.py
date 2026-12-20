@@ -45,6 +45,26 @@ def _observed_mode_from_staged(staged: dict | None) -> str | None:
     }.get(staged.get("type"))
 
 
+# {
+#   責務: [_require_observed_mode: 要求された学習モードと、起動前に実際に置いた初期化の種別が一致することを確認する]
+#   処理: [1: 旧形式(モード未指定)は確認しない 2: 置いた重みから観測モードを求める 3: 要求と異なる、または未観測なら失敗にする]
+#   引数: [resolved: payload の resolved_training_mode(未指定は None)、staged: session.stage_report() の結果]
+#   戻り値: [observed: 一致した観測モード。未指定のときは None]
+#   エラー: [観測モードが要求と異なる、または観測できないとき RuntimeError。暗黙の移行を成功として扱わない]
+#   副作用: [なし]
+#   補足: [モード指定の無言の fallback(重み読込失敗からscratchへ等)を、実行レポート不一致として止めるための確認]
+# }
+def _require_observed_mode(resolved: str | None, staged: dict | None) -> str | None:
+    if resolved is None:
+        return None
+    observed = _observed_mode_from_staged(staged)
+    if observed != resolved:
+        raise RuntimeError(
+            f"学習モードの実行記録が一致しません。要求={resolved}, 観測={observed}。無言の移行として失敗にします。"
+        )
+    return observed
+
+
 # { 責務: [_run_stages: 準備済みジョブの各工程を実行し、成果物と実行記録を返す(失敗は呼び出し側が記録する)] }
 def _run_stages(payload: dict, session: StyleBertVits2TrainingSession) -> dict:
     log_path = session.output / "trainer.log"
@@ -79,6 +99,8 @@ def _run_stages(payload: dict, session: StyleBertVits2TrainingSession) -> dict:
             if stage == "initialize":
                 # 初期化方式が計画どおりに置かれたことを、学習の前に実ファイルで確認する。
                 staged = session.stage_report()
+                # 要求と実際の初期化が食い違えば、学習を始める前に失敗にする。
+                _require_observed_mode(session.resolved_mode, staged)
     artifacts = session.require_artifacts()
     result = dict(
         exit_code=0,

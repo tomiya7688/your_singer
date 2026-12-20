@@ -6,6 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from your_singer_ml.style_bert_vits2_session import PRETRAINED_NAMES, StyleBertVits2TrainingSession
+from your_singer_ml.style_bert_vits2_training import (
+    _observed_mode_from_staged,
+    _require_observed_mode,
+)
 
 
 # {
@@ -158,6 +162,39 @@ class StyleBertVits2InitializationTests(unittest.TestCase):
         session = StyleBertVits2TrainingSession(self.payload)
         session.prepare()
         self.assertIsNone(session.stage_report())
+
+
+# {
+#   責務: [StyleBertVits2ObservedModeTests: 要求モードと起動前に置かれた初期化の種別の照合を確認する]
+#   補足: [合成資源のみ。Trainerが実際に読み込んだかは確認しない(staged_before_launch の範囲)]
+# }
+class StyleBertVits2ObservedModeTests(unittest.TestCase):
+    def test_matching_fine_tune_and_from_scratch_are_accepted(self):
+        pretrained = dict(type="pretrained_checkpoint", components=[])
+        scratch = dict(type="random_initialization", components=[])
+        self.assertEqual(_require_observed_mode("fine_tune", pretrained), "fine_tune")
+        self.assertEqual(_require_observed_mode("from_scratch", scratch), "from_scratch")
+
+    def test_mismatched_mode_fails_instead_of_silently_switching(self):
+        pretrained = dict(type="pretrained_checkpoint", components=[])
+        scratch = dict(type="random_initialization", components=[])
+        with self.assertRaises(RuntimeError):
+            _require_observed_mode("from_scratch", pretrained)
+        with self.assertRaises(RuntimeError):
+            _require_observed_mode("fine_tune", scratch)
+
+    def test_unobserved_initialization_fails_when_a_mode_was_requested(self):
+        with self.assertRaises(RuntimeError):
+            _require_observed_mode("fine_tune", None)
+
+    def test_legacy_payload_without_a_mode_is_not_checked(self):
+        self.assertIsNone(_require_observed_mode(None, None))
+        self.assertIsNone(
+            _require_observed_mode(None, dict(type="pretrained_checkpoint", components=[]))
+        )
+
+    def test_unknown_staged_type_is_not_observed(self):
+        self.assertIsNone(_observed_mode_from_staged(dict(type="something_else")))
 
 
 if __name__ == "__main__":
