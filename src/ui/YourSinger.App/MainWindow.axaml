@@ -105,16 +105,22 @@
             <ComboBox x:Name="SingingTextureCombo" Width="260" Margin="0,0,0,8" SelectionChanged="OnTextureChanged" />
           </WrapPanel>
           <TextBlock x:Name="TextureDescriptionText" TextWrapping="Wrap" Text="質感を選ばない場合は「自然」の既定で作成します。選んだ質感は別の方式へ黙って変えず、実現できない場合は理由を表示します。" />
+          <TextBlock Text="任意の参考音声(同じ話者の声。目標とする表現の手本として使います)" FontWeight="SemiBold" />
+          <WrapPanel Orientation="Horizontal">
+            <Button Content="参考音声を選ぶ" Click="OnSelectReferenceAudioClick" Margin="0,0,8,8" />
+            <Button Content="選択を外す" Click="OnClearReferenceAudioClick" Margin="0,0,8,8" />
+            <TextBlock x:Name="ReferenceAudioText" Text="未選択(任意です)" VerticalAlignment="Center" Margin="0,0,0,8" />
+          </WrapPanel>
           <Expander Header="高度な設定(初期化モード)">
             <StackPanel Spacing="6" Margin="0,6,0,0">
               <ComboBox x:Name="TrainingModeCombo" Width="260" />
               <TextBlock TextWrapping="Wrap" Text="自動は、素材と初期重みの有無から追加学習か新規学習かを決めます。追加学習・新規学習を選ぶと、その方式で計画します(満たせない場合は理由を出して止まります)。" />
             </StackPanel>
           </Expander>
-          <Expander Header="素材量と推奨学習計画(ジョブ作成後に、選んだ質感・初期化モードで表示)">
+          <Expander Header="素材量と推奨学習計画(ジョブ作成前も、選択話者・質感・初期化モードで表示)">
             <StackPanel Spacing="6" Margin="0,6,0,0">
               <Button Content="推奨学習計画を表示" Click="OnShowPlanPreviewClick" HorizontalAlignment="Left" />
-              <TextBlock x:Name="PlanPreviewText" TextWrapping="Wrap" Text="学習ジョブを作成すると、発話・歌唱・声質参照の素材量と、選んだ質感での推奨計画を表示します。" />
+              <TextBlock x:Name="PlanPreviewText" TextWrapping="Wrap" Text="「推奨学習計画を表示」を押すと、チェックした話者の発話・歌唱・声質参照の素材量と、選んだ質感での推奨計画を、ジョブ作成前に表示します。" />
             </StackPanel>
           </Expander>
           <TextBlock
