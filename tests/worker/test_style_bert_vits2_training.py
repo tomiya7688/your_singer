@@ -263,5 +263,33 @@ class StyleBertVits2TrainingTests(unittest.TestCase):
             style_bert_vits2_entry.require_training_runtime("cpu")
 
 
+# {
+#   責務: [StyleBertVits2FailureRecordTests: 取消・タイムアウトが失敗種別として残り、result.json を作らないことを確認する]
+#   補足: [工程は実行せず、_run_stages を例外で失敗させて記録の経路だけを見る]
+# }
+class StyleBertVits2FailureRecordTests(unittest.TestCase):
+    # {
+    #   責務: [test_cancel_and_timeout_are_recorded_without_result_json: 取消とタイムアウトがrun_failure.jsonに残り、成功の result.json が無いことを確認する]
+    #   処理: [1: 例外ごとに一時出力先のsessionを用意する 2: _run_stages を例外で失敗させる 3: 種別と再送出と result.json の不在を確認する]
+    # }
+    def test_cancel_and_timeout_are_recorded_without_result_json(self):
+        from unittest.mock import MagicMock
+
+        cases = ((KeyboardInterrupt(), "canceled"), (TimeoutError("停止"), "timeout"))
+        for error, kind in cases:
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)
+                session = MagicMock(emotion_styles=[], output=output)
+                with patch.object(
+                    style_bert_vits2_training, "StyleBertVits2TrainingSession", return_value=session
+                ):
+                    with patch.object(style_bert_vits2_training, "_run_stages", side_effect=error):
+                        with self.assertRaises(type(error)):
+                            style_bert_vits2_training.train_style_bert_vits2({})
+                record = json.loads((output / "run_failure.json").read_text(encoding="utf-8"))
+                self.assertEqual(record["kind"], kind)
+                self.assertFalse((output / "result.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
