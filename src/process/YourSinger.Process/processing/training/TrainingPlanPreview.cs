@@ -41,6 +41,16 @@ public static class TrainingPlanPreview
         return lines;
     }
 
+    // {
+    //   責務: [DescribeReferenceAudio: 任意の参考音声の選択状況を、計画表示の1行にする]
+    //   引数: [path: 選んだ参考音声のパス(未選択は null か空)]
+    //   戻り値: [line: 同じ話者の参考音声で、目標の表現の手本として使うこと、およびジョブへの保存が未接続であることを含む行]
+    // }
+    public static string DescribeReferenceAudio(string? path) =>
+        string.IsNullOrWhiteSpace(path)
+            ? "参考音声: 未選択(任意)"
+            : $"参考音声: {Path.GetFileName(path)}(同じ話者の参考音声。目標の表現の手本として使う予定です。学習ジョブへの保存は未接続で、今回の学習には反映されません)";
+
     private static void AddTalk(List<string> lines, TalkTrainingPlan plan)
     {
         lines.Add(plan.HasCandidates ? "推奨する学習の流れ(先頭が第一候補)" : "成立する学習計画がありません。");
