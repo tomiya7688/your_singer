@@ -8,19 +8,31 @@ public sealed class TrainingPlanPreviewTests
 {
     private static SpeakerDataInventory Inventory(double speech, double singing) => new()
     {
-        SchemaVersion = "1", SpeakerId = "spk_a", DatasetFingerprint = "fp", CalculationVersion = "v", InventoryRevision = "rev",
+        SchemaVersion = "1",
+        SpeakerId = "spk_a",
+        DatasetFingerprint = "fp",
+        CalculationVersion = "v",
+        InventoryRevision = "rev",
         Speech = new SpeechInventory
         {
-            RawSeconds = speech, EligibleSeconds = speech, DistinctRecordings = speech > 0 ? 3 : 0,
-            IndependentUtterances = (int)(speech / 3), TranscriptUsableCount = (int)(speech / 3), PhonemeCoverageCount = 30
+            RawSeconds = speech,
+            EligibleSeconds = speech,
+            DistinctRecordings = speech > 0 ? 3 : 0,
+            IndependentUtterances = (int)(speech / 3),
+            TranscriptUsableCount = (int)(speech / 3),
+            PhonemeCoverageCount = 30
         },
         Singing = new SingingInventory
         {
-            RawSeconds = singing, EligibleSeconds = singing, DistinctRecordings = singing > 0 ? 3 : 0,
-            IndependentPhrases = (int)(singing / 5), PitchBinsObserved = 4
+            RawSeconds = singing,
+            EligibleSeconds = singing,
+            DistinctRecordings = singing > 0 ? 3 : 0,
+            IndependentPhrases = (int)(singing / 5),
+            PitchBinsObserved = 4
         },
         IdentityReference = new IdentityReferenceInventory { EligibleSeconds = speech + singing, DistinctSources = 3 },
-        MeasurementStatus = new() { ["duration"] = ConfidenceStatus.Measured }, DerivedTags = []
+        MeasurementStatus = new() { ["duration"] = ConfidenceStatus.Measured },
+        DerivedTags = []
     };
 
     private static string Text(TrainingTarget t, string? preset, SpeakerDataInventory inv, TrainingMode mode = TrainingMode.Auto) =>
