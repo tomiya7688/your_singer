@@ -12,10 +12,12 @@ public sealed record PluginExecutionResult(string ProviderId, string OperationId
 // {
 //   責務: [PluginRequestContext: 1回の要求の識別情報(job_id・plan_hash)と、実行前に照合する入力artifactを保持する]
 //   フィールド: [JobId: 対象ジョブのID(要求の job_id に送り、応答と一致を確認する), PlanHash: 計画のhash(要求の plan_hash に送り、応答と一致を確認する),
-//     InputDirectory: 入力artifactの基準ディレクトリ(Providerルートではなくジョブの入力側), InputArtifacts: 入力artifactの相対パスとsha256の一覧]
+//     InputDirectory: 入力artifactの基準ディレクトリ(Providerルートではなくジョブの入力側), InputArtifacts: 入力artifactの相対パスとsha256の一覧,
+//     StoredPlanHash: ジョブに保存済みのplan_hash(null は照合しない。値があれば PlanHash と一致しないとWorkerを起動しない)]
 //   補足: [入力artifactのsha256が一致しない場合、Workerを起動せず InvalidDataException にする(呼び出し側のジョブが既存の Failed として保存する)]
 // }
-public sealed record PluginRequestContext(string JobId, string PlanHash, string InputDirectory, IReadOnlyList<PluginArtifact> InputArtifacts);
+public sealed record PluginRequestContext(string JobId, string PlanHash, string InputDirectory, IReadOnlyList<PluginArtifact> InputArtifacts,
+    string? StoredPlanHash = null);
 
 // {
 //   責務: [PluginWorkerAdapter: 有効化された第三者Providerの宣言済みoperation・段階だけを、既存のMlWorkerClient経由で実行する]
@@ -93,7 +95,7 @@ public sealed class PluginWorkerAdapter(
     //   責務: [VerifyInputs: Workerを起動する前に、job_id・plan_hashの有無と入力artifactのsha256を確認する]
     //   引数: [providerId: 対象Providerの名前(エラー表示用), context: job_id・plan_hash・入力artifact]
     //   副作用: [入力artifactのファイルを読んでhashを計算する]
-    //   エラー: [job_id・plan_hashが空、入力が基準ディレクトリの外、入力ファイルがない、sha256が一致しないときInvalidDataException(Workerを起動しない)]
+    //   エラー: [job_id・plan_hashが空、保存済みplan_hashと要求のplan_hashが違う、入力が基準ディレクトリの外、入力ファイルがない、sha256が一致しないときInvalidDataException(Workerを起動しない)]
     // }
     private static void VerifyInputs(string providerId, PluginRequestContext context)
     {
@@ -101,6 +103,9 @@ public sealed class PluginWorkerAdapter(
             throw new InvalidDataException($"Provider {providerId} の要求にjob_idがありません。");
         if (string.IsNullOrWhiteSpace(context.PlanHash))
             throw new InvalidDataException($"Provider {providerId} の要求にplan_hashがありません。");
+        // 保存済みのplan_hashがある場合は、要求の値と一致しなければ計画が変わっているので起動しない(D-35)。
+        if (context.StoredPlanHash is not null && context.StoredPlanHash != context.PlanHash)
+            throw new InvalidDataException($"Provider {providerId} の要求のplan_hashが保存済みの計画と一致しません。Workerは起動しません。");
         foreach (var input in context.InputArtifacts)
         {
             var full = TrainingProviderValidator.Contain(context.InputDirectory, input.Path);
