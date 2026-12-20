@@ -242,3 +242,40 @@ def _candidate_violations(
     if any(spans[index][1] < spans[index - 1][2] - 1e-6 for index in range(1, len(spans))):
         reasons.append("overlap")
     return reasons
+
+
+# {
+#   責務: [select_segments_for_remeasure: 歌詞状態が変わった区間のうち、保存済み測定を再利用できない区間だけを再測定対象に選ぶ]
+#   処理: [1: segment_idの重複を拒否する 2: 前回と今回のlyric_statusが同じ区間は再利用する 3: 変わった区間はmeasurement_reuse_statusで再利用可否を判定する 4: 再利用できない区間だけを再測定対象にする]
+#   引数: [segments: 区間ごとのdict（segment_id、previous_lyric_status（不明な旧記録はNone）、lyric_status、measurement（保存済み測定recordまたはNone）、audio_sha256、phonemes（今回の歌詞由来音素列））]
+#   戻り値: [selection: remeasure（再測定する区間IDの一覧）、keep（再利用する区間IDの一覧）、reasons（区間IDごとの理由。再利用可能はreusable、それ以外はmeasurement_reuse_statusの値、歌詞状態が同じならlyric_status_unchanged）]
+#   エラー: [segment_idが重複する場合はValueErrorで伝える]
+#   補足: [前回の状態が不明な区間は変わったものとして扱う。歌詞状態が変わらない区間は測定が古くても再測定しない（D-36）]
+# }
+def select_segments_for_remeasure(segments: list[dict]) -> dict:
+    remeasure: list[str] = []
+    keep: list[str] = []
+    reasons: dict[str, str] = {}
+    seen: set[str] = set()
+    for segment in segments:
+        segment_id = str(segment["segment_id"])
+        if segment_id in seen:
+            raise ValueError(f"segment_idが重複しています: {segment_id}")
+        seen.add(segment_id)
+        previous = segment.get("previous_lyric_status")
+        if previous is not None and previous == segment["lyric_status"]:
+            keep.append(segment_id)
+            reasons[segment_id] = "lyric_status_unchanged"
+            continue
+        record = segment.get("measurement")
+        status = measurement_reuse_status(
+            record if isinstance(record, dict) else {},
+            segment["audio_sha256"],
+            list(segment["phonemes"]),
+        )
+        if status == "reusable":
+            keep.append(segment_id)
+        else:
+            remeasure.append(segment_id)
+        reasons[segment_id] = status
+    return {"remeasure": remeasure, "keep": keep, "reasons": reasons}

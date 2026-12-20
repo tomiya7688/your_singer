@@ -182,7 +182,7 @@ class MfaExecutionTests(unittest.TestCase):
                 "measure",
                 return_value=MfaMeasurementResult(measured, record_path, record_sha256, "2" * 64),
             ):
-                timings, confidence, method, warning, reference = _align_training_phonemes(
+                timings, confidence, method, warning, reference, _ = _align_training_phonemes(
                     workspace / "a.wav", workspace, ["a"], 1.0, 0.99, []
                 )
         self.assertEqual(measured, timings)
@@ -206,7 +206,7 @@ class MfaExecutionTests(unittest.TestCase):
             patch.object(MfaForcedAligner, "measure", side_effect=ValueError("unsupported phone")),
             patch("your_singer_ml.universal_features._phonemize", return_value=["a"]),
         ):
-            _, _, method, warning, reference = _align_training_phonemes(
+            _, _, method, warning, reference, _ = _align_training_phonemes(
                 Path("a.wav"),
                 Path("."),
                 ["a"],
@@ -221,7 +221,7 @@ class MfaExecutionTests(unittest.TestCase):
     # { 責務: [test_empty_phonemes_have_no_measurement_reference: 音素なしの応答へ実測参照を付けない] }
     def test_empty_phonemes_have_no_measurement_reference(self):
         with patch.object(MfaForcedAligner, "measure") as measure:
-            timings, confidence, method, warning, reference = _align_training_phonemes(
+            timings, confidence, method, warning, reference, _ = _align_training_phonemes(
                 Path("unused.wav"), Path("."), [], 1.0, 0.0, []
             )
         measure.assert_not_called()
@@ -261,6 +261,7 @@ class MfaExecutionTests(unittest.TestCase):
                         "sha256": "1" * 64,
                         "audio_sha256": "2" * 64,
                     },
+                    "matched",
                 ),
             ) as align,
             patch(

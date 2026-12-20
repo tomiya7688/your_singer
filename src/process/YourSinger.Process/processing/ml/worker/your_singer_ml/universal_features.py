@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .f0_octave import annotate_f0_records
 from .mfa_alignment import ALIGNMENT_METHOD, MfaForcedAligner
+from .mfa_alignment_result import MfaLyricError
 from .audio_features import (
     _coefficient_of_variation,
     _extract_frame_features,
@@ -61,6 +62,7 @@ def extract_universal_features(payload: dict) -> dict:
         alignment_method,
         alignment_warning,
         measurement_reference,
+        lyric_status,
     ) = _align_training_phonemes(
         audio_path, workspace, phonemes, duration_sec, asr_confidence, alignment_units
     )
@@ -105,6 +107,7 @@ def extract_universal_features(payload: dict) -> dict:
         "alignment_method": alignment_method,
         "alignment_warning": alignment_warning,
         "alignment_measurement": measurement_reference,
+        "lyric_status": lyric_status,
         "f0_provenance": f0_provenance,
         "f0_feature_path": f0_path,
         "energy_feature_path": energy_path,
@@ -209,7 +212,7 @@ def _summarize_feature_series(
 #   責務: [_align_training_phonemes: 実測を優先し音素時刻の方式と限界を返す]
 #   処理: [1: 同梱MFAで音素境界を実測する 2: 未対応発音や不正出力を推定値と区別する]
 #   引数: [audio_path: 音声, workspace: 作業領域, phonemes: 内部音素列, duration_sec: 音声長, asr_confidence: 認識信頼度, alignment_units: ASR単語時刻]
-#   戻り値: [alignment: 音素時刻、未校正の信頼度、方式、警告、実測記録参照（推定時はNone）]
+#   戻り値: [alignment: 音素時刻、未校正の信頼度、方式、警告、実測記録参照（推定時はNone）、歌詞状態（matched / lyric_mismatch / unsupported_phoneme / invalid_format、音素なし・歌詞由来でない失敗はNone）]
 #   エラー: [必須資源の欠落やMFA実行失敗は呼出元へ伝える]
 # }
 def _align_training_phonemes(
@@ -219,9 +222,9 @@ def _align_training_phonemes(
     duration_sec: float,
     asr_confidence: float,
     alignment_units: list[dict],
-) -> tuple[list[dict], float, str, str | None, dict | None]:
+) -> tuple[list[dict], float, str, str | None, dict | None, str | None]:
     if not phonemes:
-        return [], 0.0, "unavailable", "文字起こしから音素を取得できませんでした。", None
+        return [], 0.0, "unavailable", "文字起こしから音素を取得できませんでした。", None, None
     try:
         measurement = MfaForcedAligner().measure(audio_path, phonemes, duration_sec, workspace)
     except ValueError as error:
@@ -229,7 +232,9 @@ def _align_training_phonemes(
         timings, confidence, method = _align_phonemes(
             phonemes, duration_sec, asr_confidence, alignment_units
         )
-        return timings, confidence, method, str(error), None
+        # 歌詞状態は歌詞由来の不一致だけを記録し、それ以外の失敗は未評価(None)とする。
+        lyric_status = error.lyric_status if isinstance(error, MfaLyricError) else None
+        return timings, confidence, method, str(error), None, lyric_status
     # 保存・参照の失敗を推定値の成功へ変換しない。
     return (
         measurement.timings,
@@ -237,6 +242,7 @@ def _align_training_phonemes(
         ALIGNMENT_METHOD,
         "MFA境界の正確さは未確認です。信頼度は未校正のため0を記録しています。",
         measurement.reference(workspace),
+        "matched",
     )
 
 
