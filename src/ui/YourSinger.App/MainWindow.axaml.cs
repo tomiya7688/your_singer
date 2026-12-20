@@ -434,6 +434,7 @@ public sealed partial class MainWindow : Window
 
             var batch = await planner.CreateBatchAsync(_workspace, selections);
             createdBatchId = batch.BatchId;
+            _planPreviewJobs = batch.Jobs;
             TrainingList.ItemsSource = batch.Jobs.Select(job =>
                 $"{job.SpeakerId} / {TargetLabel(job.Target)} / {job.State} / {job.SegmentIds.Count} segments").ToArray();
             StatusText.Text = $"学習ジョブ {batch.Jobs.Count}件を作成しました。";

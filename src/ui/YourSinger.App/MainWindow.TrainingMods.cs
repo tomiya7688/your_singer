@@ -21,6 +21,11 @@ public sealed partial class MainWindow
         _modWindowOpen = true;
         try { await new ModManagementWindow().ShowDialog(this); }
         catch (Exception) { StatusText.Text = "学習Modの管理画面を開けませんでした。Modフォルダを確認してください。"; }
-        finally { _modWindowOpen = false; }
+        finally
+        {
+            _modWindowOpen = false;
+            // Modの有効・無効で質感が変わるため、選択肢を共有登録簿から読み直す。
+            InitializePlanSelection();
+        }
     }
 }
