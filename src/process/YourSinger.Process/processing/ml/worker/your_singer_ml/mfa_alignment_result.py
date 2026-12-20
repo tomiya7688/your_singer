@@ -4,6 +4,19 @@ import math
 
 
 # {
+#   責務: [MfaLyricError: 歌詞由来の音素列とMFA結果の不一致理由を、ValueErrorのまま歌詞状態付きで伝える]
+#   フィールド: [lyric_status: unsupported_phoneme / lyric_mismatch / invalid_format のいずれか]
+#   処理: [1: ValueErrorとして既存の呼出元へ伝える 2: 歌詞状態を属性として保持する]
+#   引数: [message: 利用者向けの説明, lyric_status: 歌詞状態]
+#   補足: [ValueErrorの派生にして既存の except ValueError の経路を変えない]
+# }
+class MfaLyricError(ValueError):
+    def __init__(self, message: str, lyric_status: str) -> None:
+        super().__init__(message)
+        self.lyric_status = lyric_status
+
+
+# {
 #   責務: [MfaPronunciation: 内部音素と日本語MFAモデルの一音素対応を管理する]
 #   フィールド: [PHONE_MAP: 境界を分割・結合しない発音表記対応]
 #   処理: [1: 対応できる音素列だけを発音辞書用に変換する]
@@ -46,8 +59,9 @@ class MfaPronunciation:
         if not phonemes or any(
             not isinstance(phone, str) or phone not in cls.PHONE_MAP for phone in phonemes
         ):
-            raise ValueError(
-                "日本語MFAへ一音素ずつ対応できない音素があります。促音などは追加対応が必要です。"
+            raise MfaLyricError(
+                "日本語MFAへ一音素ずつ対応できない音素があります。促音などは追加対応が必要です。",
+                "unsupported_phoneme",
             )
         return [cls.PHONE_MAP[phone] for phone in phonemes]
 
@@ -70,17 +84,17 @@ class MfaAlignmentResultReader:
         if not math.isfinite(duration_sec) or duration_sec <= 0:
             raise ValueError("音声長が不正です。")
         if not isinstance(document, dict):
-            raise ValueError("MFA出力がJSON objectではありません。")
+            raise MfaLyricError("MFA出力がJSON objectではありません。", "invalid_format")
         entries = document.get("tiers", {}).get("phones", {}).get("entries")
         if not isinstance(entries, list) or not entries:
-            raise ValueError("MFA出力に音素区間がありません。")
+            raise MfaLyricError("MFA出力に音素区間がありません。", "invalid_format")
 
         # 無音も含めた時刻順を検証し、不正区間の除去で成功に見せない。
         voiced_entries = []
         previous_end = 0.0
         for entry in entries:
             if not isinstance(entry, list) or len(entry) != 3:
-                raise ValueError("MFA音素区間の形式が不正です。")
+                raise MfaLyricError("MFA音素区間の形式が不正です。", "invalid_format")
             start, end, label = entry
             if (
                 type(start) not in (int, float)
@@ -92,12 +106,12 @@ class MfaAlignmentResultReader:
                 or end > duration_sec
                 or not isinstance(label, str)
             ):
-                raise ValueError("MFA音素時刻の範囲または順序が不正です。")
+                raise MfaLyricError("MFA音素時刻の範囲または順序が不正です。", "invalid_format")
             previous_end = end
             if label not in ("", "sil"):
                 voiced_entries.append(entry)
         if [entry[2] for entry in voiced_entries] != model_phones:
-            raise ValueError("MFA実測音素列が指定した発音列と一致しません。")
+            raise MfaLyricError("MFA実測音素列が指定した発音列と一致しません。", "lyric_mismatch")
 
         # MFA JSONは校正済みの音素信頼度を持たないため、ASRの信頼度を流用しない。
         return [
