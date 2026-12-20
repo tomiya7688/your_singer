@@ -27,6 +27,15 @@ public sealed record TrainingModPackReport(
 public sealed record TrainingModItemReport(string Kind, string Id, string Version, string Status, string Reason);
 
 // {
+//   責務: [TrainingModImportResult: zip取込の結果。受理されたModの読込結果、または拒否の日本語理由を持つ]
+//   フィールド: [
+//     Accepted: Modフォルダへ配置できたか。PackId: 配置したModのID(拒否時は null)。
+//     Reason: 拒否理由(受理時は空)。Report: 再読込後のそのModの状態(拒否時は null)
+//   ]
+// }
+public sealed record TrainingModImportResult(bool Accepted, string? PackId, string Reason, TrainingModPackReport? Report);
+
+// {
 //   責務: [TrainingModPackLoader: %LOCALAPPDATA%/YourSinger/mods/<pack-id>/ を読み、Modの宣言を既存の登録簿へ登録・外す]
 //   処理: [
 //     1: 再読込のたびに、前回登録した宣言を全て外してから、フォルダを順に読み直す(処理中Jobの版を切り替えない)
@@ -37,7 +46,7 @@ public sealed record TrainingModItemReport(string Kind, string Id, string Versio
 //   補足: [
 //     登録簿(TexturePresetRegistry・TrainingStrategyRegistry・TrainingProviderRegistry)の検証規則は既存のまま使う。
 //     有効化の選択はメモリ上だけに保持する(永続化の場所は設計に無い。要決定)。
-//     zip の取込は行わない(手動配置のみ。要決定)。
+//     zip の取込は ImportZip(TrainingModPackLoader.ZipImport.cs)で、安全性を検査してから配置する。
 //   ]
 // }
 public sealed partial class TrainingModPackLoader(
