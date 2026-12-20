@@ -239,3 +239,14 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 - 実装状況（質感→overlay）: `DiffSingerConfigRecipeCompiler.ToOverlayYaml` が、作成済み(Ready)のRecipeの overrides を公式キーのYAML（キー昇順）にします。教師不足・未登録質感のRecipeは例外にし、overlayを作りません。テストは `PowerfulOverlayYaml_SetsOfficialKeysFromRecipe` と `BlockedRecipe_DoesNotProduceOverlayYaml` です。
 - 未接続: 現在Trainerへ渡る実configは `diffsinger_binarize.write_training_config` が作り、`use_*_embed` を含みません（公式既定false）。`ToOverlayYaml` の出力はworker payloadへまだ渡していません。`use_*_embed=true` を実configへ入れるのは、教師の特徴列をbinarizeで用意してからの後続です（空値を0にして水増ししない契約を守るため）。
 - 未決: 教師の種類を検査しない呼出し（`availableTeachers` が null）で、true の Tension/Voicing をそのまま出してよいか。設計で決まるまでコードは変えません。
+
+## 実Python WorkerのCPUスモーク（再現手順）
+
+要約: 実Workerの`main.py`へ`train_diffsinger`要求を標準入力で渡し、CPUで3ステップの学習が完走することを確認しました（実GPU学習は未実施）。
+
+- 環境: Python 3.11、torch 2.15.0（CUDAなし）、lightning 2.3.3、公式DiffSinger 323a569。
+- trainer_root: `source`を公式ソースへのリンク、`runtime/python.exe`を検証用Pythonを呼ぶ実行スクリプトにして用意します。
+- 設定: 合成データのbinarize済み設定で`max_updates: 3`、`vocoder_ckpt`を必ず指定します（未指定だとNSF-HiFiGAN不在で失敗します）。
+- 実行: Worker配下で`CUDA_VISIBLE_DEVICES= python -m your_singer_ml.main < request.json`。要求は`command=train_diffsinger`、`accelerator=cpu`です。
+- 結果: `status=ok`、`exit_code=0`、`accelerator=cpu`、`model_ckpt_steps_3.ckpt`を出力しました。
+- 未実施: 実GPU学習、重みmanifest付き入口(`diffsinger_train_entry.py`)、binarize段のWorker経由実行。
