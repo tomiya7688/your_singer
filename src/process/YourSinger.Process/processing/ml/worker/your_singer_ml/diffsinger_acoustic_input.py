@@ -211,7 +211,7 @@ class DiffSingerAcousticInput:
         }
 
     # {
-    #   責務: [_write_clips: 各音声を実測範囲で切り出しCSV行と由来を保存する]
+    #   責務: [_write_clips: 各音声を実測範囲で切り出しCSV行と由来(切り出し音声のsha256を含む)を保存する]
     #   引数: [staging: job内の専用一時領域]
     #   戻り値: [records: 元segmentとサンプル境界の対応]
     # }
@@ -226,6 +226,9 @@ class DiffSingerAcousticInput:
                     item, staging / "measurements" / f"{name}.json"
                 )
                 crop = clip.write(staging / "wavs" / f"{name}.wav")
+                # Duration入力が複写前に照合するため、切り出し音声のsha256を記録する。
+                with (staging / "wavs" / f"{name}.wav").open("rb") as wav_file:
+                    wav_sha256 = hashlib.file_digest(wav_file, "sha256").hexdigest()
                 writer.writerow(
                     [
                         name,
@@ -241,6 +244,7 @@ class DiffSingerAcousticInput:
                         "name": name,
                         "segment_id": item["segment_id"],
                         "crop": crop,
+                        "wav_sha256": wav_sha256,
                         "measurement": measurement,
                     }
                 )

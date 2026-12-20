@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import math
 import re
@@ -11,6 +12,8 @@ import wave
 from pathlib import Path
 
 SCHEMA = "your-singer-diffsinger-duration-v1"
+# 固定ソースの取得情報。Duration入力の来歴に sha256 を残し、どの固定版から作ったかを辿れるようにする。
+SOURCE_LOCK = Path(__file__).resolve().parent.parent / "resources" / "diffsinger-source.lock.json"
 # 公式 variance binarizer(v2.5.1, predict_dur=true)が要求する列: name, ph_seq, ph_dur, ph_num。
 CSV_COLUMNS = ["name", "ph_seq", "ph_dur", "ph_num"]
 GROUPING_METHOD = "mora-v1"
@@ -58,15 +61,22 @@ def group_moras(phones: list[str]) -> list[int]:
     return groups
 
 
-# { 責務: [_wav_seconds: PCMのWAVの長さ(秒)を返す。読めない・非PCM16モノラルは ValueError] }
-def _wav_seconds(path: Path) -> float:
+# {
+#   責務: [_wav_seconds: PCMのWAVの長さ(秒)とサンプルレートを返す]
+#   処理: [バイト列をメモリ上のWAVとして開き、PCM16モノラルとサンプルレートを確かめる]
+#   引数: [data: WAVファイルの全バイト列]
+#   戻り値: [seconds: 長さ(秒), rate: サンプルレート]
+#   エラー: [読めない・非PCM16モノラル・サンプルレート不正で ValueError]
+# }
+def _wav_seconds(data: bytes) -> tuple[float, int]:
     try:
-        with wave.open(str(path), "rb") as stream:
+        with wave.open(io.BytesIO(data), "rb") as stream:
             if stream.getnchannels() != 1 or stream.getsampwidth() != 2:
                 raise ValueError("音声がPCM16モノラルではありません。")
-            if stream.getframerate() <= 0:
+            rate = stream.getframerate()
+            if rate <= 0:
                 raise ValueError("音声のサンプルレートが不正です。")
-            return stream.getnframes() / stream.getframerate()
+            return stream.getnframes() / rate, rate
     except wave.Error as error:
         raise ValueError(f"音声を読めません: {error}") from error
 
@@ -74,6 +84,23 @@ def _wav_seconds(path: Path) -> float:
 # { 責務: [_sha256: ファイルのsha256] }
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# {
+#   責務: [_read_verified_wav: 音響入力の記録と一致する音声だけを読む]
+#   処理: [1: 記録された sha256 の形式を確かめる 2: 音声を読み、hashが一致するか照合する]
+#   引数: [path: 音響入力の音声, expected: 音響入力の provenance に残した sha256]
+#   戻り値: [data: 照合済みの音声の全バイト列]
+#   エラー: [記録の欠落・形式不正・hash不一致で ValueError。読めない場合は OSError]
+#   補足: [音響入力の作成後に変更された音声を、推定や再利用で通さないための照合]
+# }
+def _read_verified_wav(path: Path, expected: object) -> bytes:
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise ValueError("音響入力に音声のsha256がありません。音響入力を再生成してください。")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("音声が音響入力の作成後に変更されています。")
+    return data
 
 
 # {
@@ -98,7 +125,7 @@ def _boundary_flags(phones: list[str]) -> dict:
 #   処理: [
 #     1: acoustic-input の provenance とjob識別情報を照合する
 #     2: 各クリップの音素列・音素長・音声長を検証し、拍で ph_num を導出する
-#     3: 検証できたクリップだけを duration-input へ配置し、保留したクリップと理由を provenance に残す(採用ごとに boundary_flags を付す)
+#     3: 音響入力の sha256 と一致する音声だけを読み、音素長を検証できたクリップだけを duration-input へ配置する。保留は理由を provenance に残す(採用ごとに boundary_flags を付す)
 #     4: 辞書(dictionary-ja.txt)は採用クリップの音素だけから作る
 #   ]
 #   引数: [payload: project_root, job_id, dataset_fingerprint]
@@ -149,13 +176,17 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
                     row = rows[name]
                     phones = row["ph_seq"].split()
                     durations = [float(value) for value in row["ph_dur"].split()]
-                    _validate_clip(source / "wavs" / f"{name}.wav", phones, durations)
+                    # 音響入力の作成後に変わった音声は、複写の前に hash で保留する。
+                    data = _read_verified_wav(
+                        source / "wavs" / f"{name}.wav", record.get("wav_sha256")
+                    )
+                    _validate_clip(data, phones, durations)
                     ph_num = group_moras(phones)
                 except (KeyError, ValueError, OSError) as error:
                     # 推測値を実測として通さず、理由を残して保留する(素材は消さない)。
                     held.append(dict(name=name, segment_id=record["segment_id"], reason=str(error)))
                     continue
-                shutil.copyfile(source / "wavs" / f"{name}.wav", staging / "wavs" / f"{name}.wav")
+                (staging / "wavs" / f"{name}.wav").write_bytes(data)
                 writer.writerow(
                     [name, row["ph_seq"], row["ph_dur"], " ".join(str(n) for n in ph_num)]
                 )
@@ -186,6 +217,7 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
             weight_manifest_sha256=provenance["weight_manifest_sha256"],
             source_acoustic_provenance_sha256=_sha256(source / "provenance.json"),
             official_binarizer="openvpi/DiffSinger v2.5.1 preprocessing/variance_binarizer.py (predict_dur=true)",
+            source_lock_sha256=_sha256(SOURCE_LOCK),
             word_grouping=dict(method=GROUPING_METHOD, measured=False),
             items=accepted,
             held=held,
@@ -210,15 +242,14 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
 
 # {
 #   責務: [_validate_clip: 音素長と切り出し音声の長さを検証する]
+#   引数: [data: 切り出し音声の全バイト列, phones: 音素列, durations: 音素長(秒)]
 #   エラー: [個数不一致・空・非有限/負/ゼロ長・音声長との不一致で ValueError]
 # }
-def _validate_clip(wav: Path, phones: list[str], durations: list[float]) -> None:
+def _validate_clip(data: bytes, phones: list[str], durations: list[float]) -> None:
     if not phones or len(phones) != len(durations):
         raise ValueError("音素列と音素長の個数が一致しない、または空です。")
     if any(not math.isfinite(d) or d <= 0 for d in durations):
         raise ValueError("音素長が有限の正数ではありません。")
-    seconds = _wav_seconds(wav)
-    with wave.open(str(wav), "rb") as stream:
-        tolerance = SAMPLE_TOLERANCE / stream.getframerate()
-    if abs(sum(durations) - seconds) > tolerance:
+    seconds, rate = _wav_seconds(data)
+    if abs(sum(durations) - seconds) > SAMPLE_TOLERANCE / rate:
         raise ValueError("音素長の合計が切り出し音声の長さと一致しません。")

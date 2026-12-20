@@ -367,6 +367,9 @@ Issue 本文と設計正本が食い違う箇所は黙って採用せず「要�
 
 - 実装済み(実行環境・Linux): conda-forge から `montreal-forced-aligner=3.4.2`・OpenFST・Kaldi を入れた環境を作り、固定モデル(SHA-256 一致)と manifest・soundfile 0.13.1 overlay を束ねた資源で `check_forced_alignment_runtime` が ready になった。アプリの資源契約は Windows の `python.exe` / `Library/bin` 前提だったため、OS に応じて `bin/python` と `bin/` を選ぶよう直した。1件の合成音へ整列を実行し、MFA の出力を既存の読取・検証まで通した(時刻の中身は仮の音素のため評価対象外)。未検証: 日本語の実音声での整列精度、歌唱音声での結果。
 
+- 実装済み(clip hash の照合・来歴): 音響学習入力の `provenance.json` の各 items に切り出し音声の `wav_sha256` を残します。`prepare_diffsinger_duration` は複写の前にこの sha256 と照合し、一致しない音声・sha256 の無い旧入力は理由付きで `held` に保留します(破棄しない)。Duration入力の来歴に `source_lock_sha256`（`diffsinger-source.lock.json` の sha256）を残します。tests/worker `test_diffsinger_duration_input.py`（hash変更・欠落・lock記録・保留クリップの非出力）と `test_diffsinger_acoustic_input.py`（`wav_sha256` の記録）。CPUの合成音声のみで確認し、実音源・実GPUは未実施です。
+- 未決(#95): 音響入力の `_validate_items` は、音素の不整合（重なり・隙間・終端超過など）を1件でも見つけるとジョブ全体を失敗させ、クリップ単位の保留にはしません。クリップ単位の保留へ変えるかは、#90 の音響入力の契約と合わせて決めます。
+
 ### #96 A17 DiffSinger Durationモデルを学習しOpenUtau用成果物へ接続する
 
 - 目的: duration の公式Trainerを同梱runtimeから起動し、成果物をExporterとValidatorで検証して配置する。

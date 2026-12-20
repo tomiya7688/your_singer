@@ -139,6 +139,9 @@ class DiffSingerAcousticInputTests(unittest.TestCase):
             self.assertEqual(audio.readframes(500), b"\x01\x00" * 500)
         provenance = json.loads((raw / "provenance.json").read_text(encoding="utf-8"))
         self.assertEqual(provenance["items"][0]["crop"]["start_sample"], 200)
+        # Duration入力が照合できるよう、切り出し音声のsha256を来歴に残す。
+        digest = hashlib.sha256((raw / "wavs" / (rows[0]["name"] + ".wav")).read_bytes())
+        self.assertEqual(provenance["items"][0]["wav_sha256"], digest.hexdigest())
         self.assertFalse(result["training_run"])
         self.assertEqual((raw / provenance["items"][0]["measurement"]["path"]).read_text(), "{}")
         self.assertEqual((raw / "dictionary-ja.txt").read_text(), "a\ta\ni\ti\n")

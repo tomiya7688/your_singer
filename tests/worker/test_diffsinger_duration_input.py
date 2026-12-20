@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import struct
 import tempfile
@@ -32,6 +33,28 @@ class DiffSingerDurationInputTests(unittest.TestCase):
         (self.job / "acoustic-input" / "wavs").mkdir(parents=True)
         self.payload = dict(project_root=str(self.root), job_id="job-1", dataset_fingerprint="fp")
 
+    # {
+    #   責務: [wav_hash: 音声ファイルのsha256を返す]
+    #   引数: [path: 音声ファイル]
+    #   戻り値: [digest: 16進のsha256]
+    # }
+    def wav_hash(self, path: Path) -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    # {
+    #   責務: [refresh_hash: 音響入力の provenance の sha256 を、現在の音声に合わせて更新する]
+    #   処理: [音声を書き換えた後の保留理由を、ヘッダ検査など別の理由で確かめるために使う]
+    #   引数: [name: クリップ名]
+    # }
+    def refresh_hash(self, name: str) -> None:
+        source = self.job / "acoustic-input"
+        path = source / "provenance.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        for item in record["items"]:
+            if item["name"] == name:
+                item["wav_sha256"] = self.wav_hash(source / "wavs" / f"{name}.wav")
+        path.write_text(json.dumps(record), encoding="utf-8")
+
     def build(self, clips):
         # clips: name -> (phones, durations, wav_seconds)
         source = self.job / "acoustic-input"
@@ -41,6 +64,8 @@ class DiffSingerDurationInputTests(unittest.TestCase):
             for name, (phones, durations, seconds) in clips.items():
                 writer.writerow([name, " ".join(phones), " ".join(str(d) for d in durations)])
                 write_wav(source / "wavs" / f"{name}.wav", seconds)
+        # 音響入力の作成時に残す clip の sha256 を、書いた音声から記録する。
+        hashes = {name: self.wav_hash(source / "wavs" / f"{name}.wav") for name in clips}
         provenance = dict(
             schema="your-singer-diffsinger-acoustic-v1",
             job_id="job-1",
@@ -51,6 +76,7 @@ class DiffSingerDurationInputTests(unittest.TestCase):
                     name=n,
                     segment_id="seg-" + n,
                     training_weight=1.0,
+                    wav_sha256=hashes[n],
                     measurement=dict(path="m", sha256="0" * 64),
                 )
                 for n in clips
@@ -152,8 +178,54 @@ class DiffSingerDurationInputTests(unittest.TestCase):
         data = bytearray(wav.read_bytes())
         data[24:28] = (0).to_bytes(4, "little")
         wav.write_bytes(bytes(data))
+        self.refresh_hash("zero")
         result = duration.prepare_diffsinger_duration(self.payload)
         self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+
+    def test_clip_changed_after_acoustic_stage_is_held_with_reason(self):
+        # 音響入力の作成後に書き換えた音声は、推定や再利用で通さず保留する。他のクリップは残る。
+        self.build({"ok": (["a"], [1.0], 1.0), "changed": (["a"], [1.0], 1.0)})
+        wav = self.job / "acoustic-input" / "wavs" / "changed.wav"
+        data = bytearray(wav.read_bytes())
+        data[-2:] = (1234).to_bytes(2, "little", signed=True)
+        wav.write_bytes(bytes(data))
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        record = json.loads(
+            (self.job / "duration-input" / "provenance.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual([h["name"] for h in record["held"]], ["changed"])
+        self.assertIn("変更されています", record["held"][0]["reason"])
+        self.assertFalse((self.job / "duration-input" / "wavs" / "changed.wav").exists())
+
+    def test_clip_without_acoustic_hash_is_held_not_discarded_silently(self):
+        # 古い音響入力(sha256 無し)から作った clip は、照合できないため理由付きで保留する。
+        self.build({"ok": (["a"], [1.0], 1.0), "old": (["a"], [1.0], 1.0)})
+        path = self.job / "acoustic-input" / "provenance.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        for item in record["items"]:
+            if item["name"] == "old":
+                del item["wav_sha256"]
+        path.write_text(json.dumps(record), encoding="utf-8")
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        held = json.loads(
+            (self.job / "duration-input" / "provenance.json").read_text(encoding="utf-8")
+        )["held"]
+        self.assertIn("sha256がありません", held[0]["reason"])
+
+    def test_provenance_records_source_lock_hash_and_no_held_clip_is_copied(self):
+        # 固定ソースの取得情報の sha256 を来歴に残す。保留したクリップの音声は出力へ入らない。
+        self.build({"ok": (["a"], [1.0], 1.0), "bad": (["x"], [1.0], 1.0)})
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        out = self.job / "duration-input"
+        record = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+        lock = Path(duration.__file__).resolve().parent.parent / "resources"
+        expected = hashlib.sha256((lock / "diffsinger-source.lock.json").read_bytes()).hexdigest()
+        self.assertEqual(record["source_lock_sha256"], expected)
+        self.assertEqual(sorted(p.name for p in (out / "wavs").iterdir()), ["ok.wav"])
+        self.assertEqual(record["items"][0]["wav_sha256"], self.wav_hash(out / "wavs" / "ok.wav"))
 
     def test_job_mismatch_existing_output_and_no_usable_clip_fail_without_output(self):
         self.build({"bad": (["x"], [1.0], 1.0)})
