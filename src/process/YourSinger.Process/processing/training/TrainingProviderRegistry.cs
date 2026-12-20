@@ -96,6 +96,15 @@ public sealed class TrainingProviderRegistry
         entry.Enabled = false;
     }
 
+    // {
+    //   責務: [Remove: 登録したProviderを登録簿から外す(再読込で宣言を登録し直す前に使う)]
+    //   引数: [providerId: 外すID, version: 外す版]
+    //   戻り値: [1件以上外したら true]
+    //   補足: [旧Jobは (provider_id, version, hash) で保存されており、再登録されなければ Resolve で明示的に失敗する]
+    // }
+    public bool Remove(string providerId, string version) =>
+        _entries.RemoveAll(x => x.Provider.ProviderId == providerId && x.Provider.Version == version) > 0;
+
     public TrainingProviderEntry? Find(string providerId, string version) =>
         _entries.FirstOrDefault(x => x.Provider.ProviderId == providerId && x.Provider.Version == version);
 

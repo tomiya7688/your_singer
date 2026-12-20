@@ -119,6 +119,7 @@
             <Button Content="学習状況を更新" Click="OnRefreshClick" Margin="0,0,8,8" />
             <Button Content="履歴・ジョブ再作成" Click="OnOpenTrainingHistoryClick" Margin="0,0,8,8" />
             <Button Content="不足音素の補完候補（試験中）" Click="OnOpenPhonemeCandidatesClick" Margin="0,0,8,8" />
+            <Button Content="学習Modの管理" Click="OnOpenTrainingModsClick" Margin="0,0,8,8" />
           </WrapPanel>
           <Expander Header="感情別スタイルの作成見込み(確認のみ・学習には反映されません)">
             <StackPanel Spacing="6" Margin="0,6,0,0">
