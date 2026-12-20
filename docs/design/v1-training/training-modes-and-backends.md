@@ -125,6 +125,18 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 - Samplingの修正は学習用集合にのみ適用し、val集合には適用しない。公式の内部item indexと `assessment.json` の各重みが一致することを証明するテストが必要。
 - 音響だけ学習してduration/pitchが未生成の状態を、OpenUtauへ持ち込める完全歌唱モデルと呼ばない。
 
+### 区間Weight manifestと公式binarization入力（#90）
+
+`DiffSingerDatasetBuilder` は、評価でeligibleな区間だけを学習itemにし、`train_weights.json`（`TrainingWeightManifest`）を同じ `training/diffsinger/<job_id>/` に保存します。`dataset.json` の公式item形式は変えません。
+
+- manifestの各itemは `segment_id`・`audio`（入力一覧の音声名）・`training_weight`・`dataset_index`（公式binarization入力での0始まりの位置）・`source_audio_sha256`（測定時の元音声hash）を持ちます。
+- `dataset.json` の各itemも `index`（配列位置と一致）と `source_audio_sha256` を持ちます。開始0以外の区間も、音素境界の値（`phoneme_starts_sec`）と元音声hashで対応を追跡できます。
+- 保存前に `DiffSingerDatasetBuilder.VerifyWeightLinks` が、件数一致、位置の範囲と重複、segment_id・音声名・元音声hashの一致、重みの有限値と範囲を確認します。どれかが不一致なら理由付きで失敗し、学習入力を公開しません。
+- 評価でneeds_review・excludedになった区間は学習itemに入れず、manifestの `skipped` に理由（`eligibility`、`reason_codes`）を残します。素材ファイルは消しません。
+- 推定時刻（forced alignment未計測）の素材が混ざるジョブは、現行の方針どおり builder が拒否します。ジョブ作成時にも計画側が拒否します（素材を学習から外すだけの扱いは未対応です）。
+- SBV2の `train_weights.json` は既存のフィールドのみを出力し、`dataset_index`・`source_audio_sha256` は含めません。
+- 公式binarization後の訓練sampleとの突き合わせ（sampler適用）は後続Issueです。本節では、学習入力側で位置と元音声hashを検証するところまでを確定します。実GPUでの学習は未実施です。
+
 ## 6. Worker IPC・異常系
 
 - 既存の `MlWorkerClient` に合わせ、`train_style_bert_vits2` / `train_diffsinger` のpayloadを**後方互換可能なversion付き契約**へ拡張。

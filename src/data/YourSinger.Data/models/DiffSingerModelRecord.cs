@@ -19,11 +19,20 @@ public sealed class DiffSingerDatasetRecord
 
 // {
 //   責務: [DiffSingerTrainingItem: 元音声内の実測音素境界と共通特徴量への参照を保存する]
-//   フィールド: [PhonemeStartsSec: 元音声内の開始秒, PhonemeEndsSec: 元音声内の終了秒]
+//   フィールド: [
+//     PhonemeStartsSec: 元音声内の開始秒,
+//     PhonemeEndsSec: 元音声内の終了秒,
+//     Index: 公式binarizationへ渡す0始まりの入力順(区間Weight manifestのDatasetIndexと突き合わせる),
+//     SourceAudioSha256: 測定時の元音声hash(区間Weight manifestのSourceAudioSha256と照合する)
+//   ]
 // }
 public sealed class DiffSingerTrainingItem
 {
     public required string SegmentId { get; init; }
+    // 公式binarization後も segment_id と対応付けるための0始まりの入力順。dataset.jsonの配列位置と一致する。
+    public int Index { get; init; }
+    // 測定時点の元音声hash(AlignmentMeasurement.AudioSha256)。音声範囲の切り出し元を追跡する。
+    public string SourceAudioSha256 { get; init; } = "";
     public required string AudioPath { get; init; }
     public required string Transcript { get; init; }
     public List<string> Phonemes { get; init; } = [];
