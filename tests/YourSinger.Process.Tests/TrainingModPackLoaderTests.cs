@@ -1,16 +1,19 @@
+using System.IO.Compression;
 using YourSinger.Data.Models;
 using YourSinger.Process.Processing.Training;
 
 namespace YourSinger.Process.Tests;
 
-// 学習Modの配置・再読込・有効化・無効化・日本語表示を確認する。学習アルゴリズムと実Workerは対象外(CPUだけで動く範囲)。
+// 学習Modの配置・再読込・有効化・無効化・日本語表示・zip取込を確認する。学習アルゴリズムと実Workerは対象外(CPUだけで動く範囲)。
 public sealed class TrainingModPackLoaderTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "YourSinger.Tests", "mods-" + Guid.NewGuid().ToString("N"));
+    private string ZipSourceDir => _root + "-src";
 
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        if (Directory.Exists(ZipSourceDir)) Directory.Delete(ZipSourceDir, true);
     }
 
     private static OperationRegistry Operations()
@@ -271,6 +274,172 @@ public sealed class TrainingModPackLoaderTests : IDisposable
         var entry = presets.Find("community.warm");
         Assert.NotNull(entry);
         Assert.NotEqual(TexturePresetStatus.Available, entry!.Status);
+    }
+
+    // 取込テスト用のzipを作る。stem がzipのファイル名、entries が (エントリ名, 内容) の並び。
+    private string MakeZip(string stem, params (string Name, string Content)[] entries)
+    {
+        Directory.CreateDirectory(ZipSourceDir);
+        var path = Path.Combine(ZipSourceDir, stem + ".zip");
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (name, content) in entries)
+        {
+            var entry = zip.CreateEntry(name);
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write(content);
+        }
+        return path;
+    }
+
+    // zipの中央ディレクトリの最初のエントリの外部属性を、Unixのシンボリックリンクに書き換える。
+    private static void MarkFirstEntryAsSymlink(string zipPath)
+    {
+        var bytes = File.ReadAllBytes(zipPath);
+        var index = bytes.AsSpan().IndexOf(new byte[] { 0x50, 0x4B, 0x01, 0x02 });
+        Assert.True(index >= 0);
+        BitConverter.TryWriteBytes(bytes.AsSpan(index + 38), 0xA1FF0000u);
+        File.WriteAllBytes(zipPath, bytes);
+    }
+
+    [Fact]
+    public void ZipImport_InnerFolderPack_IsPlacedAndShownLikeManualPack()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        var zip = MakeZip("community.zipped", ("community.zipped/preset.json", PresetJson("community.zipped")), ("community.zipped/LICENSE", "MIT"));
+
+        var result = loader.ImportZip(zip);
+
+        Assert.True(result.Accepted);
+        Assert.Equal("community.zipped", result.PackId);
+        Assert.Equal(string.Empty, result.Reason);
+        Assert.Equal("非対応", TrainingModStatusLabels.Label(Item(result.Report!, "preset").Status));
+        Assert.NotNull(presets.Find("community.zipped"));
+        Assert.True(File.Exists(Path.Combine(_root, "community.zipped", "preset.json")));
+        Assert.False(Directory.Exists(Path.Combine(_root, ".import-tmp")));
+    }
+
+    [Fact]
+    public void ZipImport_RootLevelFiles_UseZipFileNameAsId()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        var zip = MakeZip("community.rootzip", ("preset.json", PresetJson("community.rootzip")));
+
+        var result = loader.ImportZip(zip);
+
+        Assert.True(result.Accepted);
+        Assert.Equal("community.rootzip", result.PackId);
+        Assert.NotNull(presets.Find("community.rootzip"));
+    }
+
+    [Fact]
+    public void ZipImport_CodePack_IsPlacedButStaysDisabled()
+    {
+        var loader = Loader(out _, out _, out var providers);
+        var zip = MakeZip("acme.zipped",
+            ("acme.zipped/provider.json", ProviderJson()), ("acme.zipped/worker.py", "# 偽worker"), ("acme.zipped/LICENSE.txt", "MIT"));
+
+        var result = loader.ImportZip(zip);
+
+        Assert.True(result.Accepted);
+        Assert.True(result.Report!.IsCode);
+        Assert.False(result.Report.Enabled);
+        Assert.False(providers.Find("acme.provider", "1.0.0")!.Enabled);
+    }
+
+    [Theory]
+    [InlineData("../escape.txt")]
+    [InlineData("community.x/../../escape.txt")]
+    [InlineData("/abs/escape.txt")]
+    [InlineData("C:/escape.txt")]
+    [InlineData("C:\\escape.txt")]
+    [InlineData("community.x\\..\\escape.txt")]
+    public void ZipImport_UnsafeEntryPath_IsRejected_AndLeavesNothing(string unsafeName)
+    {
+        var loader = Loader(out _, out _, out _);
+        var zip = MakeZip("community.unsafe", ("community.unsafe/preset.json", PresetJson("community.unsafe")), (unsafeName, "escape"));
+
+        var result = loader.ImportZip(zip);
+
+        Assert.False(result.Accepted);
+        Assert.Null(result.PackId);
+        Assert.False(string.IsNullOrEmpty(result.Reason));
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(_root)!, "escape.txt")));
+    }
+
+    [Fact]
+    public void ZipImport_SymlinkEntry_IsRejected()
+    {
+        var loader = Loader(out _, out _, out _);
+        var zip = MakeZip("community.linkpack", ("link", "../../outside"));
+        MarkFirstEntryAsSymlink(zip);
+
+        var result = loader.ImportZip(zip);
+
+        Assert.False(result.Accepted);
+        Assert.Contains("シンボリックリンク", result.Reason);
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+    }
+
+    [Fact]
+    public void ZipImport_IdCollision_IsRejected_AndExistingPackIsKept()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        MakePack("community.dup", PresetJson("community.dup"));
+        loader.Reload();
+        var zip = MakeZip("community.dup", ("community.dup/preset.json", PresetJson("community.dup2", traits: """{"breathiness":0.9}""")));
+
+        var result = loader.ImportZip(zip);
+
+        Assert.False(result.Accepted);
+        Assert.Contains("既に配置", result.Reason);
+        Assert.Equal(PresetJson("community.dup"), File.ReadAllText(Path.Combine(_root, "community.dup", "preset.json")));
+        Assert.NotNull(presets.Find("community.dup"));
+        Assert.Null(presets.Find("community.dup2"));
+        Assert.False(Directory.Exists(Path.Combine(_root, ".import-tmp")));
+    }
+
+    [Fact]
+    public void ZipImport_ExtractionFailsMidway_LeavesNothingInModsRoot()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        // 2つ目のエントリは、1つ目で書いたファイルの下にフォルダを作ろうとするため展開が途中で失敗する。
+        var zip = MakeZip("community.half",
+            ("community.half/preset.json", PresetJson("community.half")),
+            ("community.half/preset.json/inner.txt", "x"));
+
+        var result = loader.ImportZip(zip);
+
+        Assert.False(result.Accepted);
+        Assert.False(string.IsNullOrEmpty(result.Reason));
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+        Assert.Null(presets.Find("community.half"));
+    }
+
+    [Fact]
+    public void ZipImport_DoesNotChangeManuallyPlacedPacks_OnReload()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        MakePack("community.manual", PresetJson("community.manual"));
+        loader.Reload();
+
+        var result = loader.ImportZip(MakeZip("community.zipped", ("community.zipped/preset.json", PresetJson("community.zipped"))));
+        Assert.True(result.Accepted);
+
+        var packs = loader.Reload();
+        Assert.Equal(["community.manual", "community.zipped"], packs.Select(x => x.PackId).ToArray());
+        Assert.NotNull(presets.Find("community.manual"));
+        Assert.NotNull(presets.Find("community.zipped"));
+    }
+
+    [Fact]
+    public void ZipImport_InvalidDeclaration_IsAcceptedAndShownAsInvalid()
+    {
+        var loader = Loader(out _, out _, out _);
+        var result = loader.ImportZip(MakeZip("community.broken", ("community.broken/preset.json", "{ not json")));
+
+        Assert.True(result.Accepted);
+        Assert.Equal("不正", TrainingModStatusLabels.Label(Item(result.Report!, "preset").Status));
     }
 
     [Theory]
