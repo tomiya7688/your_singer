@@ -3,12 +3,13 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using YourSinger.Process.Processing.Training;
 
 namespace YourSinger.App;
 
 // {
-//   責務: [ModManagementWindow: 学習Modの配置・再読込・有効化/無効化と、日本語の状態を表示する画面]
+//   責務: [ModManagementWindow: 学習Modの配置・zip取込・再読込・有効化/無効化と、日本語の状態を表示する画面]
 //   フィールド: [
 //     _loader: Modフォルダの読込と登録を行う。学習計画の表示・Preflightと共有する登録簿へ登録する。
 //     _packs: 直近の読込結果。_list の選択と対応させる。
@@ -26,6 +27,7 @@ public sealed class ModManagementWindow : Window
     private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap };
     private readonly CheckBox _confirm = new() { Content = "出所と要求権限を確認しました", IsVisible = false };
     private readonly Button _toggle = new() { Content = "有効にする", IsEnabled = false };
+    private readonly Button _importButton = new() { Content = "zip を取り込む" };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private IReadOnlyList<TrainingModPackReport> _packs = [];
 
@@ -41,6 +43,7 @@ public sealed class ModManagementWindow : Window
         var reloadButton = new Button { Content = "再読み込み" };
         reloadButton.Click += (_, _) => Reload();
         _toggle.Click += OnToggleClick;
+        _importButton.Click += OnImportZipClick;
         _list.SelectionChanged += (_, _) => ShowSelected();
         Content = new ScrollViewer
         {
@@ -57,7 +60,7 @@ public sealed class ModManagementWindow : Window
                         TextWrapping = TextWrapping.Wrap
                     },
                     _list,
-                    reloadButton,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { reloadButton, _importButton } },
                     _details,
                     _confirm,
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _toggle } },
@@ -152,6 +155,40 @@ public sealed class ModManagementWindow : Window
         catch (InvalidOperationException exception)
         {
             _status.Text = exception.Message;
+        }
+    }
+
+    // {
+    //   責務: [OnImportZipClick: zipを1つ選び、学習Modとして取り込み、結果を画面に出す]
+    //   処理: [
+    //     1: zipを選ぶ(キャンセルなら何もしない)
+    //     2: ImportZip を別スレッドで実行する。処理中は取込ボタンを無効にする
+    //     3: 再読み込みで一覧を更新してから、取込結果(成功または拒否理由)を状態欄に出す
+    //   ]
+    //   副作用: [成功時は Modフォルダへ配置され、登録簿が更新される。拒否時はModフォルダへ何も残さない]
+    // }
+    private async void OnImportZipClick(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "取り込む学習Modのzipを選択",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("zip") { Patterns = ["*.zip"] }]
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        _importButton.IsEnabled = false;
+        try
+        {
+            // 展開サイズが大きいと時間がかかるため、画面スレッドを止めない。
+            var result = await Task.Run(() => _loader.ImportZip(path));
+            Reload();
+            _status.Text = result.Accepted
+                ? $"{result.PackId} を取り込みました。コード付きModは有効にするまで無効のままです。"
+                : $"取り込めませんでした: {result.Reason}";
+        }
+        finally
+        {
+            _importButton.IsEnabled = true;
         }
     }
 

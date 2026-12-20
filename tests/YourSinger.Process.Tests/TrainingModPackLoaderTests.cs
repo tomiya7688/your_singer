@@ -442,6 +442,141 @@ public sealed class TrainingModPackLoaderTests : IDisposable
         Assert.Equal("不正", TrainingModStatusLabels.Label(Item(result.Report!, "preset").Status));
     }
 
+    private static ModImportLimits Limits(int maxEntries = 10000, long maxTotal = 4L << 30, long maxEntry = 2L << 30) =>
+        new(maxEntries, maxTotal, maxEntry);
+
+    // zipの中央ディレクトリの宣言サイズ(展開後)の合計を返す。
+    private static long ZipDeclaredTotal(string zipPath)
+    {
+        using var zip = ZipFile.OpenRead(zipPath);
+        return zip.Entries.Sum(x => x.Length);
+    }
+
+    // zipの中央ディレクトリの宣言サイズ(展開後)の最大値を返す。
+    private static long ZipDeclaredMaxEntry(string zipPath)
+    {
+        using var zip = ZipFile.OpenRead(zipPath);
+        return zip.Entries.Max(x => x.Length);
+    }
+
+    [Fact]
+    public void ZipImport_DefaultLimits_AreTheDocumentedValues()
+    {
+        Assert.Equal(10000, ModImportLimits.Default.MaxEntries);
+        Assert.Equal(4L * 1024 * 1024 * 1024, ModImportLimits.Default.MaxTotalBytes);
+        Assert.Equal(2L * 1024 * 1024 * 1024, ModImportLimits.Default.MaxEntryBytes);
+    }
+
+    [Fact]
+    public void ZipImport_EntryCountOverLimit_IsRejected_AndLeavesNothing()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        var zip = MakeZip("community.many",
+            ("community.many/preset.json", PresetJson("community.many")), ("community.many/a.txt", "a"), ("community.many/b.txt", "b"));
+
+        var result = loader.ImportZip(zip, Limits(maxEntries: 2));
+
+        Assert.False(result.Accepted);
+        Assert.Null(result.PackId);
+        Assert.Contains("エントリ数", result.Reason);
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+        Assert.Null(presets.Find("community.many"));
+    }
+
+    [Fact]
+    public void ZipImport_EntryCountAtLimit_IsAccepted()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        var zip = MakeZip("community.two", ("community.two/preset.json", PresetJson("community.two")), ("community.two/LICENSE", "MIT"));
+
+        var result = loader.ImportZip(zip, Limits(maxEntries: 2));
+
+        Assert.True(result.Accepted);
+        Assert.NotNull(presets.Find("community.two"));
+    }
+
+    [Fact]
+    public void ZipImport_TotalSizeOverLimit_IsRejectedBeforeExtraction_AndLeavesNothing()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        var zip = MakeZip("community.big",
+            ("community.big/preset.json", PresetJson("community.big")), ("community.big/data.txt", new string('a', 100)));
+        // 宣言サイズの合計より1バイト小さい上限にする。
+        var total = ZipDeclaredTotal(zip);
+
+        var result = loader.ImportZip(zip, Limits(maxTotal: total - 1));
+
+        Assert.False(result.Accepted);
+        Assert.Contains("合計サイズ", result.Reason);
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+        Assert.Null(presets.Find("community.big"));
+    }
+
+    [Fact]
+    public void ZipImport_TotalSizeAtLimit_IsAccepted()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        var zip = MakeZip("community.exact",
+            ("community.exact/preset.json", PresetJson("community.exact")), ("community.exact/data.txt", new string('a', 100)));
+        var total = ZipDeclaredTotal(zip);
+
+        var result = loader.ImportZip(zip, Limits(maxTotal: total));
+
+        Assert.True(result.Accepted);
+        Assert.NotNull(presets.Find("community.exact"));
+    }
+
+    [Fact]
+    public void ZipImport_SingleEntryOverLimit_IsRejected_AndAtLimitIsAccepted()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        var over = MakeZip("community.over", ("community.over/preset.json", PresetJson("community.over")));
+        var atLimit = MakeZip("community.edge", ("community.edge/preset.json", PresetJson("community.edge")));
+        var largest = ZipDeclaredMaxEntry(atLimit);
+
+        var rejected = loader.ImportZip(over, Limits(maxEntry: largest - 1));
+        Assert.False(rejected.Accepted);
+        Assert.Contains("1つのファイル", rejected.Reason);
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+
+        // 上限ちょうど(最大エントリの宣言サイズ)は通る。
+        var accepted = loader.ImportZip(atLimit, Limits(maxEntry: largest));
+        Assert.True(accepted.Accepted);
+        Assert.NotNull(presets.Find("community.edge"));
+    }
+
+    [Fact]
+    public void ZipImport_CopyWithinLimit_StopsWhenWrittenBytesExceedTotalLimit()
+    {
+        // 展開中の書込量の数え上げを直接確かめる(ZipArchive は宣言サイズを超えて読ませないため、zip からは再現しにくい)。
+        using var source = new MemoryStream(new byte[100]);
+        using var destination = new MemoryStream();
+        long totalBytes = 0;
+
+        var exception = Assert.ThrowsAny<Exception>(() =>
+            TrainingModPackLoader.CopyWithinLimit(source, destination, "community.x/data.txt", Limits(maxTotal: 50), ref totalBytes));
+
+        Assert.Contains("合計サイズ", exception.Message);
+        Assert.Equal(0, destination.Length);
+    }
+
+    [Fact]
+    public void ZipImport_CaseOnlyDifferentId_IsRejectedAsDuplicate_EvenOnCaseSensitiveFileSystem()
+    {
+        var loader = Loader(out var presets, out _, out _);
+        // 大文字を含むフォルダは形式不正として読み込まれるが、ディスク上の同名判定は大文字小文字を区別しない。
+        MakePack("Community.Dup", PresetJson("community.dup"));
+        loader.Reload();
+        var zip = MakeZip("community.dup", ("community.dup/preset.json", PresetJson("community.dup", traits: """{"breathiness":0.9}""")));
+
+        var result = loader.ImportZip(zip);
+
+        Assert.False(result.Accepted);
+        Assert.Contains("既に配置", result.Reason);
+        Assert.Equal(["Community.Dup"], Directory.GetDirectories(_root).Select(x => Path.GetFileName(x)).ToArray());
+        Assert.False(Directory.Exists(Path.Combine(_root, ".import-tmp")));
+    }
+
     [Theory]
     [InlineData(TexturePresetStatus.Available, "利用可能")]
     [InlineData(TexturePresetStatus.Partial, "一部対応")]

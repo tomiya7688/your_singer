@@ -3,18 +3,54 @@ using System.IO.Compression;
 namespace YourSinger.Process.Processing.Training;
 
 // {
+//   責務: [ModImportLimits: zip取込の展開サイズとエントリ数の上限(zip bomb対策)]
+//   フィールド: [
+//     MaxEntries: エントリ数の上限。MaxTotalBytes: 展開後の合計サイズの上限(バイト)。
+//     MaxEntryBytes: 1エントリの展開後サイズの上限(バイト)
+//   ]
+//   処理: [Default で既定値(TrainingModPackLoader.DefaultMax* 定数)を返す。値は1以上である必要がある]
+//   補足: [既定値は利用者の判断で変更できる。変更は定数だけで行う]
+// }
+public sealed record ModImportLimits(int MaxEntries, long MaxTotalBytes, long MaxEntryBytes)
+{
+    // {
+    //   責務: [Default: 既定の取込上限を返す]
+    //   戻り値: [エントリ数10000件、合計4GiB、1エントリ2GiBの上限]
+    // }
+    public static ModImportLimits Default { get; } =
+        new(TrainingModPackLoader.DefaultMaxEntries, TrainingModPackLoader.DefaultMaxTotalBytes, TrainingModPackLoader.DefaultMaxEntryBytes);
+
+    // {
+    //   責務: [Validate: 上限値が1以上であることを確かめる]
+    //   処理: [1つでも1未満があれば ArgumentOutOfRangeException を投げる]
+    // }
+    public void Validate()
+    {
+        if (MaxEntries < 1) throw new ArgumentOutOfRangeException(nameof(MaxEntries), "エントリ数の上限は1以上にしてください。");
+        if (MaxTotalBytes < 1) throw new ArgumentOutOfRangeException(nameof(MaxTotalBytes), "合計サイズの上限は1以上にしてください。");
+        if (MaxEntryBytes < 1) throw new ArgumentOutOfRangeException(nameof(MaxEntryBytes), "1エントリの上限は1以上にしてください。");
+    }
+}
+
+// {
 //   責務: [TrainingModPackLoader の zip 取込部分。zip を Mod フォルダ配下の一時フォルダへ安全に展開し、検証後に本配置する]
 //   処理: [
 //     1: 中央ディレクトリを読み、シンボリックリンクのエントリを拒否する
 //     2: 全エントリ名を検査し、絶対パス・ドライブ文字・「..」・区切り文字の混在を拒否する
-//     3: 一時フォルダ(<Modフォルダ>/.import-tmp/<guid>/extract)へ展開し、再解析点が無いことを確認する
-//     4: Mod IDを決め、既存のフォルダ・読込済みのIDと衝突しないことを確認して移動する
-//     5: 再読込で既存の検証経路に乗せ、結果を返す。途中で失敗したら一時フォルダを消し、本配置には何も残さない
+//     3: エントリ数と宣言された展開サイズの合計が上限を超えるzipは展開せず拒否する
+//     4: 一時フォルダ(<Modフォルダ>/.import-tmp/<guid>/extract)へ展開し、書き込み量を数えて上限を超えたら中断する。再解析点が無いことを確認する
+//     5: Mod IDを決め、既存のフォルダ・読込済みのIDと衝突しないことを確認して移動する
+//     6: 再読込で既存の検証経路に乗せ、結果を返す。途中で失敗したら一時フォルダを消し、本配置には何も残さない
 //   ]
 //   補足: [取込は手動配置と同じ検証規則を通る。コード付きModの有効化は行わない(利用者が後で明示的に有効化する)]
 // }
 public sealed partial class TrainingModPackLoader
 {
+    // 取込の既定上限。利用者の判断で変更できる(設計書 2.1 節)。
+    public const int DefaultMaxEntries = 10000;
+    public const long DefaultMaxTotalBytes = 4L * 1024 * 1024 * 1024;
+    public const long DefaultMaxEntryBytes = 2L * 1024 * 1024 * 1024;
+
     private const string ImportTempDirName = ".import-tmp";
     private const int EndOfCentralDirectorySearchBytes = 22 + 65535;
     private const int MaxCentralDirectoryBytes = 16 * 1024 * 1024;
@@ -24,29 +60,42 @@ public sealed partial class TrainingModPackLoader
     private const int CentralDirectoryFixedSize = 46;
 
     // {
-    //   責務: [ImportZip: zip形式の学習Modを安全に取り込み、Modフォルダへ配置して状態を返す]
+    //   責務: [ImportZip: 既定の上限でzip形式の学習Modを安全に取り込む]
     //   引数: [zipPath: 取り込むzipファイルの絶対パス。Mod IDは内側の単一フォルダ名、無ければzipのファイル名(拡張子を除く)]
+    //   戻り値: [取込の結果。受理時はModの読込結果、拒否時は日本語の理由]
+    //   副作用: [ImportZip(zipPath, limits) と同じ。成功時は Modフォルダに配置し、失敗時は何も残さない]
+    // }
+    public TrainingModImportResult ImportZip(string zipPath) => ImportZip(zipPath, ModImportLimits.Default);
+
+    // {
+    //   責務: [ImportZip: zip形式の学習Modを安全に取り込み、上限を超えないことを確かめてからModフォルダへ配置して状態を返す]
+    //   引数: [
+    //     zipPath: 取り込むzipファイルの絶対パス。Mod IDは内側の単一フォルダ名、無ければzipのファイル名(拡張子を除く)。
+    //     limits: エントリ数・展開後の合計サイズ・1エントリのサイズの上限(テストで小さい値を渡せる)
+    //   ]
     //   処理: [
-    //     1: zipが存在するか確認する
+    //     1: zipが存在するか確認し、上限値を検査する
     //     2: シンボリックリンクを拒否し、全エントリ名を検査する
-    //     3: 一時フォルダへ展開し、再解析点を拒否する
-    //     4: Mod IDの形式・既存との衝突を確認し、Modフォルダへ移動する
-    //     5: Reloadで既存の検証経路に乗せ、そのModの読込結果を返す
-    //     6: 成否に関わらず一時フォルダを消す
+    //     3: 中央ディレクトリの宣言サイズで、エントリ数と合計・個別サイズの上限を確かめる
+    //     4: 一時フォルダへ展開し、書き込み量を数えて超えたら中断する。再解析点を拒否する
+    //     5: Mod IDの形式・既存との衝突を確認し、Modフォルダへ移動する
+    //     6: Reloadで既存の検証経路に乗せ、そのModの読込結果を返す
+    //     7: 成否に関わらず一時フォルダを消す
     //   ]
     //   戻り値: [取込の結果。受理時はModの読込結果、拒否時は日本語の理由]
     //   副作用: [成功時は Modフォルダに配置し、登録簿を再読込する。失敗時はModフォルダへ何も残さない]
-    //   エラー: [不正なzip・危険なエントリ・ID衝突は例外にせず Accepted=false と理由で返す]
+    //   エラー: [不正なzip・危険なエントリ・上限超過・ID衝突は例外にせず Accepted=false と理由で返す。上限値が不正なら ArgumentOutOfRangeException]
     // }
-    public TrainingModImportResult ImportZip(string zipPath)
+    internal TrainingModImportResult ImportZip(string zipPath, ModImportLimits limits)
     {
+        limits.Validate();
         if (!File.Exists(zipPath))
             return Rejected("zipファイルが見つかりません。");
         Directory.CreateDirectory(_root);
         var stageBase = Path.Combine(_root, ImportTempDirName, Guid.NewGuid().ToString("N"));
         try
         {
-            return ImportZipCore(zipPath, stageBase);
+            return ImportZipCore(zipPath, stageBase, limits);
         }
         catch (ModImportRejectedException exception)
         {
@@ -64,17 +113,18 @@ public sealed partial class TrainingModPackLoader
 
     // {
     //   責務: [ImportZipCore: 検査・展開・配置の本体。拒否は ModImportRejectedException で返す]
-    //   引数: [zipPath: zipの絶対パス, stageBase: この取込専用の一時フォルダ]
+    //   引数: [zipPath: zipの絶対パス, stageBase: この取込専用の一時フォルダ, limits: 取込の上限]
     //   戻り値: [受理時の取込結果]
     //   副作用: [一時フォルダへ展開し、成功時のみ Modフォルダへ移動して Reload する]
     // }
-    private TrainingModImportResult ImportZipCore(string zipPath, string stageBase)
+    private TrainingModImportResult ImportZipCore(string zipPath, string stageBase, ModImportLimits limits)
     {
         RejectSymlinkEntries(zipPath);
         using var stream = File.OpenRead(zipPath);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
         if (zip.Entries.Count == 0)
             throw Reject("zipが空です。");
+        RejectOversized(zip, limits);
         foreach (var entry in zip.Entries)
         {
             var unsafeReason = UnsafeEntryReason(entry.FullName);
@@ -84,14 +134,15 @@ public sealed partial class TrainingModPackLoader
 
         var extractRoot = Path.Combine(stageBase, "extract");
         Directory.CreateDirectory(extractRoot);
-        ExtractInside(zip, extractRoot);
+        ExtractInside(zip, extractRoot, limits);
         RejectReparsePoints(extractRoot);
 
         var (packId, packDir) = DecidePackLayout(zip, zipPath, extractRoot);
         if (!PackIdPattern().IsMatch(packId))
             throw Reject($"Mod IDの形式(publisher.name)ではありません: {packId}");
-        if (_loaded.ContainsKey(packId) || Directory.GetDirectories(_root).Any(
-                d => string.Equals(Path.GetFileName(d), packId, StringComparison.OrdinalIgnoreCase)))
+        // Linux など大文字小文字を区別するファイルシステムでも、Windows と同じく大文字小文字違いの同名を重複とみなす。
+        if (_loaded.Keys.Any(k => string.Equals(k, packId, StringComparison.OrdinalIgnoreCase)) ||
+            Directory.GetDirectories(_root).Any(d => string.Equals(Path.GetFileName(d), packId, StringComparison.OrdinalIgnoreCase)))
             throw Reject($"同じIDのModが既に配置されているため取り込めません: {packId}");
 
         Directory.Move(packDir, Path.Combine(_root, packId));
@@ -101,14 +152,18 @@ public sealed partial class TrainingModPackLoader
 
     // {
     //   責務: [ExtractInside: zipの全エントリを展開先の内側へだけ書く]
-    //   引数: [zip: 読込中のzip, extractRoot: 展開先の絶対パス]
-    //   処理: [1: 各エントリの展開先の絶対パスが展開先の内側か確認する 2: フォルダ・ファイルを書く]
+    //   引数: [zip: 読込中のzip, extractRoot: 展開先の絶対パス, limits: 取込の上限]
+    //   処理: [
+    //     1: 各エントリの展開先の絶対パスが展開先の内側か確認する
+    //     2: フォルダ・ファイルを書く。ファイルは書いた量を数え、1エントリ・合計の上限を超えたら中断する
+    //   ]
     //   副作用: [extractRoot 配下にファイルとフォルダを作る]
-    //   エラー: [展開先の外へ出るエントリは ModImportRejectedException]
+    //   エラー: [展開先の外へ出るエントリ・上限超過は ModImportRejectedException]
     // }
-    private static void ExtractInside(ZipArchive zip, string extractRoot)
+    private static void ExtractInside(ZipArchive zip, string extractRoot, ModImportLimits limits)
     {
         var rootWithSeparator = Path.GetFullPath(extractRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        long totalBytes = 0;
         foreach (var entry in zip.Entries)
         {
             var target = Path.GetFullPath(Path.Combine(extractRoot, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
@@ -122,7 +177,56 @@ public sealed partial class TrainingModPackLoader
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             using var source = entry.Open();
             using var destination = File.Create(target);
-            source.CopyTo(destination);
+            CopyWithinLimit(source, destination, entry.FullName, limits, ref totalBytes);
+        }
+    }
+
+    // {
+    //   責務: [CopyWithinLimit: 1エントリを書き出しながら、1エントリと合計の書き込み量を数える]
+    //   引数: [
+    //     source: 読むエントリの中身、destination: 書く先のファイル、entryName: 拒否理由に示すエントリ名、
+    //     limits: 上限、totalBytes: 取込全体のこれまでの書込量(ref。書いた分だけ増える)
+    //   ]
+    //   処理: [1: 読んだ量を足す 2: 1エントリの上限か合計の上限を超えたら中断する 3: 超えなければ書く]
+    //   副作用: [destination へ書く。超過時は途中まで書いたファイルを含め、呼出し側の一時フォルダ削除で消す]
+    //   エラー: [上限超過は ModImportRejectedException(宣言が偽りでも展開中に検出する)]
+    // }
+    internal static void CopyWithinLimit(
+        Stream source, Stream destination, string entryName, ModImportLimits limits, ref long totalBytes)
+    {
+        var buffer = new byte[81920];
+        long entryBytes = 0;
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            entryBytes += read;
+            totalBytes += read;
+            if (entryBytes > limits.MaxEntryBytes)
+                throw Reject($"1つのファイルが展開サイズの上限({limits.MaxEntryBytes:N0}バイト)を超えるため取り込めません: {entryName}");
+            if (totalBytes > limits.MaxTotalBytes)
+                throw Reject($"展開後の合計サイズが上限({limits.MaxTotalBytes:N0}バイト)を超えるため取り込めません。");
+            destination.Write(buffer, 0, read);
+        }
+    }
+
+    // {
+    //   責務: [RejectOversized: 中央ディレクトリの宣言サイズで、エントリ数と展開サイズの上限を超えるzipを展開前に拒否する]
+    //   引数: [zip: 読込中のzip, limits: 取込の上限]
+    //   処理: [1: エントリ数を確認する 2: 各エントリの宣言サイズを1エントリ上限と合計上限で確認する]
+    //   エラー: [上限を超えるzipは ModImportRejectedException(展開はしない)]
+    // }
+    private static void RejectOversized(ZipArchive zip, ModImportLimits limits)
+    {
+        if (zip.Entries.Count > limits.MaxEntries)
+            throw Reject($"エントリ数が上限({limits.MaxEntries:N0}件)を超えるため取り込めません: {zip.Entries.Count:N0}件");
+        long declaredTotal = 0;
+        foreach (var entry in zip.Entries)
+        {
+            if (entry.Length > limits.MaxEntryBytes)
+                throw Reject($"1つのファイルが展開サイズの上限({limits.MaxEntryBytes:N0}バイト)を超えるため取り込めません: {entry.FullName}");
+            declaredTotal += entry.Length;
+            if (declaredTotal > limits.MaxTotalBytes)
+                throw Reject($"展開後の合計サイズが上限({limits.MaxTotalBytes:N0}バイト)を超えるため取り込めません。");
         }
     }
 
