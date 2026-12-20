@@ -111,6 +111,12 @@
               <TextBlock TextWrapping="Wrap" Text="自動は、素材と初期重みの有無から追加学習か新規学習かを決めます。追加学習・新規学習を選ぶと、その方式で計画します(満たせない場合は理由を出して止まります)。" />
             </StackPanel>
           </Expander>
+          <Expander Header="素材量と推奨学習計画(ジョブ作成後に、選んだ質感・初期化モードで表示)">
+            <StackPanel Spacing="6" Margin="0,6,0,0">
+              <Button Content="推奨学習計画を表示" Click="OnShowPlanPreviewClick" HorizontalAlignment="Left" />
+              <TextBlock x:Name="PlanPreviewText" TextWrapping="Wrap" Text="学習ジョブを作成すると、発話・歌唱・声質参照の素材量と、選んだ質感での推奨計画を表示します。" />
+            </StackPanel>
+          </Expander>
           <TextBlock
               Text="有効にすると、元音声を確認できる短い音高欠損の補完と、低信頼区間の除外を学習入力に反映します。不足音素の音声候補は別画面で生成し、未採用のまま保存します。無効にしても手動修正・除外は維持します。元の録音は変更しません。"
               TextWrapping="Wrap" />

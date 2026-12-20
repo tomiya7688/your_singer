@@ -10,20 +10,18 @@ namespace YourSinger.App;
 // {
 //   責務: [ModManagementWindow: 学習Modの配置・再読込・有効化/無効化と、日本語の状態を表示する画面]
 //   フィールド: [
-//     _loader: Modフォルダの読込と登録を行う。画面を開くたびに作る(学習画面の登録簿とは共有しない)。
+//     _loader: Modフォルダの読込と登録を行う。学習計画の表示・Preflightと共有する登録簿へ登録する。
 //     _packs: 直近の読込結果。_list の選択と対応させる。
 //   ]
 //   補足: [
 //     コード付きModは、出所と要求権限の確認チェックを入れるまで有効にしない。
-//     学習計画画面(#112)の推奨計画には、ここで読んだ宣言をまだ接続していない。
+//     ここで有効にした質感は、学習タブの質感選択と推奨計画に反映される(この画面を閉じると質感の選択肢が更新される)。
 //   ]
 // }
 public sealed class ModManagementWindow : Window
 {
-    private readonly TrainingModPackLoader _loader = new(
-        TrainingModPackLoader.DefaultRoot(), new TexturePresetRegistry(),
-        new TrainingStrategyRegistry(BuiltInTalkStrategies.CreateOperations(), BuiltInTalkStrategies.AvailableCapabilities),
-        new TrainingProviderRegistry());
+    // 学習計画の表示・Preflightと同じ登録簿を持つ読込(Modを有効にすると計画の推奨にも反映される)。
+    private readonly TrainingModPackLoader _loader = TrainingPlanContext.Current.Loader;
     private readonly ListBox _list = new() { MinHeight = 160 };
     private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap };
     private readonly CheckBox _confirm = new() { Content = "出所と要求権限を確認しました", IsVisible = false };

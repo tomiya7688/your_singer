@@ -150,8 +150,7 @@ public sealed partial class TrainingHistoryWindow
         var correction = new AutoCorrectionService(dataset, new AutoCorrectionRepository());
         var worker = new MlWorkerClient();
         var preflight = new TrainingPreflightService(
-            new TalkTrainingStrategyPlanner(BuiltInTalkStrategies.CreateRegistry(), new TexturePresetRegistry()),
-            new SingingTrainingStrategyPlanner(BuiltInSingingStrategies.CreateRegistry(), new TexturePresetRegistry()), _jobs);
+            TrainingPlanContext.Current.Talk, TrainingPlanContext.Current.Singing, _jobs);
         var planning = new TrainingJobPlanningService(dataset, correction, _jobs);
         return new SingingTrainingPipeline(
             new SpeakerInventoryProvider(correction, new ContentClassificationRepository()),
@@ -177,8 +176,7 @@ public sealed partial class TrainingHistoryWindow
         var correction = new AutoCorrectionService(dataset, new AutoCorrectionRepository());
         var worker = new MlWorkerClient();
         var preflight = new TrainingPreflightService(
-            new TalkTrainingStrategyPlanner(BuiltInTalkStrategies.CreateRegistry(), new TexturePresetRegistry()),
-            new SingingTrainingStrategyPlanner(BuiltInSingingStrategies.CreateRegistry(), new TexturePresetRegistry()), _jobs);
+            TrainingPlanContext.Current.Talk, TrainingPlanContext.Current.Singing, _jobs);
         var planning = new TrainingJobPlanningService(dataset, correction, _jobs);
         return new TalkTrainingPipeline(
             new SpeakerInventoryProvider(correction, new ContentClassificationRepository()),
