@@ -42,6 +42,10 @@ AGENT_REASON = (
 )
 # 台帳の既定の保存先(artifacts/ は Git 無視対象)。環境変数 YOURSINGER_AGENT_LEDGER で上書きできる
 LEDGER_DEFAULT = "/home/user/your_singer/artifacts/agent-ledger.jsonl"
+# implementer-sonnet の利用割合の上限(%)。台帳の実装担当3種の合計に対する比率で判定する
+SONNET_MAX_PERCENT = 5
+# implementer-opus を通すための環境変数。"1" のときだけ許可する(既定は拒否)
+OPUS_ALLOW_ENV = "CLAUDE_ALLOW_OPUS"
 
 
 # {
@@ -177,8 +181,70 @@ def find_definition(name, cwd):
 
 
 # {
-#   "責務": {"check_agent": "規則2(サブエージェントのモデル指定)を判定する"},
-#   "処理": ["実装担当の型で model が対応しない場合は拒否する", "model 指定、fork、プラグインの型は通す", "汎用の型は拒否する", "定義ファイルがあって model が無ければ拒否する"],
+#   "責務": {"count_implementer_allows": "台帳から実装担当の許可件数を型ごとに数える"},
+#   "処理": ["台帳が無ければ全件 0 とする", "1行ずつ JSON として読み、壊れた行と辞書でない行は飛ばす", "kind=agent かつ decision=allow で subagent_type が実装担当3種の行を数える"],
+#   "引数": {"path": "台帳のパス"},
+#   "戻り値": {"counts": "型名から件数への辞書。台帳が読めない時は None"},
+#   "エラー": "例外を外へ出さない。読めない時は None を返し、呼び出し側は通す"
+# }
+def count_implementer_allows(path):
+    counts = {name: 0 for name in IMPLEMENTER_MODELS}
+    if not os.path.exists(path):
+        return counts
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                if row.get("kind") == "agent" and row.get("decision") == "allow":
+                    name = row.get("subagent_type")
+                    if name in counts:
+                        counts[name] += 1
+    except Exception:
+        # 台帳が読めない時はフックで作業を止めない
+        return None
+    return counts
+
+
+# {
+#   "責務": {"usage_limit_reason": "実装担当の利用割合の上限を判定し、超える時は拒否理由を返す"},
+#   "処理": ["implementer-opus は CLAUDE_ALLOW_OPUS=1 のときだけ通し、それ以外は拒否する", "implementer-sonnet は台帳の件数に今回の1件を足して割合を求め、上限を超えたら拒否する", "上限のない型(haiku など)は通す", "台帳が読めない時は通す"],
+#   "引数": {"name": "subagent_type の値", "ledger": "台帳のパス"},
+#   "戻り値": {"reason": "拒否する場合は理由、通す場合は None"}
+# }
+def usage_limit_reason(name, ledger):
+    if name == "implementer-opus":
+        if os.environ.get(OPUS_ALLOW_ENV) == "1":
+            return None
+        return (
+            "[delegate_impl] implementer-opus は利用者が指示した場合だけ使えます（目安は0%）。"
+            "implementer（haiku）で行うか、利用者の指示を得てください。"
+        )
+    if name != "implementer-sonnet":
+        return None
+    counts = count_implementer_allows(ledger)
+    if counts is None:
+        return None
+    sonnet = counts[name]
+    total = sum(counts.values())
+    # (sonnet+1)/(total+1) > 上限% を、割り算を避けて整数の比較で確かめる
+    if (sonnet + 1) * 100 <= (total + 1) * SONNET_MAX_PERCENT:
+        return None
+    percent = (sonnet + 1) * 100 / (total + 1)
+    return (
+        f"[delegate_impl] implementer-sonnet は全体の{SONNET_MAX_PERCENT}%以下が目安です。"
+        f"今回を含めると{percent:.1f}%（{sonnet + 1}件/{total + 1}件）になるため拒否します。"
+        "implementer（haiku）で行うか、利用者の指示を得てください。"
+    )
+
+
+# {
+#   "責務": {"check_agent": "規則2(サブエージェントのモデル指定と利用割合の上限)を判定する"},
+#   "処理": ["実装担当の型は、model が対応しない場合に拒否する", "実装担当の型は、利用割合の上限を超える場合に拒否する(model 省略でも判定する)", "model 指定、fork、プラグインの型は通す", "汎用の型は拒否する", "定義ファイルがあって model が無ければ拒否する"],
 #   "引数": {"data": "フックの入力全体", "tool_input": "ツールの入力"},
 #   "戻り値": {"reason": "拒否する場合は理由、通す場合は None"}
 # }
@@ -186,14 +252,19 @@ def check_agent(data, tool_input):
     name = tool_input.get("subagent_type")
     model = tool_input.get("model")
     # 実装担当の型は、対応する model のときだけ通す(model 未指定は従来どおり定義ファイルで判定する)
-    if name in IMPLEMENTER_MODELS and model:
+    if name in IMPLEMENTER_MODELS:
         expected = IMPLEMENTER_MODELS[name]
-        if str(model).strip().lower() != expected:
+        if model and str(model).strip().lower() != expected:
             return (
                 f'[delegate_impl] "{name}" の model は "{expected}" のみ許可されています。'
                 f'model="{expected}" を指定して呼び直してください。'
             )
-        return None
+        # model を省略しても割合の上限を迂回できないよう、model の有無に関係なく判定する
+        limit = usage_limit_reason(name, ledger_path())
+        if limit:
+            return limit
+        if model:
+            return None
     if model:
         return None
     if name in GENERIC_TYPES:
