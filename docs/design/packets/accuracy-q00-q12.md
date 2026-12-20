@@ -129,7 +129,7 @@
 - 完了条件: 同一素材に異なる2手法の候補が生成される。checkpoint の license・版・hash が再現可能で、エラー時に元音を消さない。ユーザーにモデルPython導入を要求しない。空の分離結果を成功扱いしない。
 - テスト: 自動=fake adapter契約、資源不在、GPU不足、時刻合わせ、声の欠落。実GPU=固定実モデルの preflight。
 - 非目標: 最良候補の選択、学習品質比較(Q04/Q11)。
-- 根拠なし: [candidate-audio-routing.md §3](../v1-quality/candidate-audio-routing.md) は手順(原音診断 → 音楽・他話者の混入区間で分離/抑制候補を比較 → 曖昧なら第2系統を追加)を定めるが、担当Issueは書いていない。
+- 根拠なし: [candidate-audio-routing.md §3](../v1-quality/candidate-audio-routing.md) は手順(原音診断 → 音楽・他話者の混入区間で分離/抑制候補を比較 → 曖昧なら第2系統を追加)を定めるが、担当Issueは書いていない。暫定: [D-37](../decisions.md) 利用者が環境変数で選ぶ。
 
 ### #121 Q04 目的別の音声候補品質判定と選択理由を実装する
 
@@ -174,7 +174,7 @@
 - 完了条件: 違う話者の混入率が baseline より悪化しない。同時発話を単一話者の純教師データと確定しない。手動の話者統合・除外が再クラスタで消えない。
 - テスト: 自動=二人overlap、長/短話者、talk/singing、別録音、旧schema、同点score。実素材=Q00の話者正解で talk/singing 差と別録音照合を評価。
 - 非目標: UI話者選択(既存動線を使う)。
-- 根拠なし: [speaker-content-transcript.md §1](../v1-quality/speaker-content-transcript.md) は重複窓での複数embeddingとoverlap区間の扱いを定めるが、窓長・手法は無い(最短区間などの要件は backend 定義とされる)。
+- 根拠なし: [speaker-content-transcript.md §1](../v1-quality/speaker-content-transcript.md) は重複窓での複数embeddingとoverlap区間の扱いを定めるが、窓長・手法は無い(最短区間などの要件は backend 定義とされる)。暫定: [D-33](../decisions.md) #311 の実装値を使う。
 - 一部解消: 第2encoder は「利用可能なら」の扱いで([speaker-content-transcript.md §1](../v1-quality/speaker-content-transcript.md) の4)、Gate B の必須(分離2系統・F0 2方式・複数認識候補)に含まれない。導入する場合は D-21 のゲート(ライセンス・再配布条件・VRAM・資源hash)を通す。本Issueで導入するかは正本に無い(根拠なし)。
 
 ### #123 Q06 歌唱/会話の区間内混在を検出し多特徴で分類候補を照合する
