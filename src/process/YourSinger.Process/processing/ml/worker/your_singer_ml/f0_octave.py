@@ -343,6 +343,83 @@ def score_against_reference(
 
 # {
 #   責務: [
+#     resample_pcm16: 分離音声などを元音声のサンプルレートへ線形補間で揃える
+#   ]
+#   処理: [
+#     1: 変換前後のレートが同じなら、そのまま複製して返す
+#     2: 変換後の長さを元音声の秒数に合わせて求める
+#     3: 変換後の各サンプルを変換前の位置で線形補間する
+#   ]
+#   引数: [
+#     samples: PCM16モノラル音声
+#     src_rate: 変換前のサンプルレート
+#     dst_rate: 変換後のサンプルレート
+#   ]
+#   戻り値: [resampled: dst_rate のPCM16モノラル音声]
+#   エラー: [サンプルレートが1以上でない場合は ValueError]
+#   補足: [
+#     周波数の成分は線形補間の範囲で保たれる。高域の折り返しを防ぐフィルタは掛けないため、用途はF0推定の時刻整列に限る。
+#   ]
+# }
+def resample_pcm16(samples: array.array, src_rate: int, dst_rate: int) -> array.array:
+    if src_rate <= 0 or dst_rate <= 0:
+        raise ValueError("サンプルレートは1以上である必要があります")
+    if src_rate == dst_rate:
+        return array.array("h", samples)
+
+    import numpy as np
+
+    source = np.asarray(samples, dtype=np.float64)
+    if len(source) == 0:
+        return array.array("h")
+    target_length = int(round(len(source) * dst_rate / src_rate))
+    positions = np.arange(target_length) * (src_rate / dst_rate)
+    values = np.interp(positions, np.arange(len(source)), source)
+    clipped = np.clip(np.round(values), -32768, 32767).astype(np.int16)
+    return array.array("h", clipped.tobytes())
+
+
+# {
+#   責務: [
+#     compare_with_baseline: 採用F0と自己相関単独のF0を、同じ基準で比べる
+#   ]
+#   処理: [
+#     1: f0_records の候補からベースライン(autocorrelation)のF0列を取り出す
+#     2: 採用F0列を作り、どちらも score_against_reference で照合する
+#   ]
+#   引数: [
+#     reference: 基準の {time_sec, hz} 列
+#     f0_records: annotate_f0_records 後のF0 record列(candidates_hz と adopted_hz を持つ)
+#     baseline_name: ベースラインに使う候補名
+#     tolerance_cents: 正解とみなす許容差(セント)
+#   ]
+#   戻り値: [
+#     result: baseline と adopted の score_against_reference 結果
+#   ]
+#   エラー: [フレーム数が一致しない場合は ValueError]
+#   補足: [
+#     採用F0は一致区間だけ値を持つため、未採用フレームは有声なし扱いになる。RPAは採用率と合わせて読む。
+#   ]
+# }
+def compare_with_baseline(
+    reference: Sequence[Mapping[str, object]],
+    f0_records: Sequence[Mapping[str, object]],
+    baseline_name: str = "autocorrelation",
+    tolerance_cents: float = DEFAULT_TOLERANCE_CENTS,
+) -> dict:
+    baseline = [
+        {"time_sec": item["time_sec"], "hz": item["candidates_hz"].get(baseline_name)}
+        for item in f0_records
+    ]
+    adopted = [{"time_sec": item["time_sec"], "hz": item["adopted_hz"]} for item in f0_records]
+    return {
+        "baseline": score_against_reference(reference, baseline, tolerance_cents),
+        "adopted": score_against_reference(reference, adopted, tolerance_cents),
+    }
+
+
+# {
+#   責務: [
 #     default_estimators: 標準で使う2つの推定器(自己相関とYIN)を返す
 #   ]
 #   処理: [

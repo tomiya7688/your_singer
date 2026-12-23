@@ -9,10 +9,12 @@ from your_singer_ml.audio_features import _estimate_pitch, _extract_frame_featur
 from your_singer_ml.f0_octave import (
     classify_octave_relation,
     annotate_f0_records,
+    compare_with_baseline,
     default_estimators,
     estimate_frame_series,
     estimate_yin_pitch,
     judge_frames,
+    resample_pcm16,
     score_against_reference,
     summarize_relations,
 )
@@ -340,6 +342,53 @@ class AnnotateF0RecordTests(unittest.TestCase):
         # 無声を挟む欠損は補完しない。
         unvoiced = [{"relation": "agree"}, {"relation": "unvoiced"}, {"relation": "agree"}]
         self.assertEqual(_fill_short_gaps([220.0, None, 220.0], unvoiced, 3), {})
+
+
+# {
+#   責務: [ResampleAndBaselineTests: サンプルレート変換の整列と、自己相関単独との比較を確認する]
+#   処理: [1: 48kHzから44.1kHzへの変換で長さと基音を確認する 2: 基準と比べて採用F0のオクターブ誤りが減ることを確認する]
+# }
+class ResampleAndBaselineTests(unittest.TestCase):
+    # {
+    #   責務: [test_resample_keeps_duration_and_pitch: 変換後も音声の長さと基音が保たれることを確認する]
+    #   処理: [1: 48kHzの220Hz純音を44.1kHzへ変換する 2: 長さの差が1サンプル以内で、YINの基音が50セント以内なことを確認する]
+    # }
+    def test_resample_keeps_duration_and_pitch(self) -> None:
+        src = make_tone(220.0, 48000, 0.5)
+        dst = resample_pcm16(src, 48000, 44100)
+        self.assertLessEqual(abs(len(dst) - int(44100 * 0.5)), 1)
+        pitch, _ = estimate_yin_pitch(dst[: int(44100 * 0.04)], 44100)
+        self.assertIsNotNone(pitch)
+        self.assertLessEqual(abs(1200.0 * math.log2(pitch / 220.0)), 50.0)
+
+    # {
+    #   責務: [test_resample_same_rate_is_identity: 同じサンプルレートでは音声を変えないことを確認する]
+    #   処理: [1: 同じレートで変換する 2: 配列が同一であることを確認する]
+    # }
+    def test_resample_same_rate_is_identity(self) -> None:
+        src = make_tone(330.0, 16000, 0.1)
+        self.assertEqual(list(resample_pcm16(src, 16000, 16000)), list(src))
+
+    # {
+    #   責務: [test_compare_with_baseline_reduces_octave_errors: 基準のある歌唱で自己相関単独よりオクターブ誤りが減ることを確認する]
+    #   処理: [1: 基準220Hzに対し自己相関が2倍を返す区間と正しい区間を作る 2: 採用F0の誤り率が0で、自己相関の誤り率が正になることを確認する]
+    # }
+    def test_compare_with_baseline_reduces_octave_errors(self) -> None:
+        reference = [{"time_sec": i * 0.01, "hz": 220.0} for i in range(4)]
+        records = [
+            {
+                "time_sec": i * 0.01,
+                "candidates_hz": {"autocorrelation": hz, "yin": 220.0},
+                "adopted_hz": 220.0 if i >= 2 else None,
+            }
+            for i, hz in enumerate([440.0, 440.0, 220.0, 220.0])
+        ]
+        result = compare_with_baseline(reference, records)
+        self.assertGreater(result["baseline"]["octave_error_rate"], 0.0)
+        self.assertEqual(result["adopted"]["octave_error_rate"], 0.0)
+        self.assertLess(
+            result["adopted"]["octave_error_rate"], result["baseline"]["octave_error_rate"]
+        )
 
 
 if __name__ == "__main__":

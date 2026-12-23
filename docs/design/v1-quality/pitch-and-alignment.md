@@ -97,7 +97,9 @@ F0の最適経路は **短い時間範囲単位で動的に選択できる**。�
 
 要約: 自己相関とYINの2推定器を同じ10ミリ秒格子で求め、一致したフレームだけ採用し、F0 recordへ由来を追加で保存します。RMVPEは未導入です。
 
-- API（`your_singer_ml/f0_octave.py`）: `estimate_yin_pitch`、`estimate_frame_series`、`classify_octave_relation`、`judge_frames`、`summarize_relations`、`score_against_reference`、`default_estimators`、`annotate_f0_records`。
+- API（`your_singer_ml/f0_octave.py`）: `estimate_yin_pitch`、`estimate_frame_series`、`classify_octave_relation`、`judge_frames`、`summarize_relations`、`score_against_reference`、`default_estimators`、`annotate_f0_records`、`resample_pcm16`、`compare_with_baseline`。
+- 基準比較: `compare_with_baseline` は同じ基準で自己相関単独（baseline）と採用F0（adopted）の RPA・オクターブ誤り率・有声一致を返します。採用F0は一致区間だけ値を持つため、採用率と合わせて読みます。
+- サンプルレート整列: `resample_pcm16` で分離音声などを元音声のレートへ線形補間で揃えます。フィルタは掛けないため、F0推定の時刻整列に限ります。
 - F0 recordへの追加キー（既存の `time_sec`・`value`・`confidence` は変えません）: `candidates_hz`、`octave_relation`、`octave_reason`、`adopted_hz`、`interpolated_hz`、`score_kind`。`score_kind` は `estimator_agreement` で、基準F0に対する正解率ではありません。
 - 区間の保存: `extract_universal_features` の戻り値へ `f0_provenance`（推定器の状態、`adopted_segments`、`unresolved_segments`、関係ごとの件数）を追加しました。
 - 補完: 一致区間に挟まれた短い欠損（既定3フレーム以内）で、両端差が300セント以内、無声を含まない場合だけ、セント空間の線形補間を `interpolated_hz` に保存します。元の `value` は残します。2推定器の平均で中間音高は作りません。
