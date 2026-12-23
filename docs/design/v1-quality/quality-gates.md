@@ -92,6 +92,18 @@
 - フラグ/モデルprofileで新旧ルートを差し替え、以前のcacheと結果を消さない。
 - 選択結果のprovenanceとexclusion/weighting情報を `Universal Voice Dataset`→training jobへ渡す。
 
+### 採用ゲートの実装（#128）
+
+`tools/quality/release_gate.py` は、基準経路と候補経路の `evaluate.py` 報告を比べ、経路を決める。
+
+- 判定: `adopt`（改善が示された）、`keep_baseline`（退行・改善なし・失敗率の増加）、`inconclusive`（実測数不足の項目がある）。
+- 経路: 既定は `baseline`。`adopt` でも policy の `candidate_enabled` が `true` の時だけ `candidate` を選ぶ。戻し先は常に `baseline`。
+- 閾値: `min_measured`、`splits`、指標ごとの `margins` は呼び出し側が事前登録する。このファイルに既定値は無い（D-23）。
+- 出力の `unmeasured_areas` に、DER/JER・分類F1・残BGM・話者類似度・生成音声・VRAM/時間/サイズを毎回載せる。これらは現在の報告に無いため、改善確定と表示しない。
+- テスト: `python3 -m unittest discover -s tests/quality`（合成報告のみ。53件中、採用ゲートは9件、合格）。
+
+未実施: 実素材・実GPUでの基準と候補の比較、候補経路の実装（workerの経路切替）、軽量/標準/高品質のVRAM・時間の計測。これらが揃うまで候補は既定にしない。
+
 ## 7. 自動CIと実機確認
 
 - 合成fixture CI: timebase、manifest、variantの欠損/破損、モデル不一致、理由コード、score status、OVERRIDE優先、降格可能性。
