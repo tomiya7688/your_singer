@@ -94,9 +94,19 @@ class PreprocessingRoutingTests(unittest.TestCase):
     #   引数: [input_path: 原音]
     #   戻り値: [result: 前処理の結果, separate: 分離の呼び出し, clean: 整音の呼び出し]
     # }
-    def execute(self, input_path: Path):
+    def execute(self, input_path: Path, separate_error: Exception | None = None):
+        separate_result = {
+            "stage_version": "stub-v1",
+            "separation_model": {"model_id": "stub"},
+            "fallback_reason": None,
+        }
         with (
-            mock.patch.object(preprocessing, "_separate_vocals") as separate,
+            mock.patch.object(
+                preprocessing,
+                "_separate_vocals",
+                return_value=separate_result,
+                side_effect=separate_error,
+            ) as separate,
             mock.patch.object(preprocessing, "_clean_audio") as clean,
             mock.patch.object(
                 preprocessing.VoiceActivitySegmenter, "detect_and_export", return_value=[]
@@ -116,17 +126,26 @@ class PreprocessingRoutingTests(unittest.TestCase):
         return result, separate, clean
 
     # {
-    #   責務: [test_speech_plan_is_recorded_and_separation_still_runs: 会話寄りでも分離は常に行い、候補計画を記録する。分離の要否は後段の候補選択に委ねる(統合時の変更)]
+    #   責務: [test_speech_skips_separation_and_projects_light_cleaned: 会話寄りの素材は分離を呼ばず、原音の軽整音を既定のcleanedへ投影する]
     # }
-    def test_speech_plan_is_recorded_and_separation_still_runs(self):
+    def test_speech_skips_separation_and_projects_light_cleaned(self):
         path = self.write_wav("speech.wav", self.speech())
         result, separate, clean = self.execute(path)
-        separate.assert_called_once()
+        separate.assert_not_called()
         self.assertEqual(["raw", "light_cleaned"], result["candidate_plan"]["candidates"])
-        # 原音の軽整音(raw候補)とは別に、分離音から作る整音が呼ばれる。
-        self.assertEqual(
-            Path(result["separated_audio_path"]).name, Path(clean.call_args_list[-1].args[0]).name
-        )
+        # 既定の出力(cleaned)は原音から作った整音で、分離音は持たない。
+        self.assertIsNone(result["separated_audio_path"])
+        self.assertIsNone(result["separation_model"])
+        self.assertIsNone(result["error_message"])
+        # 原音の軽整音(raw候補)と既定の整音の2回。どちらも分離音ではなく原音を入力にする。
+        self.assertEqual(2, clean.call_count)
+        for call in clean.call_args_list:
+            self.assertEqual(path.resolve(), Path(call.args[0]).resolve())
+        self.assertEqual("cleaned", Path(clean.call_args.args[1]).parent.name)
+        self.assertNotIn("separation", [x["stage"] for x in result["history"]])
+        self.assertIn("denoise_normalize", [x["stage"] for x in result["history"]])
+        manifest = {c["candidate_id"]: c for c in result["candidate_manifest"]["candidates"]}
+        self.assertEqual("skipped", manifest["separated"]["status"])
 
     # {
     #   責務: [test_music_mixture_runs_separation: 音楽混入は分離を呼び、分離音を整音の入力にする]
@@ -149,13 +168,19 @@ class PreprocessingRoutingTests(unittest.TestCase):
         self.assertEqual("unknown", result["diagnosis"]["kind"])
 
     # {
-    #   責務: [test_silence_plan_is_recorded_and_separation_still_runs: 無音でも分離は常に行い、判定結果だけを記録する(統合時の変更)]
+    #   責務: [test_zero_audio_fails_with_reason_and_keeps_raw: 無音は分離せず、理由を残して原音を保持する]
     # }
-    def test_silence_plan_is_recorded_and_separation_still_runs(self):
+    def test_zero_audio_fails_with_reason_and_keeps_raw(self):
         path = self.write_wav("silence.wav", array.array("h", [0] * RATE * 2))
         result, separate, _ = self.execute(path)
-        separate.assert_called_once()
-        self.assertEqual("no_signal", result["diagnosis"]["kind"])
+        separate.assert_not_called()
+        self.assertIn("有効な音量", result["error_message"])
+        self.assertIsNone(result["separated_audio_path"])
+        self.assertIsNone(result["cleaned_audio_path"])
+        self.assertEqual(path.name, Path(result["raw_audio_path"]).name)
+        manifest = {c["candidate_id"]: c for c in result["candidate_manifest"]["candidates"]}
+        self.assertEqual("valid", manifest["raw"]["status"])
+        self.assertEqual("failed", manifest["separated"]["status"])
 
     # {
     #   "責務": "test_window_segments_use_the_same_samples: 窓単位の判定が原音から1.0秒窓0.5秒刻みで作られ、暫定状態と記録形式の版を持つ",
@@ -254,8 +279,128 @@ class PreprocessingRoutingTests(unittest.TestCase):
         self.assertIn("8000Hz", record["reason"])
         self.assertEqual([], record["windows"])
         self.assertEqual([], record["segments"])
-        # 統合後は分離の要否を候補選択に委ね、分離は常に行う。窓判定だけが unavailable になる。
+        # 会話寄りの素材は分離を省く。窓判定だけが unavailable になる。
+        separate.assert_not_called()
+
+    # {
+    #   責務: [test_short_clip_keeps_separation_as_safe_side: 1秒未満は判定できないため安全側で分離を通す]
+    # }
+    def test_short_clip_keeps_separation_as_safe_side(self):
+        path = self.write_wav("short.wav", self.speech(seconds=0.5))
+        result, separate, _ = self.execute(path)
         separate.assert_called_once()
+        self.assertEqual("too_short", result["diagnosis"]["kind"])
+        self.assertEqual(["raw", "separated"], result["candidate_plan"]["candidates"])
+
+    # {
+    #   責務: [test_bgm_song_keeps_raw_and_separated_candidates: 音楽混入の歌唱は原音側と分離側の複数候補を残す(ライブ歌唱を想定した持続音で確認する)]
+    # }
+    def test_bgm_song_keeps_raw_and_separated_candidates(self):
+        path = self.write_wav("live.wav", self.tones())
+        result, separate, _ = self.execute(path)
+        separate.assert_called_once()
+        manifest = {c["candidate_id"]: c for c in result["candidate_manifest"]["candidates"]}
+        for candidate_id in ("raw", "raw_light_cleaned", "separated", "separated_cleaned"):
+            self.assertEqual("valid", manifest[candidate_id]["status"], candidate_id)
+        self.assertIsNone(result["error_message"])
+
+    # {
+    #   責務: [test_missing_model_on_speech_does_not_fail: 会話素材は分離モデルが無くても分離を使わないため成功する]
+    # }
+    def test_missing_model_on_speech_does_not_fail(self):
+        path = self.write_wav("speech.wav", self.speech())
+        result, separate, _ = self.execute(path, separate_error=RuntimeError("モデルがありません"))
+        separate.assert_not_called()
+        self.assertIsNone(result["error_message"])
+
+    # {
+    #   責務: [test_separation_failure_keeps_raw_with_manifest_reason: 分離が失敗しても原音と失敗理由を候補manifestへ残す]
+    # }
+    def test_separation_failure_keeps_raw_with_manifest_reason(self):
+        path = self.write_wav("live.wav", self.tones())
+        with (
+            mock.patch.object(
+                preprocessing, "_separate_vocals", side_effect=RuntimeError("モデルがありません")
+            ),
+            mock.patch.object(preprocessing, "_clean_audio"),
+        ):
+            result = preprocessing.preprocess_audio(
+                {
+                    "source_id": "src_a",
+                    "input_path": str(path),
+                    "workspace_path": str(self.workspace),
+                    "stage_version": "test",
+                }
+            )
+        self.assertIn("モデルがありません", result["error_message"])
+        self.assertEqual(path.name, Path(result["raw_audio_path"]).name)
+        manifest = {c["candidate_id"]: c for c in result["candidate_manifest"]["candidates"]}
+        self.assertEqual("valid", manifest["raw"]["status"])
+        self.assertEqual("failed", manifest["separated"]["status"])
+        self.assertIn("モデルがありません", manifest["separated"]["reason"])
+
+    # {
+    #   責務: [test_manifest_records_stage_hash_and_time: 候補は段階・版・モデルのhashと長さ・時刻の確認結果を持ち、同じ入力では同じhashになる]
+    # }
+    def test_manifest_records_stage_hash_and_time(self):
+        path = self.write_wav("live.wav", self.tones())
+        result, _, _ = self.execute(path)
+        candidates = result["candidate_manifest"]["candidates"]
+        for candidate in candidates:
+            for key in ("stage", "stage_version", "model_hash", "status", "reason", "time_check"):
+                self.assertIn(key, candidate)
+            self.assertIn("completed_at", candidate)
+        separated = next(c for c in candidates if c["candidate_id"] == "separated")
+        self.assertEqual("valid", separated["status"])
+        self.assertIsNotNone(separated["model_hash"])
+        # 候補の長さは原音と同じ1秒程度で、時刻ずれとは判定しない。
+        raw = next(c for c in candidates if c["candidate_id"] == "raw")
+        self.assertEqual(raw["time_check"], "ok")
+        json.dumps(result["candidate_manifest"], ensure_ascii=False)
+
+    # {
+    #   責務: [test_time_mismatch_marks_candidate_invalid: 候補の長さが原音と大きく違えば時刻ずれとして無効にする]
+    # }
+    def test_time_mismatch_marks_candidate_invalid(self):
+        candidates = [
+            {
+                "candidate_id": "raw",
+                "duration_sec": 3.0,
+                "status": "valid",
+                "reason": None,
+                "time_check": "",
+            },
+            {
+                "candidate_id": "separated",
+                "duration_sec": 3.2,
+                "status": "valid",
+                "reason": None,
+                "time_check": "",
+            },
+            {
+                "candidate_id": "separated_cleaned",
+                "duration_sec": 3.0004,
+                "status": "valid",
+                "reason": None,
+                "time_check": "",
+            },
+            {
+                "candidate_id": "light",
+                "duration_sec": None,
+                "status": "valid",
+                "reason": None,
+                "time_check": "",
+            },
+        ]
+        preprocessing._check_time_alignment(candidates)
+        by_id = {c["candidate_id"]: c for c in candidates}
+        self.assertEqual("ok", by_id["raw"]["time_check"])
+        self.assertEqual("mismatch", by_id["separated"]["time_check"])
+        self.assertEqual("invalid", by_id["separated"]["status"])
+        self.assertIn("時刻ずれ", by_id["separated"]["reason"])
+        self.assertEqual("ok", by_id["separated_cleaned"]["time_check"])
+        self.assertEqual("valid", by_id["separated_cleaned"]["status"])
+        self.assertEqual("not_checked", by_id["light"]["time_check"])
 
 
 if __name__ == "__main__":

@@ -84,19 +84,19 @@ def diagnose_audio(samples: array.array, sample_rate: int) -> dict:
 #     plan: candidatesの一覧(raw, separated, light_cleaned)と理由
 #   ]
 #   処理: [
-#     1: 原音は常に含める 2: 音楽混入と判定不能は分離候補を加える(安全側) 3: 会話寄りは分離を掛けず軽整音だけ加える
+#     1: 原音は常に含める 2: 会話寄りは分離を掛けず軽整音だけ加える 3: 無音は原音だけ残す 4: 音楽混入・判定不能・短い入力は分離候補を加える(安全側)
 #   ]
 # }
 def plan_candidates(diagnosis: dict) -> dict:
     kind = diagnosis["kind"]
     if kind == "speech_like":
         candidates = ["raw", "light_cleaned"]
-    elif kind in ("music_present", "unknown"):
-        # 判定できない素材は安全側に倒し、従来どおり分離を通す
-        candidates = ["raw", "separated"]
-    else:
-        # 無音・短い入力は分離しても意味が無いため、原音だけ残す
+    elif kind == "no_signal":
+        # 無音は分離しても声が得られないため、原音だけ残す
         candidates = ["raw"]
+    else:
+        # 判定できない素材と短い素材は安全側に倒し、分離を通す
+        candidates = ["raw", "separated"]
     return {"candidates": candidates, "reason": kind, "original_kept": True}
 
 
