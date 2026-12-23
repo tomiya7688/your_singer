@@ -81,9 +81,24 @@ public sealed class TrainingPlanSelectionTests
             RequestedTrainingMode = mode,
             RequestedTexture = mode is null ? null : new TrainingTextureRequest { Preset = "builtin.powerful" }
         };
-        Assert.Contains("旧形式", string.Join("\n", TrainingPlanSelection.DescribeJob(Job(null))));
-        var text = string.Join("\n", TrainingPlanSelection.DescribeJob(Job(TrainingMode.FineTune)));
-        Assert.Contains("質感: builtin.powerful / 初期化モード: 追加学習", text);
+        var registry = new TexturePresetRegistry();
+        Assert.Contains("旧形式", string.Join("\n", TrainingPlanSelection.DescribeJob(Job(null), registry)));
+        var text = string.Join("\n", TrainingPlanSelection.DescribeJob(Job(TrainingMode.FineTune), registry));
+        // 利用者には内部IDではなく登録の表示名を出す。
+        Assert.Contains("質感: 力強い / 初期化モード: 追加学習", text);
+        Assert.DoesNotContain("builtin.", text);
         Assert.Contains("計画: 未解決", text);
+    }
+
+    [Fact]
+    public void TextureNameShowsTheRegisteredNameAndNeverTheRawIdForUnknownPresets()
+    {
+        var registry = new TexturePresetRegistry();
+        // 既定(指定なし)は自然として表示する。
+        Assert.Equal("自然", TrainingPlanSelection.TextureName(registry, null));
+        Assert.Equal("力強い", TrainingPlanSelection.TextureName(registry, "builtin.powerful"));
+        Assert.Equal("力強い", TrainingPlanSelection.TextureName(registry, "powerful"));
+        // 登録に無い質感は内部IDを出さず、その旨を表示する。
+        Assert.Equal("登録にない質感", TrainingPlanSelection.TextureName(registry, "builtin.unknown_xyz"));
     }
 }

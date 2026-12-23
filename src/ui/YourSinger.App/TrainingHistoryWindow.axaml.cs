@@ -137,7 +137,7 @@ public sealed partial class TrainingHistoryWindow : Window
             (batch.RecreatedFromBatchId is null ? "" : $"再作成元: {batch.RecreatedFromBatchId}\n") +
             string.Join("\n", batch.Jobs.Select(job =>
                 $"{job.SpeakerId} / {TargetLabel(job.Target)} / 補完{(job.AutoCorrectionEnabled ? "ON" : "OFF")} / {StateLabel(job.State)} / {job.SegmentIds.Count}区間\n" +
-                string.Join("\n", YourSinger.Process.Processing.Training.TrainingPlanSelection.DescribeJob(job))));
+                string.Join("\n", YourSinger.Process.Processing.Training.TrainingPlanSelection.DescribeJob(job, TrainingPlanContext.Current.Presets))));
         BatchDetailText.Text += "\n\n" + DescribeVerification(batch);
         var running = batch.Jobs.Any(job => job.State == TrainingJobState.Running);
         if (running) BatchDetailText.Text += "\n実行中のジョブを含むため、終了または中止を確認するまで再作成できません。";
