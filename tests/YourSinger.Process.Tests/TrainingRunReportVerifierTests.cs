@@ -70,6 +70,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             TrainerExitCode = exit,
             InitializationObserved = observed,
             InitializationEvidence = observed is null ? null : evidence,
+            ResourceRevision = new TrainingResourceRevision { Lock = "diffsinger-source.lock.json", Sha256 = Hash("lock") },
             WeightSampling = sampled ? new TrainingWeightSamplingRecord { Applied = true, SamplerVersion = "weighted-bucket-v1", Seed = seed, ItemCount = 1, Iterations = 1, ManifestSha256 = Hash(Manifest("job-1", "fp")) } : null,
             Artifacts = path is null ? [] : [new TrainingRunArtifact { Kind = "model_weights", Path = path, Sha256 = sha ?? Hash("weights") }]
         };
@@ -111,6 +112,43 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
         Assert.Equal(TrainingRunVerificationStatus.Failed, TrainingRunReportVerifier.Verify(Job(), null, _output).Status);
         Assert.Equal(TrainingRunVerificationStatus.Failed, TrainingRunReportVerifier.Verify(Job(), Report(schema: "0"), _output).Status);
         Assert.Equal(TrainingRunVerificationStatus.Failed, TrainingRunReportVerifier.Verify(Job(), Report(jobId: "other"), _output).Status);
+    }
+
+    // {
+    //   責務: [MissingOrMalformedResourceRevision_Fails: 資源revisionが無い・形式が不正な実行記録を失敗にすることを確認する]
+    //   処理: [1: revisionを省いた記録を照合する 2: sha256が16進64桁でないrevisionを照合する]
+    //   エラー: [どちらも Failed にならなければテストが失敗する]
+    // }
+    [Fact]
+    public void MissingOrMalformedResourceRevision_Fails()
+    {
+        // 資源revisionが無い・sha256の形式が不正な実行は、どの資源で学習したか特定できないため成功にしない。
+        var artifacts = new[] { new TrainingRunArtifact { Kind = "w", Path = "m.safetensors", Sha256 = Hash("weights") } };
+        var missing = new TrainingRunReport
+        {
+            SchemaVersion = "2",
+            JobId = "job-1",
+            ResolvedMode = "fine_tune",
+            ObservedMode = "fine_tune",
+            Seed = 7,
+            TrainerExitCode = 0,
+            Artifacts = [.. artifacts]
+        };
+        var record = TrainingRunReportVerifier.Verify(Job(), missing, _output);
+        Assert.Equal(TrainingRunVerificationStatus.Failed, record.Status);
+        Assert.Contains(record.Problems, x => x.Contains("資源revision"));
+        var malformed = new TrainingRunReport
+        {
+            SchemaVersion = "2",
+            JobId = "job-1",
+            ResolvedMode = "fine_tune",
+            ObservedMode = "fine_tune",
+            Seed = 7,
+            TrainerExitCode = 0,
+            Artifacts = [.. artifacts],
+            ResourceRevision = new TrainingResourceRevision { Lock = "diffsinger-source.lock.json", Sha256 = "not-a-hash" }
+        };
+        Assert.Equal(TrainingRunVerificationStatus.Failed, TrainingRunReportVerifier.Verify(Job(), malformed, _output).Status);
     }
 
     [Fact]
@@ -212,7 +250,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             request=json.loads(sys.stdin.readline()); payload=request['payload']
             assert payload['resolved_training_mode']=='from_scratch' and payload['job_id']=='job-1' and payload['seed']==7
             assert payload['initialization']['type']=='random_initialization'
-            report=dict(schema_version='2',job_id='job-1',resolved_mode='from_scratch',observed_mode='from_scratch',seed=7,trainer_exit_code=0,
+            report=dict(schema_version='2',job_id='job-1',resolved_mode='from_scratch',observed_mode='from_scratch',seed=7,trainer_exit_code=0,resource_revision=dict(lock='diffsinger-source.lock.json',sha256='0'*64),
                         initialization_observed=dict(type='random_initialization',components=[]),initialization_evidence='staged_before_launch',
                         artifacts=[dict(kind='checkpoint',path='checkpoints/job-1/model_ckpt_steps_1.ckpt',sha256='{{sha}}')])
             print(json.dumps(dict(request_id=request['request_id'],status='ok',result=dict(log_path='x.log',config_sha256=payload['expected_config_sha256'] if {{echoConfig}} else 'bad',run_report=report))))

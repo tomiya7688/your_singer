@@ -20,7 +20,19 @@ public sealed class TrainingRunReport
     public string? InitializationEvidence { get; init; }
     // 重み付きサンプラーが実際に使われた記録。null は無効(旧形式の入力を含む)で、重み付き学習の成功としては扱わない。
     public TrainingWeightSamplingRecord? WeightSampling { get; init; }
+    // 使った資源lockのrevision(lockファイル名とsha256)。null は未記録で、資源を特定できないため成功としては扱わない。
+    public TrainingResourceRevision? ResourceRevision { get; init; }
     public List<TrainingRunArtifact> Artifacts { get; init; } = [];
+}
+
+// {
+//   責務: [TrainingResourceRevision: worker が使った固定資源のrevision(lockファイルの名前と sha256)を表す]
+//   フィールド: [Lock: lockファイル名, Sha256: lockファイルの小文字16進sha256]
+// }
+public sealed class TrainingResourceRevision
+{
+    public required string Lock { get; init; }
+    public required string Sha256 { get; init; }
 }
 
 public sealed class TrainingWeightSamplingRecord

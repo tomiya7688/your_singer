@@ -67,6 +67,7 @@ public static class TrainingRunReportVerifier
         VerifyMode(job, report, problems);
         VerifyWeightSampling(job, report, outputDirectory, problems);
         VerifyArtifacts(report, outputDirectory, problems);
+        VerifyResourceRevision(report, problems);
         if (problems.Count > 0) return Failed(report, [.. problems]);
         // 起動前に置いた重みのhash確認(staged)は、Trainerが実際に読み込んだこと(loaded)の確認ではない。
         var unverified = job.ResolvedPlan?.ResolvedTrainingMode is not null &&
@@ -167,6 +168,26 @@ public static class TrainingRunReportVerifier
         }
     }
 
+    // {
+    //   責務: [VerifyResourceRevision: 実行記録に使った資源revision(lockのsha256)が記録されているかを確認する]
+    //   処理: [1: revisionの有無を確認する 2: lockファイル名と小文字16進sha256(64桁)であることを確認する]
+    //   引数: [report: worker の記録, problems: 理由の追加先]
+    //   戻り値: []
+    //   副作用: [記録が無い・不正な場合は理由を problems へ追加する(資源を特定できない実行を成功にしない)]
+    // }
+    private static void VerifyResourceRevision(TrainingRunReport report, List<string> problems)
+    {
+        var revision = report.ResourceRevision;
+        if (revision is null || string.IsNullOrEmpty(revision.Lock) ||
+            revision.Sha256.Length != 64 || !revision.Sha256.All(Uri.IsHexDigit))
+            problems.Add("使った資源revision(lockのsha256)が記録されていません。資源を特定できないため成功にしません。");
+    }
+
+    // {
+    //   責務: [VerifyArtifacts: 成果物の一覧を出力先の実ファイルとsha256に照合する]
+    //   引数: [report: worker の記録, outputDirectory: 学習出力ディレクトリ, problems: 理由の追加先]
+    //   副作用: [不一致・欠損・不正パスの理由を problems へ追加する]
+    // }
     private static void VerifyArtifacts(TrainingRunReport report, string outputDirectory, List<string> problems)
     {
         if (report.Artifacts.Count == 0)
