@@ -396,3 +396,21 @@ Demucs の重み（`dl.fbaipublicfiles.com`）を許可後に取得し、同じ 
 - 2 曲のみ、伴奏と雑音は各 1 種類です。
 - 伴奏と雑音の組み合わせの仕組み（なぜ -5 dB で誤差が減るのか）は未確認です。
 - 生成物は `artifacts/sep-diag/`（Git 管理外）にあります。
+
+## 分離器の共通契約と候補の比較（Issue #120、2026-12-23）
+
+**要約**: 歌声分離器（Demucs・MDX-Net）を共通の契約（`separator_adapter.py`）で扱い、分離の結果を候補ごとに成功・失敗・予算超過として記録します。既定の分離器（`mdx-kim`）の挙動は変えません。
+
+- 実装: `worker/your_singer_ml/separator_adapter.py`。`VocalSeparatorAdapter`（`preflight`・`run`・`model_info`）、`DemucsAdapter`、`MdxAdapter`、`run_candidate`、`separate_candidates`。
+- 選択: 既存の環境変数 `YOURSINGER_VOCAL_SEPARATOR`（既定 `mdx-kim`）を読みます（D-37）。前処理の `_separate_vocals` は変更していません。
+- 安全側の失敗: 重みが無い・SHA-256が一致しない場合は実行せず `failed` にします。Demucsへは戻しません（既存の前処理の戻し方とは異なる。前処理側は従来どおり）。VRAMが足りない場合は `budget_limited` にします。
+- 候補の検査: 一時ファイルへ書き、サンプルレート（44.1kHz）・長さ（入力との差が0.05秒以内。時刻合わせ）・無音でないこと（声の欠落）を確かめてから、`vocal-<候補名>.wav` へ置き換えます。失敗時は一時ファイルを消し、既存の候補と入力には触れません。
+- 記録: 成功時はSHA-256・候補名・モデルの識別子と版を `SeparationOutcome` に残します。時刻のずれは0.0秒（分離器は入力の先頭を揃えます）。
+- 試験: `tests/worker/test_separator_adapter.py`（偽の分離器と実WAVで19件）。実モデルの推論は含みません。
+
+**未実施・未決**
+
+- 実モデルでの分離品質とBSS-evalによる比較（候補どうしの比較）は未実施です。
+- 必要なものだけ追加モデルを起動する条件（音楽混入区間の判定）は未実装です。最良候補の選択はQ04/Q11で決めます。
+- 第3の分離器（BS-RoFormer など）は、重みのライセンスと固定revision・SHA-256が未確認のため追加していません。
+- `tools/build_ml_worker.ps1` と資源lockへの追加は未実施です。
