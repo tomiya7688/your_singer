@@ -50,17 +50,30 @@ public static class TrainingPlanSelection
     }
 
     // {
+    //   責務: [TextureName: 保存された質感IDを、登録の日本語の表示名にする]
+    //   処理: [1: 未指定は既定の質感にする 2: 短い名前は組み込みIDへ正規化する 3: 登録が無ければ内部IDを出さず「登録にない質感」にする]
+    //   引数: [registry: 質感登録簿, presetId: 保存された質感ID(null は既定), version: 版(null は既定の版)]
+    //   戻り値: [name: 登録の表示名、または「登録にない質感」]
+    // }
+    public static string TextureName(TexturePresetRegistry registry, string? presetId, string? version = null)
+    {
+        var id = presetId ?? TrainingJobVocabulary.DefaultTexturePreset;
+        if (!id.Contains('.')) id = "builtin." + id;
+        return registry.Find(id, version)?.Preset.DisplayNameJa ?? "登録にない質感";
+    }
+
+    // {
     //   責務: [DescribeJob: ジョブに保存された質感・初期化モードの指定と、解決済み計画を日本語の行にする]
-    //   引数: [job: 学習ジョブ]
+    //   引数: [job: 学習ジョブ, registry: 質感の表示名を引く質感登録簿]
     //   戻り値: [lines: 指定の行と、計画があればその説明。旧ジョブは「指定なし」と明記する]
     // }
-    public static IReadOnlyList<string> DescribeJob(TrainingJobRecord job)
+    public static IReadOnlyList<string> DescribeJob(TrainingJobRecord job, TexturePresetRegistry registry)
     {
         var lines = new List<string>();
         if (job.IsLegacyWithoutTrainingContract)
             lines.Add("  学習方式の指定: なし(旧形式のジョブ。再作成すると既定で作り直します)");
         else
-            lines.Add($"  質感: {job.RequestedTexture?.Preset ?? TrainingJobVocabulary.DefaultTexturePreset} / 初期化モード: {ModeLabel(job.RequestedTrainingMode!.Value)}");
+            lines.Add($"  質感: {TextureName(registry, job.RequestedTexture?.Preset)} / 初期化モード: {ModeLabel(job.RequestedTrainingMode!.Value)}");
         if (job.ResolvedPlan is { } plan)
             lines.AddRange(DescribePlan(plan).Select(x => "  " + x));
         else
@@ -94,7 +107,7 @@ public static class TrainingPlanSelection
     {
         "fine_tune" => "追加学習",
         "from_scratch" => "最初から新規学習",
-        _ => mode
+        _ => "不明な方式"
     };
 
     private static string InitializationLabel(TrainingInitialization? initialization) => initialization?.Type switch

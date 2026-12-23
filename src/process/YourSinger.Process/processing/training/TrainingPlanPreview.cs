@@ -25,7 +25,7 @@ public static class TrainingPlanPreview
         if (!preset.Contains('.')) preset = "builtin." + preset;
         var label = target == TrainingTarget.Singing ? "歌唱" : "トーク";
         var entry = context.Presets.Find(preset, presetVersion);
-        lines.Add($"{label}の質感: {entry?.Preset.DisplayNameJa ?? preset}" + (presetId is null ? "(指定なし・既定)" : ""));
+        lines.Add($"{label}の質感: {entry?.Preset.DisplayNameJa ?? "登録にない質感"}" + (presetId is null ? "(指定なし・既定)" : ""));
         lines.Add($"初期化モード: {TrainingPlanSelection.ModeLabel(mode)}(工程ごとの初期化方式は学習開始時の確認で確定します)");
         try
         {
