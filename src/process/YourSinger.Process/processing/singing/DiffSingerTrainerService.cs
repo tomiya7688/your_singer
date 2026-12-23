@@ -106,6 +106,7 @@ public sealed class DiffSingerTrainerService
     //     解決済み計画は音響モデル(builtin.diffsinger.acoustic)のものを実行可否の関門としてだけ使う。
     //     Durationの初期化方式は計画に含まれないため initialization は渡さず、固定版の設定どおり新規学習になる(記録は run report に出ない)。
     //     重みmanifest(区間weight)は音響学習と同じものを、同名のクリップに対して使う。
+    //     終了時の照合は、worker が報告した config_sha256 と checkpoint の実在だけ(run report の mode・stage 照合は未実装)。
     //   ]
     // }
     public async Task<string> TrainDurationAsync(ProjectWorkspace workspace, TrainingJobRecord job, string configPath,
@@ -116,18 +117,42 @@ public sealed class DiffSingerTrainerService
         TrainingPreflightService.RequireResolvedPlan(job);
         var jobId = TrainingInputDirectory.RequireComponent(job.JobId);
         var outputDirectory = Path.Combine(workspace.RootPath, "training", "diffsinger", jobId, "trainer-duration");
+        var expName = jobId + "-duration";
+        var expectedConfigSha256 = ConfigSha256(configPath);
         var result = await _workerClient.SendAsync("train_diffsinger", new
         {
             trainer_root = Path.Combine(AppContext.BaseDirectory, "workers", "diffsinger"),
             config_path = configPath,
-            exp_name = jobId + "-duration",
+            expected_config_sha256 = expectedConfigSha256,
+            exp_name = expName,
             output_dir = outputDirectory,
             job_id = jobId,
             seed = job.Seed
         }, cancellationToken);
-        return result.TryGetProperty("log_path", out var logPath) && logPath.GetString() is { Length: > 0 } path
-            ? path
-            : throw new InvalidOperationException("Duration trainer結果にlog_pathがありません。");
+        if (!result.TryGetProperty("log_path", out var logPath) || logPath.GetString() is not { Length: > 0 } path)
+            throw new InvalidOperationException("Duration trainer結果にlog_pathがありません。");
+        // workerが実際に読んだconfigのhashが、渡したhashと一致することを要求する(欠落も失敗)。
+        VerifyReportedConfigHash(result, expectedConfigSha256);
+        // exit 0 でも checkpoint が無ければ成功にしない(部分成果物を成功として登録しない)。
+        RequireCheckpoints(outputDirectory, expName);
+        return path;
+    }
+
+    // {
+    //   責務: [RequireCheckpoints: Duration学習の出力先に、空でない model_ckpt_steps_*.ckpt があることを確認する]
+    //   引数: [outputDirectory: Duration学習の出力先, expName: 学習の実験名(checkpoints/<exp> の下を見る)]
+    //   エラー: [checkpointが1件も無い、または空のものがある場合は InvalidOperationException]
+    //   補足: [worker の collect_checkpoints と同じ規則で、C#側から実ファイルを確認する]
+    // }
+    public static void RequireCheckpoints(string outputDirectory, string expName)
+    {
+        var workDirectory = Path.Combine(outputDirectory, "checkpoints", expName);
+        var checkpoints = Directory.Exists(workDirectory)
+            ? Directory.GetFiles(workDirectory, "model_ckpt_steps_*.ckpt")
+            : [];
+        if (checkpoints.Length == 0 || checkpoints.Any(path => new FileInfo(path).Length == 0))
+            throw new InvalidOperationException(
+                "Duration trainerが終了しましたが、checkpointが出力されていません(空のcheckpointも失敗にします)。");
     }
 
     // {
