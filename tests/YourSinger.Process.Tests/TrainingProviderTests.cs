@@ -478,6 +478,32 @@ public sealed class TrainingProviderTests : IDisposable
             new TrainingProviderRegistry().Resolve(reference.ProviderId!, reference.ProviderVersion!, reference.ProviderHash!));
     }
 
+    // {
+    //   責務: [SymlinkEscapingTheProviderRoot_IsRefused: Providerルート内のリンクが外を指すと、ファイル・ディレクトリのどちらでもパス解決で拒否されることを確認する]
+    //   処理: [1: 外部のファイルへのファイルリンクを拒否 2: 外部のディレクトリへのディレクトリリンク経由のパスを拒否 3: 通常の相対パスは従来どおり受け入れる]
+    //   エラー: [リンクを辿る解決は InvalidDataException(成功扱いにしない)]
+    // }
+    [Fact]
+    public void SymlinkEscapingTheProviderRoot_IsRefused()
+    {
+        var outsideFile = Path.Combine(_root, "outside.txt");
+        var outsideDir = Path.Combine(_root, "outside-dir");
+        Directory.CreateDirectory(outsideDir);
+        File.WriteAllText(outsideFile, "secret");
+        File.WriteAllText(Path.Combine(outsideDir, "data.bin"), "secret");
+        var providerRoot = Path.Combine(_root, "provider");
+        Directory.CreateDirectory(providerRoot);
+        File.CreateSymbolicLink(Path.Combine(providerRoot, "link.txt"), outsideFile);
+        File.CreateSymbolicLink(Path.Combine(providerRoot, "linkdir"), outsideDir);
+
+        Assert.Throws<InvalidDataException>(() => TrainingProviderValidator.Contain(providerRoot, "link.txt"));
+        Assert.Throws<InvalidDataException>(() => TrainingProviderValidator.Contain(providerRoot, "linkdir/data.bin"));
+        // 通常の相対パス(存在しないファイルを含む)は従来どおり受け入れる。
+        File.WriteAllText(Path.Combine(providerRoot, "ok.txt"), "x");
+        Assert.Equal(Path.GetFullPath(Path.Combine(providerRoot, "ok.txt")), TrainingProviderValidator.Contain(providerRoot, "ok.txt"));
+        Assert.Equal(Path.GetFullPath(Path.Combine(providerRoot, "missing.txt")), TrainingProviderValidator.Contain(providerRoot, "missing.txt"));
+    }
+
     [Fact]
     public void ParseRejectsMalformedJson()
     {

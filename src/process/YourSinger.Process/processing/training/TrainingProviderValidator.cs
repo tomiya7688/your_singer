@@ -121,8 +121,11 @@ public static partial class TrainingProviderValidator
     }
 
     // {
-    //   責務: [Contain: Providerルートからの相対パスを、ルート内の絶対パスにする]
-    //   エラー: [ルート外を指す場合に InvalidDataException]
+    //   責務: [Contain: Providerルートからの相対パスを、ルート内の絶対パスにする。字句上の範囲とリンクによる脱出の両方を確認する]
+    //   引数: [root: Providerのルート, relative: ルートからの相対パス]
+    //   戻り値: [full: ルート内の完全パス]
+    //   エラー: [ルート外を指す場合、またはルート内の経路にシンボリックリンク・ジャンクションがある場合に InvalidDataException]
+    //   補足: [リンク先がルート内でも拒否する。宣言されていない場所を辿らせないため]
     // }
     public static string Contain(string root, string relative)
     {
@@ -131,7 +134,28 @@ public static partial class TrainingProviderValidator
         var prefix = rootFull.EndsWith(Path.DirectorySeparatorChar) ? rootFull : rootFull + Path.DirectorySeparatorChar;
         if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"Providerのルート外を指すパスです: {relative}");
+        RejectLinksUnder(rootFull, full, relative);
         return full;
+    }
+
+    // {
+    //   責務: [RejectLinksUnder: ルートから対象までの存在する各要素が、シンボリックリンク・ジャンクションでないことを確認する]
+    //   引数: [rootFull: Providerルートの完全パス, full: 解決済みの対象の完全パス, relative: 元の相対パス(エラー表示用)]
+    //   処理: [ルート直下から1要素ずつ調べ、存在しない要素に達したら残りは存在しないとして終える]
+    //   副作用: [ファイルシステムの属性を読むだけで、変更はしない]
+    //   エラー: [リンクまたは再解析点が見つかった場合 InvalidDataException]
+    // }
+    private static void RejectLinksUnder(string rootFull, string full, string relative)
+    {
+        var current = rootFull;
+        foreach (var part in Path.GetRelativePath(rootFull, full).Split(Path.DirectorySeparatorChar))
+        {
+            current = Path.Combine(current, part);
+            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (!info.Exists) return;
+            if (info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException($"シンボリックリンクまたはジャンクションを経由するパスは使えません: {relative}");
+        }
     }
 
     private static string RelativePath(string value, string label)
