@@ -288,6 +288,52 @@ def layered_calibration_gap(
 
 
 # {
+#   責務: [build_calibration_record: 正解ラベルがある時だけ校正指標を、校正データIDと版つきの記録にする]
+#   処理: [
+#     1: 正解ラベルが無ければ unmeasured と理由 no_labels を返し、指標を作らない
+#     2: 測定するのに校正データIDが無ければ拒否する（出所の無い校正済を残さない）
+#     3: Brier と expected_calibration_error を求め、provenance（データID・領域・版・件数）を添える
+#   ]
+#   引数: [
+#     probabilities: 予測確率, labels: 正解（無い場合はNone）,
+#     dataset_id: 校正データID, domain: 校正の領域, model_revision: 生成モデルの版,
+#     bins: ECEの帯の数, min_samples: ECEを値として返す最低件数
+#   ]
+#   戻り値: [record: status(unmeasured/measured)と、measuredの時は brier・ece・provenance を持つ辞書]
+#   エラー: [ラベルありで dataset_id が空なら ValueError。入力の不正は brier_score・ECE の ValueError]
+#   補足: [未計測は0ではない。ECEが件数不足なら ece.status が insufficient_labels になり値は出さない]
+# }
+def build_calibration_record(
+    probabilities: list[float],
+    labels: list[int] | None,
+    *,
+    dataset_id: str | None,
+    domain: str,
+    model_revision: str | None,
+    bins: int,
+    min_samples: int,
+) -> dict:
+    if labels is None or not probabilities:
+        return {
+            "status": "unmeasured",
+            "reason": "no_labels",
+            "calibration_domain": domain,
+            "model_revision": model_revision,
+        }
+    if not dataset_id:
+        raise ValueError("校正指標を記録するには校正データIDが必要です。")
+    return {
+        "status": "measured",
+        "calibration_dataset_id": dataset_id,
+        "calibration_domain": domain,
+        "model_revision": model_revision,
+        "count": len(labels),
+        "brier": brier_score(probabilities, labels),
+        "ece": expected_calibration_error(probabilities, labels, bins, min_samples),
+    }
+
+
+# {
 #   責務: [_check_pairs: 確率と正解の対応を検証する]
 #   引数: [probabilities: 予測確率, labels: 正解]
 #   エラー: [空、件数不一致、0〜1外の確率、0・1以外の正解で ValueError]

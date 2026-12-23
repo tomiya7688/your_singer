@@ -6,6 +6,7 @@ from your_singer_ml.confidence_contract import (
     CALIBRATION_STATUSES,
     ConfidenceValue,
     apply_domain,
+    build_calibration_record,
     compare_scores,
     expected_calibration_error,
     brier_score,
@@ -294,6 +295,71 @@ class ConfidenceContractTests(unittest.TestCase):
         self.assertEqual(verdict["verdict"], "exclude")
         self.assertEqual(verdict["reason_codes"], ["unmeasured:speech_preservation"])
         self.assertNotIn("invalid:speech_loss", verdict["reason_codes"])
+
+    # {
+    #   責務: [test_calibration_record_without_labels_is_unmeasured: 正解ラベルが無ければ校正指標を記録せず未計測とする]
+    #   処理: [1: ラベルなしで記録を作る 2: 未計測と理由が入り校正指標が無いことを確認する 3: 測定済0と混同しないことを確認する]
+    # }
+    def test_calibration_record_without_labels_is_unmeasured(self):
+        record = build_calibration_record(
+            [], None, dataset_id=None, domain="singing", model_revision="m-1", bins=2, min_samples=4
+        )
+        self.assertEqual("unmeasured", record["status"])
+        self.assertEqual("no_labels", record["reason"])
+        self.assertNotIn("brier", record)
+        self.assertNotIn("ece", record)
+
+    # {
+    #   責務: [test_calibration_record_keeps_provenance: 測定済の記録に校正データID・領域・版を残す]
+    #   処理: [1: 十分な件数で記録を作る 2: Brierと校正誤差とprovenanceが入ることを確認する 3: 校正データIDが無い測定は拒否する]
+    # }
+    def test_calibration_record_keeps_provenance(self):
+        probabilities = [0.1, 0.2, 0.8, 0.9]
+        labels = [0, 0, 1, 1]
+        record = build_calibration_record(
+            probabilities,
+            labels,
+            dataset_id="cal-fixture-1",
+            domain="singing",
+            model_revision="m-1",
+            bins=2,
+            min_samples=4,
+        )
+        self.assertEqual("measured", record["status"])
+        self.assertEqual("cal-fixture-1", record["calibration_dataset_id"])
+        self.assertEqual("singing", record["calibration_domain"])
+        self.assertEqual("m-1", record["model_revision"])
+        self.assertEqual(4, record["count"])
+        self.assertAlmostEqual(0.025, record["brier"], places=6)
+        self.assertEqual("measured", record["ece"]["status"])
+        with self.assertRaises(ValueError):
+            build_calibration_record(
+                probabilities,
+                labels,
+                dataset_id=None,
+                domain="singing",
+                model_revision="m-1",
+                bins=2,
+                min_samples=4,
+            )
+
+    # {
+    #   責務: [test_calibration_record_small_sample_keeps_ece_insufficient: 件数不足のECEは値を出さず記録だけ残す]
+    #   処理: [1: 最低件数に満たない記録を作る 2: ECEが insufficient_labels で値を持たないことを確認する]
+    # }
+    def test_calibration_record_small_sample_keeps_ece_insufficient(self):
+        record = build_calibration_record(
+            [0.2, 0.8],
+            [0, 1],
+            dataset_id="cal-fixture-2",
+            domain="speech",
+            model_revision="m-1",
+            bins=2,
+            min_samples=10,
+        )
+        self.assertEqual("measured", record["status"])
+        self.assertEqual("insufficient_labels", record["ece"]["status"])
+        self.assertNotIn("value", record["ece"])
 
 
 if __name__ == "__main__":
