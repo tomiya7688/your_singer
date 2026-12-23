@@ -151,6 +151,8 @@ def _run_stages(payload: dict, session: StyleBertVits2TrainingSession) -> dict:
         "staged_before_launch" if staged is not None else None,
         weight_sampling,
         observed_mode=_observed_mode_from_staged(staged),
+        # 資源revisionとして、同梱された固定資源のresource lockのsha256を残す(D-34)。
+        resource_lock=session.trainer / "resource-lock.json",
     )
     # 結果の参照も非公開Voice Project内に残し、Exporterへ渡せるようにする。
     (session.output / "result.json").write_text(

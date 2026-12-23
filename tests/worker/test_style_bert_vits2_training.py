@@ -40,6 +40,8 @@ class StyleBertVits2TrainingTests(unittest.TestCase):
             "pretrained/G_0.safetensors",
             "pretrained/D_0.safetensors",
             "pretrained/DUR_0.safetensors",
+            # 実行記録の資源revision(lockのsha256)に使う同梱資源lock。
+            "resource-lock.json",
         )
         for relative in required:
             path = self.trainer / relative
@@ -199,6 +201,9 @@ class StyleBertVits2TrainingTests(unittest.TestCase):
 
         with patch.object(style_bert_vits2_training, "run_reclaiming", side_effect=complete_stage):
             result = style_bert_vits2_training.train_style_bert_vits2(self.payload)
+        # 資源revisionは同梱のresource lockのファイル名とsha256で残す(未記録にしない)。
+        self.assertEqual(result["run_report"]["resource_revision"]["lock"], "resource-lock.json")
+        self.assertEqual(len(result["run_report"]["resource_revision"]["sha256"]), 64)
         self.assertEqual(
             stages,
             [
