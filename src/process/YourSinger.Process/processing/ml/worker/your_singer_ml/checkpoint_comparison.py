@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
-import math
 from pathlib import Path
 
 # 固定仕様（docs/design/packets/training-a20-a35.md の「#105 固定仕様」と一致させる）。
@@ -71,11 +71,21 @@ def _gate_failures(measures: dict) -> tuple[list[str], list[str]]:
 #   引数: [candidate: 名前・key・load_error・utterances(文ごとの測定値)を持つ辞書, expected_key: 比較条件キーの辞書]
 #   戻り値: [status(eligible/rejected/broken/incomparable/not_run)・score・reasons・utterance_count を持つ辞書]
 #   エラー: [例外は投げず、理由を残して状態で返す]
-#   補足: [不合格の証拠がある候補は、未計測があっても rejected を優先する]
+#   補足: [不合格の証拠がある候補は、未計測があっても rejected を優先する。checkpoint の情報と入力文は状態に関係なく残す]
 # }
 def evaluate_candidate(candidate: dict, expected_key: dict) -> dict:
     name = candidate["name"]
-    result: dict = dict(name=name, status=None, score=None, reasons=[], utterance_count=0)
+    checkpoint = candidate.get("checkpoint")
+    texts = [str(item.get("text")) for item in candidate.get("utterances") or []]
+    result: dict = dict(
+        name=name,
+        status=None,
+        score=None,
+        reasons=[],
+        utterance_count=0,
+        checkpoint=dict(checkpoint) if checkpoint else None,
+        utterance_texts=texts,
+    )
     key = candidate.get("key") or {}
     mismatched = [
         field for field in EXPECTED_KEY_FIELDS if key.get(field) != expected_key.get(field)
@@ -171,6 +181,26 @@ def rank_candidates(candidates: list[dict], expected_key: dict) -> dict:
         decision_reason=reason,
         gap=gap,
     )
+
+
+# {
+#   責務: [apply_user_selection: 合格した候補をユーザーが選んだことを、自動推薦と分けて記録した新しい記録を返す]
+#   処理: [1: 名前が候補にあり合格(eligible)か確認する 2: 入力の記録を複製する 3: 自動推薦(selected)と並べて user_selection を入れる 4: selected・decision は変えない]
+#   引数: [record: rank_candidates の戻り値, name: 選ぶ候補の名前, reason: 選んだ理由(自由記述)]
+#   戻り値: [user_selection(name・reason・auto_recommendation)を加えた新しい記録の辞書]
+#   エラー: [候補が無い、または合格していない候補を選ぼうとすると ValueError にする]
+#   副作用: [なし。入力の記録は書き換えない]
+#   補足: [ユーザーが選んでも自動推薦の結果は消さない。未計測や不適格の候補は選べない]
+# }
+def apply_user_selection(record: dict, name: str, reason: str) -> dict:
+    eligible_names = {r["name"] for r in record["candidates"] if r["status"] == "eligible"}
+    if name not in eligible_names:
+        raise ValueError(f"合格していない候補はユーザーが選べません: {name}")
+    chosen = copy.deepcopy(record)
+    chosen["user_selection"] = dict(
+        name=name, reason=reason, auto_recommendation=record["selected"]
+    )
+    return chosen
 
 
 # {

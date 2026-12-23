@@ -317,5 +317,54 @@ class DistanceTests(unittest.TestCase):
             cc.dtw_normalized_distance(np.zeros((0, 3)), np.zeros((2, 3)))
 
 
+# {
+#   責務: [PersistenceTests: 選定の根拠に checkpoint hash・入力文が残り、ユーザー選択が自動推薦と分けて残ることを確認する]
+# }
+class PersistenceTests(unittest.TestCase):
+    # { 責務: [test_result_keeps_checkpoint_hash_and_input_texts: 候補の判定結果に checkpoint の情報と入力文が残る] }
+    def test_result_keeps_checkpoint_hash_and_input_texts(self):
+        item = candidate("a", 0.6)
+        item["checkpoint"] = dict(file="model.safetensors", sha256_before="ab" * 32)
+        record = cc.rank_candidates([item], EXPECTED_KEY)
+        result = record["candidates"][0]
+        self.assertEqual(result["checkpoint"]["sha256_before"], "ab" * 32)
+        self.assertEqual(result["utterance_texts"], ["文0", "文1"])
+
+    # { 責務: [test_user_selection_is_recorded_apart_from_auto: ユーザー選択が自動推薦と別に理由付きで残り、入力の記録は変えない] }
+    def test_user_selection_is_recorded_apart_from_auto(self):
+        record = cc.rank_candidates([candidate("a", 0.5), candidate("b", 0.505)], EXPECTED_KEY)
+        self.assertEqual(record["decision"], "held_tie")
+        chosen = cc.apply_user_selection(record, "b", reason="聴いて判断しました")
+        self.assertEqual(chosen["user_selection"]["name"], "b")
+        self.assertEqual(chosen["user_selection"]["reason"], "聴いて判断しました")
+        self.assertIsNone(chosen["user_selection"]["auto_recommendation"])
+        self.assertIsNone(chosen["selected"])
+        self.assertEqual(chosen["decision"], "held_tie")
+
+    # { 責務: [test_user_selection_keeps_auto_recommendation: 自動推薦があるとき、ユーザー選択はそれと並べて残す] }
+    def test_user_selection_keeps_auto_recommendation(self):
+        record = cc.rank_candidates([candidate("a", 0.6), candidate("b", 0.9)], EXPECTED_KEY)
+        chosen = cc.apply_user_selection(record, "b", reason="差は小さいが別の理由で選びました")
+        self.assertEqual(chosen["selected"], "a")
+        self.assertEqual(chosen["user_selection"]["auto_recommendation"], "a")
+        self.assertEqual(chosen["user_selection"]["name"], "b")
+
+    # { 責務: [test_user_cannot_select_ineligible: 不適格や未計測の候補はユーザー選択でも選べない] }
+    def test_user_cannot_select_ineligible(self):
+        broken = candidate("c", load_error="壊れ", utterances=[])
+        record = cc.rank_candidates([candidate("a", 0.6), broken], EXPECTED_KEY)
+        with self.assertRaises(ValueError):
+            cc.apply_user_selection(record, "c", reason="試聴")
+        with self.assertRaises(ValueError):
+            cc.apply_user_selection(record, "missing", reason="試聴")
+
+    # { 責務: [test_user_selection_does_not_mutate_input: ユーザー選択は入力の記録を書き換えず、新しい記録を返す] }
+    def test_user_selection_does_not_mutate_input(self):
+        record = cc.rank_candidates([candidate("a", 0.6), candidate("b", 0.9)], EXPECTED_KEY)
+        snapshot = copy.deepcopy(record)
+        cc.apply_user_selection(record, "b", reason="試聴")
+        self.assertEqual(record, snapshot)
+
+
 if __name__ == "__main__":
     unittest.main()
