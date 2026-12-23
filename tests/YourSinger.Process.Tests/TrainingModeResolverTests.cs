@@ -198,6 +198,23 @@ public sealed class TrainingModeResolverTests
     }
 
     [Fact]
+    public void ManifestHash_ChangesWhenAStageInputRoleChanges()
+    {
+        // 工程が使う素材の役割(参照音声など)が変わったら、計画hashも変わり、同じ計画とは扱わない。
+        var inventory = Inventory(900, 0);
+        var candidate = TalkCandidates(inventory)[0];
+        var changedStages = candidate.Stages
+            .Select((x, i) => i == 0 ? x with { InputRoles = [.. x.InputRoles, "reference_audio"] } : x)
+            .ToArray();
+        var baseline = TrainingModeResolver.Resolve(Request("talk", inventory, [candidate], checkpoints: TalkCheckpoints()));
+        var changed = TrainingModeResolver.Resolve(Request("talk", inventory, [candidate with { Stages = changedStages }],
+            checkpoints: TalkCheckpoints()));
+        Assert.True(baseline.Executable);
+        Assert.NotEqual(baseline.ManifestHash, changed.ManifestHash);
+        Assert.Contains("reference_audio", changed.Stages[0].InputRoles!);
+    }
+
+    [Fact]
     public void NoCandidates_IsNotExecutable()
     {
         var inventory = Inventory(5, 5);
