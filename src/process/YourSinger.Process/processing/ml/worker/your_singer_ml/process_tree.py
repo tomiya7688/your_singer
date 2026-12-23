@@ -101,7 +101,7 @@ class _WindowsJob:
 
 # {
 #   責務: [kill_tree: 指定プロセスとその子・孫プロセスをすべて終了する]
-#   処理: [Windows は taskkill /T /F、POSIX はプロセスグループへ SIGTERM、猶予後に SIGKILL]
+#   処理: [Windows は taskkill /T /F、POSIX はプロセスグループへ SIGTERM、猶予待ちの中で leader を回収(poll)してから生存確認し、グループが空なら即終了、猶予後も残れば SIGKILL]
 #   引数: [process: 起動したTrainerのPopen, grace_seconds: SIGTERMから強制終了までの猶予]
 # }
 def kill_tree(process: subprocess.Popen, grace_seconds: float = KILL_GRACE_SECONDS) -> None:
@@ -118,12 +118,19 @@ def kill_tree(process: subprocess.Popen, grace_seconds: float = KILL_GRACE_SECON
         except ProcessLookupError:
             pass
         deadline = time.monotonic() + grace_seconds
-        while time.monotonic() < deadline and _group_alive(process.pid):
+        while True:
+            # 未回収のゾンビleaderは killpg(0) で生存扱いになるため、先に回収してから確認する。
+            process.poll()
+            if not _group_alive(process.pid):
+                # グループが空なら、回収済みのpidを再利用されないうちにSIGKILLを送らず終える。
+                break
+            if time.monotonic() >= deadline:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                break
             time.sleep(0.05)
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
     try:
         process.wait(timeout=grace_seconds)
     except subprocess.TimeoutExpired:
