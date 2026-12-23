@@ -125,6 +125,78 @@ class MixedContentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             multi_feature_candidates([100.0], 0)
 
+    # {
+    #   "責務": "test_bgm_mc_ambiguous_windows_do_not_make_mixed: BGM付きMCでambiguous窓が続いても混在区間にしないことを確認する"
+    # }
+    def test_bgm_mc_ambiguous_windows_do_not_make_mixed(self):
+        # BGM付きMCは窓がambiguousに揺れるが、会話のみの区間を混在にしない。
+        regions = detect_mixed_regions(_w(["speech", "ambiguous", "speech", "ambiguous"]))
+        self.assertEqual(regions, [])
+
+    # {
+    #   "責務": "test_ambiguous_between_speech_and_singing_is_mixed: speechとsingingの間のambiguous窓を越えて途中変化を混在として検出することを確認する"
+    # }
+    def test_ambiguous_between_speech_and_singing_is_mixed(self):
+        # 中間のambiguous窓を挟んでも会話から歌唱への途中変化として検出する。
+        regions = detect_mixed_regions(_w(["speech", "ambiguous", "singing", "singing", "singing"]))
+        self.assertEqual([r["kind"] for r in regions], ["mixed"])
+        self.assertEqual(regions[0]["transitions"], ["speech->singing"])
+
+    # {
+    #   "責務": "test_touching_window_edges_are_one_region: 重なる窓の境界で同じ区間として連続扱いになることを確認する"
+    # }
+    def test_touching_window_edges_are_one_region(self):
+        # 窓が0.5秒ずつ重なる境界でも、同じ区間として連続扱いにする。
+        windows = [
+            {"start_sec": 0.0, "end_sec": 1.0, "label": "speech", "confidence": 0.7},
+            {"start_sec": 0.5, "end_sec": 1.5, "label": "singing", "confidence": 0.7},
+            {"start_sec": 1.0, "end_sec": 2.0, "label": "singing", "confidence": 0.7},
+        ]
+        regions = detect_mixed_regions(windows)
+        self.assertEqual(len(regions), 1)
+        self.assertEqual(regions[0]["start_sec"], 0.0)
+        self.assertEqual(regions[0]["end_sec"], 2.0)
+
+    # {
+    #   "責務": "test_override_wins_over_mixed_regions: 手動overrideが混在検出より優先されることを確認する"
+    # }
+    def test_override_wins_over_mixed_regions(self):
+        # 手動overrideは混在検出より優先し、分類結果を強制正解にしない扱いのまま返す。
+        regions = detect_mixed_regions(_w(["speech", "speech", "singing", "singing"]))
+        out = reconcile_candidates(
+            {"content_type": "singing", "confidence": 0.8},
+            multi_feature_candidates(_sung(3.0), HOP),
+            regions,
+            "speech",
+        )
+        self.assertEqual(out["content_type"], "speech")
+        self.assertTrue(out["user_overridden"])
+        self.assertEqual(out["score_kind"], "user_override")
+
+    # {
+    #   "責務": "test_baseline_disagreement_becomes_ambiguous: baselineと多特徴が食い違う場合にambiguousへ残すことを確認する"
+    # }
+    def test_baseline_disagreement_becomes_ambiguous(self):
+        # baselineがsingingでも多特徴の上位がspeechなら確定させず、ambiguousへ残す。
+        out = reconcile_candidates(
+            {"content_type": "singing", "confidence": 0.8},
+            multi_feature_candidates(_spoken(3.0), HOP),
+            [],
+        )
+        self.assertEqual(out["content_type"], "ambiguous")
+        self.assertLessEqual(out["confidence"], 0.5)
+        self.assertEqual(out["score_kind"], "multi_feature_v1")
+
+    # {
+    #   "責務": "test_baseline_score_is_not_rewritten: reconcile_candidatesがbaselineの辞書を書き換えないことを確認する"
+    # }
+    def test_baseline_score_is_not_rewritten(self):
+        baseline = {"content_type": "singing", "confidence": 0.8, "singing_score": 0.9}
+        reconcile_candidates(baseline, multi_feature_candidates(_spoken(3.0), HOP), [])
+        self.assertEqual(
+            baseline, {"content_type": "singing", "confidence": 0.8, "singing_score": 0.9}
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
