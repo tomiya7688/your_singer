@@ -82,6 +82,29 @@ class AudioQualityEnergyRatioTests(unittest.TestCase):
         self.assertEqual(quality["music_leak"], quality["separated_energy_ratio"])
         self.assertNotIn("music_residual", quality)
 
+    # {
+    #   責務: [test_candidate_metrics_leave_music_residual_unmeasured: RMS比から伴奏残存の指標を作らないことを確認する]
+    #   処理: [1: 分離音のある品質値を候補指標へ変換する 2: music_residual が未測定(None)で、RMS比が別の score_kind で残ることを確認する]
+    #   戻り値: []
+    # }
+    def test_candidate_metrics_leave_music_residual_unmeasured(self):
+        quality = {"music_leak": 0.5, "separated_energy_ratio": 0.5, "overall": 0.7}
+        metrics, score_kinds = audio_quality.to_candidate_metrics(quality)
+        self.assertIsNone(metrics["music_residual"])
+        self.assertIsNone(metrics["artifact"])
+        self.assertEqual(metrics["separated_energy_ratio"], 0.5)
+        self.assertEqual(score_kinds["separated_energy_ratio"], "separated_rms_ratio")
+        self.assertNotIn("music_residual", score_kinds)
+
+    # {
+    #   責務: [test_candidate_metrics_without_separation_keep_ratio_unmeasured: 分離を測っていない時はRMS比を0扱いしないことを確認する]
+    #   処理: [1: separated_energy_ratio の無い品質値を変換する 2: RMS比が None で残ることを確認する]
+    #   戻り値: []
+    # }
+    def test_candidate_metrics_without_separation_keep_ratio_unmeasured(self):
+        metrics, _ = audio_quality.to_candidate_metrics({"music_leak": 0.0, "overall": 0.9})
+        self.assertIsNone(metrics["separated_energy_ratio"])
+
 
 # {
 #   責務: [_write_pcm16_wav: 一定振幅のモノラルPCM16 WAVを合成して書く]

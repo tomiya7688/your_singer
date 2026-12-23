@@ -58,23 +58,26 @@ CALIBRATION_REQUIRED = frozenset({"music_residual", "artifact", "speaker_preserv
 #   ]
 #   処理: [
 #     1: 用途の規則を取得し、未定義の用途は例外にする
-#     2: 指標の score_kind が候補間で混在すれば全候補を invalid:score_kind_mismatch とし比較しない。それ以外は候補ごとに無効・未実行・測定欠損・未校正・声の消失を確認し、除外理由を残す
+#     2: 指標の score_kind またはモデル版が候補間で混在すれば全候補を invalid:score_kind_mismatch / invalid:model_revision_mismatch とし比較しない。それ以外は候補ごとに無効・未実行・測定欠損・未校正・声の消失を確認し、除外理由を残す
 #     3: 残った候補を総合点で並べ、候補の保存順に依存しないよう同点はIDで決める
 #     4: 比較不能なら unknown、僅差や主指標の不一致なら needs_comparison、それ以外は supported とする
-#     5: 代替候補ID・点数・除外理由を結果へ残す
+#     5: 代替候補ID・点数・除外理由と、元音に戻す候補ID(fallback_candidate_id)を結果へ残す
 #     6: 候補ごとに採用・要確認・代替・除外のいずれかと理由コードを付ける
 #   ]
 #   引数: [
 #     task: 用途名(asr, speaker, f0, acoustic_training),
-#     candidates: 候補の一覧。各要素は candidate_id, status(valid/invalid/not_run), invalid_reason(任意), metrics(指標名から0から1の値またはNone)を持つ,
+#     candidates: 候補の一覧。各要素は candidate_id, status(valid/invalid/not_run), invalid_reason(任意), metrics(指標名から0から1の値またはNone), score_kinds・model_revisions(任意), is_original(任意: 元音ならTrue)を持つ,
 #     calibrated: 校正済みとして扱う指標名の集合,
 #     thresholds: 閾値の上書き(任意)。キーは DEFAULT_THRESHOLDS と同じ
 #   ]
 #   戻り値: [
-#     result: task, decision, candidate_id, second_best_candidate_id, alternative_candidate_ids, reasons, scores, excluded, candidate_verdicts, thresholds, rule_version
+#     result: task, decision, candidate_id, second_best_candidate_id, alternative_candidate_ids, fallback_candidate_id, reasons, scores, excluded, candidate_verdicts, thresholds, rule_version
 #   ]
 #   エラー: [未定義の用途を指定した場合はValueErrorを送出する。未知の閾値キーや範囲外の閾値はValueErrorを送出する]
-#   補足: [測定欠損を0として扱わない。未実行の候補がある場合は確定させず理由を残す。candidate_verdicts の verdict は adopt・review・alternative・exclude のいずれか]
+#   補足: [
+#     測定欠損を0として扱わない。未実行の候補がある場合は確定させず理由を残す。candidate_verdicts の verdict は adopt・review・alternative・exclude のいずれか。
+#     元に戻す規則: 元音が比較可能(有効かつ採点できた)なら fallback_candidate_id に元音IDを入れる。decision が supported でない時は呼出元がこの候補を使う。元音が比較できなければ None
+#   ]
 # }
 def select_for_task(
     task: str,
@@ -90,12 +93,12 @@ def select_for_task(
     scores: dict[str, float] = {}
     primary_values: dict[str, float] = {}
     excluded: dict[str, str] = {}
-    # 同じ指標の score_kind が候補間で違えば、値を比べず全候補を比較不能にする。
-    mismatch = _find_score_kind_mismatch(candidates, rule)
+    # 同じ指標の score_kind・モデル版が候補間で違えば、値を比べず全候補を比較不能にする。
+    mismatch_label, mismatch = _find_mismatch(candidates, rule)
     for item in candidates:
         candidate_id = item["candidate_id"]
         if mismatch is not None and item.get("status", "valid") == "valid":
-            excluded[candidate_id] = "invalid:score_kind_mismatch:" + mismatch
+            excluded[candidate_id] = f"invalid:{mismatch_label}:{mismatch}"
             continue
         outcome = _score_candidate(item, rule, calibrated, limits)
         if outcome["excluded"] is not None:
@@ -117,7 +120,7 @@ def select_for_task(
     if "budget_limited" in soft_reasons:
         reasons.append("budget_limited")
     if mismatch is not None:
-        reasons.append("score_kind_mismatch")
+        reasons.append(mismatch_label)
 
     if not ranked:
         decision = "unknown"
@@ -144,6 +147,12 @@ def select_for_task(
             reasons.append("primary_metric_disagreement")
         decision = "needs_comparison" if reasons else "supported"
 
+    # 元音は常に残す。比較できた元音だけを戻し先にし、比較できない元音は戻し先にしない。
+    original_id = next(
+        (item["candidate_id"] for item in candidates if item.get("is_original")), None
+    )
+    fallback = original_id if original_id in scores else None
+
     verdicts = _build_verdicts(decision, candidate_id, ranked, excluded, reasons, candidates)
     return {
         "task": task,
@@ -151,6 +160,7 @@ def select_for_task(
         "candidate_id": candidate_id,
         "second_best_candidate_id": second_best,
         "alternative_candidate_ids": alternatives,
+        "fallback_candidate_id": fallback,
         "reasons": reasons,
         "scores": {cid: round(scores[cid], 4) for cid in sorted(scores)},
         "excluded": dict(sorted(excluded.items())),
@@ -321,26 +331,49 @@ def _score_candidate(
 
 # {
 #   責務: [
-#     _find_score_kind_mismatch: 用途で使う指標について、有効な候補の間で score_kind が異なるものを探す
+#     _find_mismatch: 用途で使う指標について、有効な候補の間で score_kind またはモデル版が異なるものを探す
 #   ]
 #   処理: [
-#     1: 有効な候補の score_kinds から、用途の指標ごとの種類の集合を作る
-#     2: 種類が2つ以上ある指標を名前の昇順で探し、最初の1つを返す
+#     1: score_kind の混在を先に、無ければモデル版の混在を探す
+#     2: 各検査では有効な候補の値から、用途の指標ごとの種類の集合を作る
+#     3: 種類が2つ以上ある指標を名前の昇順で探し、最初の1つを理由コードと合わせて返す
 #   ]
 #   引数: [candidates: 候補の一覧, rule: 用途の規則]
-#   戻り値: [metric: 種類の混在する指標名。混在が無ければNone]
-#   補足: [score_kinds を持たない候補は種類を判定しない(既存の入力との互換)。異種の値は比較しない]
+#   戻り値: [(label, metric): 理由コードと種類の混在する指標名。混在が無ければ (None, None)]
+#   補足: [score_kinds・model_revisions を持たない候補は判定しない(既存の入力との互換)。異種・異版の値は比較しない]
 # }
-def _find_score_kind_mismatch(candidates: list[dict], rule: dict) -> str | None:
-    kinds: dict[str, set[str]] = {}
+def _find_mismatch(candidates: list[dict], rule: dict) -> tuple[str | None, str | None]:
+    for field, label in (
+        ("score_kinds", "score_kind_mismatch"),
+        ("model_revisions", "model_revision_mismatch"),
+    ):
+        found = _find_field_mismatch(candidates, rule, field)
+        if found is not None:
+            return label, found
+    return None, None
+
+
+# {
+#   責務: [
+#     _find_field_mismatch: 指定した項目(score_kinds など)について、有効な候補の間で値が異なる指標を探す
+#   ]
+#   処理: [
+#     1: 有効な候補の項目から、用途の指標ごとの値の集合を作る
+#     2: 値が2つ以上ある指標を名前の昇順で探し、最初の1つを返す
+#   ]
+#   引数: [candidates: 候補の一覧, rule: 用途の規則, field: 候補dictの項目名]
+#   戻り値: [metric: 値の混在する指標名。混在が無ければNone]
+# }
+def _find_field_mismatch(candidates: list[dict], rule: dict, field: str) -> str | None:
+    values: dict[str, set[str]] = {}
     for item in candidates:
         if item.get("status", "valid") != "valid":
             continue
-        for name, kind in (item.get("score_kinds") or {}).items():
-            if name in rule["weights"] and kind is not None:
-                kinds.setdefault(name, set()).add(kind)
-    for name in sorted(kinds):
-        if len(kinds[name]) > 1:
+        for name, value in (item.get(field) or {}).items():
+            if name in rule["weights"] and value is not None:
+                values.setdefault(name, set()).add(value)
+    for name in sorted(values):
+        if len(values[name]) > 1:
             return name
     return None
 

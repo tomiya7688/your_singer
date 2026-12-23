@@ -248,3 +248,27 @@ class AudioQualityAnalyzer:
     @staticmethod
     def _clamp(value: float) -> float:
         return max(0.0, min(1.0, float(value)))
+
+
+# 分離後のRMS比に付ける score_kind。伴奏残存の確率や正解率とは別の種類として扱い、用途判定で比べさせない。
+SEPARATED_RMS_SCORE_KIND = "separated_rms_ratio"
+
+
+# {
+#   責務: [to_candidate_metrics: 品質値を候補判定の指標へ変換し、RMS比から伴奏残存を作らない]
+#   処理: [
+#     1: music_residual と artifact は RMS からは測れないため未測定(None)にする
+#     2: 分離を測った時だけ separated_energy_ratio を入れ、score_kind を SEPARATED_RMS_SCORE_KIND にする
+#   ]
+#   引数: [quality: AudioQualityAnalyzer.analyze の結果]
+#   戻り値: [(metrics, score_kinds): 指標名から値(未測定はNone)と、指標名から score_kind の辞書]
+#   補足: [音楽残存の指標は分類器や手動正解付き評価で別に測る。RMS比は残留エネルギーの近似で、残BGMの正解率ではない]
+# }
+def to_candidate_metrics(quality: dict) -> tuple[dict, dict]:
+    metrics: dict[str, float | None] = {"music_residual": None, "artifact": None}
+    score_kinds: dict[str, str] = {}
+    ratio = quality.get("separated_energy_ratio")
+    metrics["separated_energy_ratio"] = None if ratio is None else float(ratio)
+    if ratio is not None:
+        score_kinds["separated_energy_ratio"] = SEPARATED_RMS_SCORE_KIND
+    return metrics, score_kinds
