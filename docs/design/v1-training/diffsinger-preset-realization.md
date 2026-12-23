@@ -237,7 +237,8 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 - 未実施: 実GPU・実モデルによる学習とOpenUtau実機での検証は、CPUだけの範囲では行いません。実configファイルのSHA-256照合は、C#の起動経路で `expected_config_sha256` を渡す既存テストで確認します。
 - 未対応: Duration/Variance/Vocoderの能力不足の個別返却は後続です。
 - 実装状況（質感→overlay）: `DiffSingerConfigRecipeCompiler.ToOverlayYaml` が、作成済み(Ready)のRecipeの overrides を公式キーのYAML（キー昇順）にします。教師不足・未登録質感のRecipeは例外にし、overlayを作りません。テストは `PowerfulOverlayYaml_SetsOfficialKeysFromRecipe` と `BlockedRecipe_DoesNotProduceOverlayYaml` です。
-- 未接続: 現在Trainerへ渡る実configは `diffsinger_binarize.write_training_config` が作り、`use_*_embed` を含みません（公式既定false）。`ToOverlayYaml` の出力はworker payloadへまだ渡していません。`use_*_embed=true` を実configへ入れるのは、教師の特徴列をbinarizeで用意してからの後続です（空値を0にして水増ししない契約を守るため）。
+- 接続済み(CPU範囲): `DiffSingerTrainerService.TrainAsync` の任意引数 `configRecipe` で、Ready なRecipeの overlay YAML と SHA-256 を worker payload（`config_overlay_yaml` / `expected_config_overlay_sha256`）へ渡します。workerの `write_recipe_overlay` は overlay のhashを照合し、公式の`use_*_embed`キーだけを許し、`base_config` に実configを持つ `recipe-overlay.yaml` を書いてから学習の入口に使います。結果の `config_overlay_sha256` はC#が渡した値と照合します。overlayを渡さない既存経路の挙動は変えません。
+- 未接続: 学習パイプライン（`SingingTrainingPipeline.RunAsync`）はまだ質感の登録簿を持たないため、ジョブの質感からRecipeを作って `configRecipe` を渡す処理は後続です。`use_*_embed=true` は、教師の特徴列をbinarizeで作るまで C#・worker の両方で拒否します（空値を0にして水増ししない契約）。
 - 未決: 教師の種類を検査しない呼出し（`availableTeachers` が null）で、true の Tension/Voicing をそのまま出してよいか。設計で決まるまでコードは変えません。
 
 ## 実Python WorkerのCPUスモーク（再現手順）

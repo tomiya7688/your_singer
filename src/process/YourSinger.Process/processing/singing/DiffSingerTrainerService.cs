@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using YourSinger.Data.Models;
 using YourSinger.Data.Processing;
@@ -23,11 +25,19 @@ public sealed class DiffSingerTrainerService
     public Func<TrainingJobRecord, CancellationToken, Task<string>> AsExecution(ProjectWorkspace workspace, string configPath) =>
         (job, token) => TrainAsync(workspace, job, configPath, token);
 
+    // {
+    //   責務: [TrainAsync: 解決済みの歌唱jobを、実configと任意のRecipe設定overlayでDiffSinger Trainerへ渡して学習する]
+    //   処理: [1: 解決済み計画を確認する 2: configとoverlayのSHA-256を起動前に固定する 3: workerの結果のhashを照合し、run reportを記録する]
+    //   引数: [workspace: 作業領域, job: 解決済み計画を持つ歌唱job, configPath: 学習config, cancellationToken: 取消, configRecipe: 質感Recipe(null なら overlay を渡さない)]
+    //   戻り値: [logPath: 学習ログのパス]
+    //   エラー: [教師不足などで作れないRecipe・true を含むoverlay・hash不一致・run report不一致は InvalidOperationException]
+    // }
     public async Task<string> TrainAsync(
         ProjectWorkspace workspace,
         TrainingJobRecord job,
         string configPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiffSingerConfigRecipe? configRecipe = null)
     {
         if (job.Target != TrainingTarget.Singing)
             throw new InvalidOperationException("歌唱学習ジョブのみDiffSinger trainerを実行できます。");
@@ -36,6 +46,8 @@ public sealed class DiffSingerTrainerService
 
         // Trainerへ渡す実configのSHA-256を、起動前に固定してworkerへ渡す(通常経路では必ず渡す)。
         var expectedConfigSha256 = ConfigSha256(configPath);
+        // Recipeの設定overlayは起動前に作り、内容のhashを固定する(作れない・教師のないtrueは起動しない)。
+        var overlay = ConfigOverlayPayload(configRecipe);
         var trainerRoot = Path.Combine(AppContext.BaseDirectory, "workers", "diffsinger");
         var outputDirectory = Path.Combine(
             workspace.RootPath,
@@ -51,6 +63,8 @@ public sealed class DiffSingerTrainerService
                 trainer_root = trainerRoot,
                 config_path = configPath,
                 expected_config_sha256 = expectedConfigSha256,
+                config_overlay_yaml = overlay?.Yaml,
+                expected_config_overlay_sha256 = overlay?.Sha256,
                 exp_name = job.JobId,
                 output_dir = outputDirectory,
                 job_id = job.JobId,
@@ -65,6 +79,7 @@ public sealed class DiffSingerTrainerService
 
         // workerが実際に読んだconfigのhashが、渡したhashと一致することを要求する(欠落も失敗)。
         VerifyReportedConfigHash(result, expectedConfigSha256);
+        VerifyReportedOverlayHash(result, overlay?.Sha256);
 
         // worker の実行記録を、計画と実ファイルに照合する。矛盾・欠損は失敗にし、成功として残さない。
         TrainingRunReportVerifier.VerifyAndRecord(job, result, outputDirectory);
@@ -81,6 +96,43 @@ public sealed class DiffSingerTrainerService
     // }
     public static string ConfigSha256(string configPath) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(configPath)));
+
+    // {
+    //   責務: [ConfigOverlayPayload: Recipeの設定overlayを、workerへ渡すYAMLとそのSHA-256にする(Recipeが無ければ null)]
+    //   引数: [recipe: 質感から作った設定Recipe。null なら overlay を渡さない]
+    //   戻り値: [payload: Yaml(キー昇順・末尾改行つき)とSha256(UTF-8のYAML全体・16進小文字)。null は overlay なし]
+    //   エラー: [作れないRecipe(教師不足・未登録質感)は InvalidOperationException。true を含む overlay も、表現教師の特徴列が学習入力に無いため InvalidOperationException]
+    //   補足: [workerも同じ理由で true を拒否する。教師の特徴列をbinarizeで作るまでは use_*_embed=true を実configへ入れない]
+    // }
+    public static (string Yaml, string Sha256)? ConfigOverlayPayload(DiffSingerConfigRecipe? recipe)
+    {
+        if (recipe is null) return null;
+        var yaml = DiffSingerConfigRecipeCompiler.ToOverlayYaml(recipe);
+        if (recipe.Overrides.Any(x => x.Value))
+            throw new InvalidOperationException(
+                "表現埋込(use_*_embed=true)には実測の教師の特徴列が必要ですが、学習入力にはまだ作られていないため渡せません。");
+        return (yaml, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(yaml))));
+    }
+
+    // {
+    //   責務: [VerifyReportedOverlayHash: workerの結果のconfig_overlay_sha256が、渡したoverlayのhashと一致するか確認する]
+    //   引数: [result: workerの結果, expected: 渡したoverlayのSHA-256。overlayを渡さなかったときは null]
+    //   エラー: [渡していないのに値がある、渡したのに無い・一致しない場合は InvalidOperationException]
+    // }
+    public static void VerifyReportedOverlayHash(JsonElement result, string? expected)
+    {
+        var reported = result.TryGetProperty("config_overlay_sha256", out var element) && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
+        if (expected is null)
+        {
+            if (reported is null) return;
+            throw new InvalidOperationException("overlayを渡していないのに、run reportにconfig_overlay_sha256があります。");
+        }
+        if (!string.Equals(reported, expected, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"run reportのconfig_overlay_sha256が渡したoverlayと一致しません(渡した {expected}、記録 {reported ?? "なし"})。");
+    }
 
     // {
     //   責務: [VerifyReportedConfigHash: workerの結果のconfig_sha256が、渡したhashと一致するか確認する]
