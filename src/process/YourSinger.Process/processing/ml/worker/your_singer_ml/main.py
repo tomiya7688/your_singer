@@ -63,6 +63,7 @@ COMMANDS = {
     "classify_content": ("content_classification", "classify_content"),
     "extract_universal_features": ("universal_features", "extract_universal_features"),
     "forced_alignment_preflight": ("mfa_alignment", "check_forced_alignment_runtime"),
+    "remeasure_changed_segments": ("mfa_remeasure", "remeasure_changed_segments"),
     "prepare_diffsinger_acoustic": ("diffsinger_acoustic_input", "prepare_diffsinger_acoustic"),
     "prepare_diffsinger_duration": ("diffsinger_duration_input", "prepare_diffsinger_duration"),
     "binarize_diffsinger": ("diffsinger_binarize", "binarize_diffsinger"),
