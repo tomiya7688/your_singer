@@ -172,6 +172,26 @@ Speaker / Content / Text / Phoneme の仮説と来歴を保存
 }
 ```
 
+### 3.1 実装状況（Q07 / #124）
+
+本節は `transcript_candidates.py` の候補保存・評価・歌詞修正の記録を記述します。CPUで動く合成データの単体テストだけで確認しており、実ASR・実音声・正解データ（#117）での文字誤り率の比較は未実施です。
+
+**実装したこと**
+
+- 候補は `TranscriptCandidate` に、入力種別・候補音声SHA-256・方式と版・原文・生の `avg_logprob`（`calibration_status: uncalibrated`）・単語時刻を持たせます。`candidate_id` は内容から決まり、同じ候補の重複は1件にします。
+- ASR方式は `TranscriptSource` で差し替えます。`collect_candidates` は全方式を全入力に当て、失敗を候補と分けて記録します。
+- 票数は「方式と版」の組で数えます。同じ方式を raw と sep に当てた場合は1票です。単語整合は票に加えません。
+- 音素整合の成否と理由（`aligned` / `no_units` / `no_valid_units` / `no_phonemes` / `phoneme_mismatch`）を候補ごとに保存し、選択候補との音素差分を `mismatch_from_selected` に残します。
+- `build_transcript_manifest` で候補・失敗・評価・主候補の投影（`projection`）を1つの保存用辞書にまとめます。`MANIFEST_SCHEMA_VERSION` は `transcript-manifest-1` です。
+- `apply_lyric_correction` で利用者の歌詞修正を記録します。旧原文の単語時刻から `plan_reanalysis` の計画を作り、再解析が必要なときは候補ごとの音素整合を `stale`（理由 `lyric_corrected`）にします。候補音声と入力マニフェストは変更しません。
+
+**未実装・未実施**
+
+- 辞書制約つきのASR方式は未実装です。インターフェースだけを用意しています。
+- マニフェストの実ファイル保存と、`universal_features.py` の共通UVDへの接続は未実装です。現行の前処理は単一のASR結果だけを使います。
+- 「文字誤り率（CER）をbaselineと比較する」は、正解データ（#117）が無いため未実施です。`compare_with_baseline` は関数だけ用意しています。
+- 実音声の低SNR・ラップ・BGM混入などでの一致率と、信頼度の校正は未測定です。
+
 ## 4. 不一致解決と影響管理
 
 - **独立証拠の種類別**に評価。ASRと音素アラインメントが同じ誤歌詞に引きずられても二重の正解根拠にならない。

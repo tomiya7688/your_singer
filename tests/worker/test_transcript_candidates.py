@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 
 from your_singer_ml.transcript_candidates import (
+    MANIFEST_SCHEMA_VERSION,
     TranscriptCandidate,
+    apply_lyric_correction,
+    build_transcript_manifest,
     character_error_rate,
     collect_candidates,
     compare_with_baseline,
@@ -490,6 +494,124 @@ class CandidateAlignmentTests(unittest.TestCase):
         self.assertEqual("single_backend", result["selection_reason"])
         self.assertIn("low_snr", result["reasons"])
         self.assertEqual(1, result["independent_votes"])
+
+
+class TranscriptManifestTests(unittest.TestCase):
+    def test_manifest_stores_every_candidate_failure_and_projection(self):
+        candidates = [
+            _candidate("きみの声", "asr-a", "raw", "1" * 64),
+            _candidate("きみの声", "asr-b", "sep", "2" * 64),
+        ]
+        manifest = build_transcript_manifest(
+            candidates, [{"source_kind": "cleaned"}], _fake_phonemize
+        )
+
+        self.assertEqual(MANIFEST_SCHEMA_VERSION, manifest["schema_version"])
+        self.assertEqual(2, len(manifest["candidates"]))
+        self.assertEqual([{"source_kind": "cleaned"}], manifest["failures"])
+        self.assertEqual("きみの声", manifest["projection"]["selected_text"])
+        self.assertEqual("agreed", manifest["projection"]["decision"])
+        self.assertIsNone(manifest["lyric_override"])
+
+    def test_manifest_has_no_probability_key_and_is_json_serializable(self):
+        candidates = [_candidate("きみの声", "asr-a", score_kind="avg_logprob", score_value=-0.4)]
+        manifest = build_transcript_manifest(candidates, [], _fake_phonemize)
+        encoded = json.dumps(manifest, ensure_ascii=False)
+
+        self.assertNotIn("probability", encoded)
+        self.assertEqual("uncalibrated", manifest["candidates"][0]["score"]["calibration_status"])
+        self.assertEqual("not_measured", manifest["evaluation"]["accuracy"]["status"])
+
+    def test_duplicate_candidate_is_stored_once_in_manifest(self):
+        candidate = _candidate("きみの声", "asr-a")
+        manifest = build_transcript_manifest([candidate, candidate], [], _fake_phonemize)
+
+        self.assertEqual(1, len(manifest["candidates"]))
+        self.assertEqual(1, manifest["evaluation"]["independent_votes"])
+
+    def test_low_snr_candidates_are_kept_for_voice_features_but_need_review(self):
+        manifest = build_transcript_manifest(
+            [_candidate("きみの声", "asr-a", input_snr_db=2.0)], [], _fake_phonemize
+        )
+
+        self.assertEqual("needs_review", manifest["projection"]["decision"])
+        self.assertTrue(manifest["evaluation"]["usable_for"]["voice_features"])
+        self.assertFalse(manifest["evaluation"]["usable_for"]["lyric_training"])
+
+    def test_empty_manifest_is_unresolved_and_keeps_voice_features(self):
+        manifest = build_transcript_manifest([], [], _fake_phonemize)
+
+        self.assertEqual("unresolved", manifest["projection"]["decision"])
+        self.assertIsNone(manifest["projection"]["selected_text"])
+        self.assertTrue(manifest["evaluation"]["usable_for"]["voice_features"])
+
+
+class LyricCorrectionTests(unittest.TestCase):
+    def _manifest(self):
+        units = [
+            {"text": "きみ", "start_sec": 0.0, "end_sec": 0.5},
+            {"text": "の", "start_sec": 0.5, "end_sec": 0.7},
+            {"text": "声", "start_sec": 0.7, "end_sec": 1.2},
+        ]
+        return build_transcript_manifest(
+            [
+                _candidate("きみの声", "asr-a", "raw", "1" * 64, alignment_units=units),
+                _candidate("きみの声", "asr-b", "raw", "1" * 64),
+            ],
+            [],
+            _fake_phonemize,
+        )
+
+    def test_correction_marks_old_alignments_stale_and_keeps_raw_candidates(self):
+        before = self._manifest()
+        after = apply_lyric_correction(before, "きみの海")
+
+        self.assertEqual(before["candidates"], after["candidates"])
+        self.assertTrue(
+            all(
+                item["alignment_status"] == "stale"
+                for item in after["evaluation"]["candidate_alignments"]
+            )
+        )
+        self.assertEqual(
+            "lyric_corrected", after["evaluation"]["candidate_alignments"][0]["alignment_reason"]
+        )
+        self.assertEqual(
+            "reanalyze_changed_span", after["lyric_override"]["reanalysis_plan"]["action"]
+        )
+        self.assertEqual(
+            [2], after["lyric_override"]["reanalysis_plan"]["invalidated_unit_indices"]
+        )
+        self.assertEqual("きみの海", after["lyric_override"]["transcript"])
+
+    def test_correction_changes_fingerprint_and_keeps_input_hash(self):
+        before = self._manifest()
+        after = apply_lyric_correction(before, "きみの海")
+        same = apply_lyric_correction(before, "きみの声")
+
+        self.assertNotEqual(
+            after["lyric_override"]["fingerprint"], same["lyric_override"]["fingerprint"]
+        )
+        self.assertEqual("1" * 64, after["candidates"][0]["input_audio_sha256"])
+
+    def test_unchanged_lyric_keeps_alignments_without_reanalysis(self):
+        before = self._manifest()
+        after = apply_lyric_correction(before, "きみの声")
+
+        self.assertEqual("keep", after["lyric_override"]["reanalysis_plan"]["action"])
+        self.assertFalse(
+            any(
+                item["alignment_status"] == "stale"
+                for item in after["evaluation"]["candidate_alignments"]
+            )
+        )
+
+    def test_input_manifest_is_not_mutated(self):
+        before = self._manifest()
+        snapshot = json.dumps(before, sort_keys=True, ensure_ascii=False)
+        apply_lyric_correction(before, "きみの海")
+
+        self.assertEqual(snapshot, json.dumps(before, sort_keys=True, ensure_ascii=False))
 
 
 if __name__ == "__main__":
