@@ -4,7 +4,7 @@ namespace YourSinger.Process.Processing.Training;
 //   責務: [TrainingPlanContext: 学習計画の表示・Preflight・Mod管理が共有する登録簿一式を1か所で持つ]
 //   フィールド: [Presets: 質感プリセット登録簿, TalkStrategies/SingingStrategies: 用途別の学習戦略登録簿, Providers: Provider登録簿, Loader: Modの読込と登録]
 //   処理: [1: 登録簿を1回だけ作る 2: Modの読込を同じ質感登録簿・トーク戦略登録簿・Provider登録簿へ向ける 3: 計画の表示と Preflight が同じ登録簿から計画する]
-//   補足: [Modフォルダを再読込すると、同じ Presets を参照する計画表示と Preflight の両方に反映される。歌唱戦略へのMod登録は未接続(Loaderがトーク戦略登録簿だけを受け取る)]
+//   補足: [既定の場所では、Modの有効化の選択を保存ファイルへ残す。Modフォルダを再読込すると、同じ Presets を参照する計画表示と Preflight の両方に反映される。歌唱戦略へのMod登録は未接続(Loaderがトーク戦略登録簿だけを受け取る)]
 // }
 public sealed class TrainingPlanContext
 {
@@ -20,7 +20,10 @@ public sealed class TrainingPlanContext
         TalkStrategies = BuiltInTalkStrategies.CreateRegistry();
         SingingStrategies = BuiltInSingingStrategies.CreateRegistry();
         Providers = new TrainingProviderRegistry();
-        Loader = new TrainingModPackLoader(modsRoot ?? TrainingModPackLoader.DefaultRoot(), Presets, TalkStrategies, Providers);
+        // 既定の場所を使うときだけ、有効化の選択を既定の保存先へ残す(指定された場所は一時的な検証として保存しない)。
+        Loader = modsRoot is null
+            ? new TrainingModPackLoader(TrainingModPackLoader.DefaultRoot(), Presets, TalkStrategies, Providers, TrainingModPackLoader.DefaultStateFile())
+            : new TrainingModPackLoader(modsRoot, Presets, TalkStrategies, Providers);
         Talk = new TalkTrainingStrategyPlanner(TalkStrategies, Presets);
         Singing = new SingingTrainingStrategyPlanner(SingingStrategies, Presets);
     }

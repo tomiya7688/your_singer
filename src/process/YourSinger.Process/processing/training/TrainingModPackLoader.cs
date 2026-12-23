@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using YourSinger.Data.Models;
 
@@ -40,17 +42,19 @@ public sealed record TrainingModImportResult(bool Accepted, string? PackId, stri
 //   処理: [
 //     1: 再読込のたびに、前回登録した宣言を全て外してから、フォルダを順に読み直す(処理中Jobの版を切り替えない)
 //     2: 宣言型(preset.json・strategy.json)は既定で有効、コード付き(provider.json)は既定で無効
-//     3: 利用者が有効化したコード付きProviderだけ、出所の確認済みとして有効にする
+//     3: 利用者が有効化したコード付きProviderだけ、出所と要求権限の確認済みとして有効にする(保存と照合が一致する場合だけ)
 //     4: 同じID・versionを別のModが宣言していれば後から読んだ側だけを不正にする
 //   ]
 //   補足: [
 //     登録簿(TexturePresetRegistry・TrainingStrategyRegistry・TrainingProviderRegistry)の検証規則は既存のまま使う。
-//     有効化の選択はメモリ上だけに保持する(永続化の場所は設計に無い。要決定)。
+//     有効化の選択は stateFile(JSON・schema_version付き)へ保存し、次回の起動で読み直す。保存先が null なら保存しない。
+//     保存状態を読めない・未知のschema_versionの場合は、選択を無視して既定値で読み、有効化の変更は拒否する(上書きしない)。
 //     zip の取込は ImportZip(TrainingModPackLoader.ZipImport.cs)で、安全性を検査してから配置する。
 //   ]
 // }
 public sealed partial class TrainingModPackLoader(
-    string modsRoot, TexturePresetRegistry presets, TrainingStrategyRegistry strategies, TrainingProviderRegistry providers)
+    string modsRoot, TexturePresetRegistry presets, TrainingStrategyRegistry strategies, TrainingProviderRegistry providers,
+    string? stateFile = null)
 {
     public const string KindPreset = "preset";
     public const string KindStrategy = "strategy";
@@ -58,9 +62,11 @@ public sealed partial class TrainingModPackLoader(
     public const string PresetFile = "preset.json";
     public const string StrategyFile = "strategy.json";
     public const string ProviderFile = "provider.json";
+    public const string StateSchemaVersion = "1";
 
     private readonly string _root = Path.GetFullPath(modsRoot);
-    private readonly Dictionary<string, bool> _choices = new(StringComparer.Ordinal);
+    private readonly string? _stateFile = stateFile is null ? null : Path.GetFullPath(stateFile);
+    private readonly StateReadResult _state = ReadState(stateFile is null ? null : Path.GetFullPath(stateFile));
     private readonly Dictionary<string, LoadedPack> _loaded = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Kind, string Id, string Version), string> _claims = new();
 
@@ -71,6 +77,36 @@ public sealed partial class TrainingModPackLoader(
 
     private sealed record LoadedPack(string Dir, bool IsCode, List<Registration> Registrations, TrainingModPackReport Report);
 
+    // {
+    //   責務: [SavedChoice: 利用者の有効化の選択1件。コード付きは出所と要求権限の確認時の値を持つ]
+    //   フィールド: [Enabled: 有効にしたか。Origin: 確認した出所(フォルダの絶対パス)。Permissions: 確認した要求権限]
+    // }
+    private sealed record SavedChoice(bool Enabled, string Origin, IReadOnlyList<string> Permissions);
+
+    // {
+    //   責務: [StateReadResult: 保存状態ファイルの読込結果]
+    //   フィールド: [Readable: 読めた、または無い(既定値として扱える)か。Entries: packId と選択の対応(この読込の結果を保持する。保存時に更新する)]
+    // }
+    private sealed record StateReadResult(bool Readable, Dictionary<string, SavedChoice> Entries);
+
+    // {
+    //   責務: [StateFileRecord: 保存状態ファイルの形式(JSON)]
+    //   フィールド: [SchemaVersion: 形式の版(schema_version)。Mods: Modごとの選択]
+    // }
+    private sealed record StateFileRecord(
+        [property: JsonPropertyName("schema_version")] string? SchemaVersion,
+        [property: JsonPropertyName("mods")] List<StateEntry>? Mods);
+
+    // {
+    //   責務: [StateEntry: 保存状態ファイルの、Mod1件分の選択]
+    //   フィールド: [PackId: Mod ID。Enabled: 有効か。Origin: 確認した出所。PermissionsRequested: 確認した要求権限]
+    // }
+    private sealed record StateEntry(
+        [property: JsonPropertyName("pack_id")] string? PackId,
+        [property: JsonPropertyName("enabled")] bool Enabled,
+        [property: JsonPropertyName("origin")] string? Origin,
+        [property: JsonPropertyName("permissions_requested")] string[]? PermissionsRequested);
+
     public string ModsRoot => _root;
 
     // {
@@ -79,6 +115,13 @@ public sealed partial class TrainingModPackLoader(
     // }
     public static string DefaultRoot() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YourSinger", "mods");
+
+    // {
+    //   責務: [DefaultStateFile: 有効化の選択を保存する既定のファイルを返す]
+    //   戻り値: [%LOCALAPPDATA%/YourSinger/mod-state.json の絶対パス]
+    // }
+    public static string DefaultStateFile() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YourSinger", "mod-state.json");
 
     // {
     //   責務: [Reload: Modフォルダを読み直し、宣言を既存の登録簿へ反映する]
@@ -110,28 +153,125 @@ public sealed partial class TrainingModPackLoader(
     //     acknowledgedOrigin: コード付きModを有効にするとき、利用者が確認した出所(フォルダの絶対パス)
     //   ]
     //   処理: [
-    //     1: コード付きModを有効にするときは、出所と要求権限を利用者が確認した値と照合する
-    //     2: 選択を保存し、Reload で宣言を登録し直す
+    //     1: 保存状態を読めないときは、変更を保存できないため拒否する(ファイルを上書きしない)
+    //     2: コード付きModを有効にするときは、出所を利用者が確認した値と照合し、Providerを有効にする
+    //     3: 選択を保存ファイルへ書く。書けなければ有効化を取り消して拒否する
+    //     4: Reload で宣言を登録し直す
     //   ]
     //   戻り値: [再読込後のModごとの読込結果]
     //   エラー: [
-    //     未読込のModは InvalidOperationException。出所が無い・一致しない・登録されていないProviderは拒否し、選択を変えない
+    //     未読込のModは InvalidOperationException。出所が無い・一致しない・登録されていないProvider・保存できないは拒否し、選択を変えない
     //   ]
+    //   副作用: [保存ファイル(stateFile)を書き換える。登録簿の内容が変わる]
     // }
     public IReadOnlyList<TrainingModPackReport> SetEnabled(string packId, bool enabled, string? acknowledgedOrigin = null)
     {
         if (!_loaded.TryGetValue(packId, out var pack))
             throw new InvalidOperationException($"読み込まれていないModです: {packId}");
-        if (enabled && pack.IsCode)
+        if (_stateFile is not null && !_state.Readable)
+            throw new InvalidOperationException("保存状態ファイルを読めない(未知の版を含む)ため、有効化の変更を保存できません。ファイルを確認してください。");
+        var provider = pack.Registrations.FirstOrDefault(x => x.Kind == KindProvider);
+        var enablesProvider = enabled && pack.IsCode;
+        if (enablesProvider)
         {
             if (string.IsNullOrWhiteSpace(acknowledgedOrigin))
                 throw new InvalidOperationException("コード付きModを有効にするには、出所と要求権限の確認が必要です。");
-            var provider = pack.Registrations.FirstOrDefault(x => x.Kind == KindProvider)
-                ?? throw new InvalidOperationException($"Providerとして登録されていないため有効にできません: {packId}");
+            if (provider is null)
+                throw new InvalidOperationException($"Providerとして登録されていないため有効にできません: {packId}");
             providers.Enable(provider.Id, provider.Version, acknowledgedOrigin);
         }
-        _choices[packId] = enabled;
+        var previous = _state.Entries.TryGetValue(packId, out var old) ? old : null;
+        _state.Entries[packId] = new SavedChoice(enabled, pack.Dir, pack.Report.PermissionsRequested);
+        try
+        {
+            SaveState();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            if (previous is null) _state.Entries.Remove(packId); else _state.Entries[packId] = previous;
+            if (enablesProvider && provider is not null) providers.Disable(provider.Id, provider.Version);
+            throw new InvalidOperationException($"有効化の選択を保存できませんでした: {exception.Message}");
+        }
         return Reload();
+    }
+
+    // {
+    //   責務: [ReadState: 保存状態ファイルを読む。無い・読めない・未知の版は、選択を空として返す]
+    //   引数: [path: 保存先(null なら保存しない)]
+    //   戻り値: [読込結果。Readable が false なら保存は拒否する]
+    //   処理: [1: パスが無ければ空で読めたとする 2: 無ければ空 3: JSON を読み schema_version が既知の版か確認する 4: 項目を packId で引けるようにする]
+    // }
+    private static StateReadResult ReadState(string? path)
+    {
+        var empty = new Dictionary<string, SavedChoice>(StringComparer.Ordinal);
+        if (path is null || !File.Exists(path)) return new StateReadResult(true, empty);
+        try
+        {
+            var record = JsonSerializer.Deserialize<StateFileRecord>(File.ReadAllText(path));
+            if (record?.SchemaVersion != StateSchemaVersion) return new StateReadResult(false, empty);
+            foreach (var entry in record.Mods ?? [])
+            {
+                if (string.IsNullOrEmpty(entry.PackId)) continue;
+                empty[entry.PackId] = new SavedChoice(entry.Enabled, entry.Origin ?? string.Empty, entry.PermissionsRequested ?? []);
+            }
+            return new StateReadResult(true, empty);
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return new StateReadResult(false, new Dictionary<string, SavedChoice>(StringComparer.Ordinal));
+        }
+    }
+
+    // {
+    //   責務: [SaveState: 有効化の選択を保存ファイルへ、一時ファイルを経由して置き換える]
+    //   処理: [1: 保存先が無ければ何もしない 2: 一時ファイルへ書く 3: 本体へ置き換える]
+    //   エラー: [書けない場合は IOException・UnauthorizedAccessException をそのまま投げる(呼び出し元が取り消す)]
+    //   副作用: [保存ファイルを作る・置き換える]
+    // }
+    private void SaveState()
+    {
+        if (_stateFile is null) return;
+        var record = new StateFileRecord(
+            StateSchemaVersion,
+            [.. _state.Entries.Select(x => new StateEntry(x.Key, x.Value.Enabled, x.Value.Origin, [.. x.Value.Permissions]))]);
+        Directory.CreateDirectory(Path.GetDirectoryName(_stateFile)!);
+        var temporary = _stateFile + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temporary, _stateFile, overwrite: true);
+    }
+
+    // {
+    //   責務: [ResolveEnabled: Modを有効にしてよいかを、保存された選択から決める]
+    //   引数: [packId: Mod ID, dir: フォルダ, isCode: provider.json を含むか]
+    //   戻り値: [有効なら true]
+    //   処理: [
+    //     1: 保存が無ければ、宣言型は有効、コード付きは無効
+    //     2: 宣言型は保存どおり
+    //     3: コード付きは、保存が有効で、出所と要求権限が確認時と同じ場合だけ有効(変わっていれば再確認が必要)
+    //   ]
+    // }
+    private bool ResolveEnabled(string packId, string dir, bool isCode)
+    {
+        if (!_state.Entries.TryGetValue(packId, out var saved)) return !isCode;
+        if (!isCode) return saved.Enabled;
+        return saved.Enabled && saved.Origin == dir && saved.Permissions.SequenceEqual(ReadPermissions(dir));
+    }
+
+    // {
+    //   責務: [ReadPermissions: provider.json の要求権限を読む(読めなければ空)]
+    //   引数: [dir: フォルダ]
+    //   戻り値: [要求権限の一覧。読めなければ空]
+    // }
+    private static IReadOnlyList<string> ReadPermissions(string dir)
+    {
+        try
+        {
+            return TrainingProviderValidator.Parse(File.ReadAllText(Path.Combine(dir, ProviderFile))).PermissionsRequested.ToArray();
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     // {
@@ -173,7 +313,7 @@ public sealed partial class TrainingModPackLoader(
         var items = new List<TrainingModItemReport>();
         var permissions = new List<string>();
         var isCode = File.Exists(Path.Combine(dir, ProviderFile));
-        var enabled = _choices.TryGetValue(packId, out var chosen) ? chosen : !isCode;
+        var enabled = ResolveEnabled(packId, dir, isCode);
         string? packFailure = null;
         if (!PackIdPattern().IsMatch(packId))
             packFailure = $"フォルダ名がModのID形式(publisher.name)ではありません: {packId}";

@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.Json;
 using YourSinger.Data.Models;
 using YourSinger.Process.Processing.Training;
 
@@ -9,11 +10,14 @@ public sealed class TrainingModPackLoaderTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "YourSinger.Tests", "mods-" + Guid.NewGuid().ToString("N"));
     private string ZipSourceDir => _root + "-src";
+    private string StateDir => _root + "-state";
+    private string StateFile => Path.Combine(StateDir, "mod-state.json");
 
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
         if (Directory.Exists(ZipSourceDir)) Directory.Delete(ZipSourceDir, true);
+        if (Directory.Exists(StateDir)) Directory.Delete(StateDir, true);
     }
 
     private static OperationRegistry Operations()
@@ -594,4 +598,146 @@ public sealed class TrainingModPackLoaderTests : IDisposable
     [InlineData("network", "未知の権限")]
     public void PermissionLabels_ShowRequestedRights(string permission, string expected) =>
         Assert.Equal(expected, TrainingModStatusLabels.PermissionLabel(permission));
+
+    // {
+    //   責務: [RestartedLoader: 同じ保存ファイルを使う新しい読込を作る(アプリの再起動に相当)]
+    //   引数: [presets・strategies・providers: 新しく作った登録簿(out)]
+    //   戻り値: [保存状態を読み直す TrainingModPackLoader]
+    // }
+    private TrainingModPackLoader RestartedLoader(out TexturePresetRegistry presets, out TrainingStrategyRegistry strategies, out TrainingProviderRegistry providers)
+    {
+        (presets, strategies, providers) = Registries();
+        return new TrainingModPackLoader(_root, presets, strategies, providers, StateFile);
+    }
+
+    // {
+    //   責務: [WriteState: 保存状態ファイルを与えた項目で書く(古い・改変された状態を再現する)]
+    //   引数: [mods: Mod1件ずつの項目, schemaVersion: 書く版]
+    //   副作用: [StateFile を上書きする]
+    // }
+    private void WriteState(IEnumerable<Dictionary<string, object>> mods, string schemaVersion = "1") =>
+        File.WriteAllText(StateFile, JsonSerializer.Serialize(new Dictionary<string, object> { ["schema_version"] = schemaVersion, ["mods"] = mods }));
+
+    [Fact]
+    public void CodeProvider_EnableChoice_IsPersistedAndRestoredOnNextLoad()
+    {
+        var first = RestartedLoader(out _, out _, out _);
+        var dir = MakePack("acme.train", provider: ProviderJson());
+        first.Reload();
+        first.SetEnabled("acme.train", true, dir);
+        Assert.True(File.Exists(StateFile));
+
+        var next = RestartedLoader(out _, out _, out var providers);
+        var pack = Assert.Single(next.Reload());
+        Assert.True(pack.Enabled);
+        Assert.Equal("利用可能", TrainingModStatusLabels.Label(Item(pack, "provider").Status));
+        Assert.True(providers.Find("acme.provider", "1.0.0")!.Enabled);
+    }
+
+    [Fact]
+    public void CodeProvider_WithoutSavedChoice_StaysDisabledOnLoad()
+    {
+        MakePack("acme.train", provider: ProviderJson());
+        var pack = Assert.Single(RestartedLoader(out _, out _, out var providers).Reload());
+        Assert.False(pack.Enabled);
+        Assert.False(providers.Find("acme.provider", "1.0.0")!.Enabled);
+    }
+
+    [Fact]
+    public void CodeProvider_SavedChoice_IgnoredWhenOriginChanged()
+    {
+        var dir = MakePack("acme.train", provider: ProviderJson());
+        var first = RestartedLoader(out _, out _, out _);
+        first.Reload();
+        first.SetEnabled("acme.train", true, dir);
+
+        WriteState([new Dictionary<string, object>
+        {
+            ["pack_id"] = "acme.train", ["enabled"] = true,
+            ["origin"] = Path.Combine(_root, "elsewhere"), ["permissions_requested"] = new[] { "read_provided_artifacts", "write_job_artifacts" }
+        }]);
+        var pack = Assert.Single(RestartedLoader(out _, out _, out var providers).Reload());
+        Assert.False(pack.Enabled);
+        Assert.False(providers.Find("acme.provider", "1.0.0")!.Enabled);
+    }
+
+    [Fact]
+    public void CodeProvider_SavedChoice_IgnoredWhenRequestedPermissionsChanged()
+    {
+        var dir = MakePack("acme.train", provider: ProviderJson());
+        var first = RestartedLoader(out _, out _, out _);
+        first.Reload();
+        first.SetEnabled("acme.train", true, dir);
+
+        WriteState([new Dictionary<string, object>
+        {
+            ["pack_id"] = "acme.train", ["enabled"] = true,
+            ["origin"] = dir, ["permissions_requested"] = new[] { "read_provided_artifacts" }
+        }]);
+        var pack = Assert.Single(RestartedLoader(out _, out _, out var providers).Reload());
+        Assert.False(pack.Enabled);
+        Assert.False(providers.Find("acme.provider", "1.0.0")!.Enabled);
+    }
+
+    [Fact]
+    public void CodeProvider_DisableChoice_IsPersisted()
+    {
+        var dir = MakePack("acme.train", provider: ProviderJson());
+        var first = RestartedLoader(out _, out _, out _);
+        first.Reload();
+        first.SetEnabled("acme.train", true, dir);
+        first.SetEnabled("acme.train", false);
+
+        var pack = Assert.Single(RestartedLoader(out _, out _, out var providers).Reload());
+        Assert.False(pack.Enabled);
+        Assert.False(providers.Find("acme.provider", "1.0.0")!.Enabled);
+    }
+
+    [Fact]
+    public void DeclarativeDisableChoice_IsPersisted()
+    {
+        var first = RestartedLoader(out _, out _, out _);
+        MakePack("community.warm", PresetJson(), StrategyJson());
+        first.Reload();
+        first.SetEnabled("community.warm", false);
+
+        var next = RestartedLoader(out var presets, out var strategies, out _);
+        var pack = Assert.Single(next.Reload());
+        Assert.False(pack.Enabled);
+        Assert.Null(presets.Find("community.warm"));
+        Assert.Null(strategies.Find("community.talk"));
+    }
+
+    [Fact]
+    public void UnreadableOrFutureStateFile_IsIgnoredOnLoad_AndNotOverwritten()
+    {
+        Directory.CreateDirectory(StateDir);
+        File.WriteAllText(StateFile, "{ broken");
+        MakePack("community.warm", PresetJson(), StrategyJson());
+        var loader = RestartedLoader(out var presets, out _, out _);
+        var pack = Assert.Single(loader.Reload());
+        Assert.True(pack.Enabled);
+        Assert.NotNull(presets.Find("community.warm"));
+
+        Assert.Throws<InvalidOperationException>(() => loader.SetEnabled("community.warm", false));
+        Assert.Equal("{ broken", File.ReadAllText(StateFile));
+
+        File.WriteAllText(StateFile, """{"schema_version":"2","mods":[]}""");
+        Assert.Throws<InvalidOperationException>(() => loader.SetEnabled("community.warm", false));
+        Assert.Equal("""{"schema_version":"2","mods":[]}""", File.ReadAllText(StateFile));
+    }
+
+    [Fact]
+    public void StateFile_IsWrittenWithSchemaVersion_AndLeavesNoTempFile()
+    {
+        MakePack("community.warm", PresetJson(), StrategyJson());
+        var loader = RestartedLoader(out _, out _, out _);
+        loader.Reload();
+        loader.SetEnabled("community.warm", false);
+
+        using var document = JsonDocument.Parse(File.ReadAllText(StateFile));
+        Assert.Equal("1", document.RootElement.GetProperty("schema_version").GetString());
+        Assert.Single(document.RootElement.GetProperty("mods").EnumerateArray());
+        Assert.Equal(["mod-state.json"], Directory.GetFiles(StateDir).Select(x => Path.GetFileName(x) ?? string.Empty).ToArray());
+    }
 }
