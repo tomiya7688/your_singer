@@ -258,6 +258,19 @@ class DiffSingerInitializationTests(unittest.TestCase):
         run.assert_not_called()
         self.assertFalse((self.output / "init-overlay.yaml").exists())
 
+    # {
+    #   責務: [test_config_typo_fails_before_launch: 学習configの指定を誤ると、起動も初期化overlayの作成も行わず失敗することを確認する]
+    #   処理: [1: 存在しないconfig_pathでfine_tuneの要求を渡す 2: FileNotFoundErrorと、Trainer未起動・overlay未作成を確認する]
+    # }
+    def test_config_typo_fails_before_launch_and_writes_no_overlay(self):
+        payload = self.make_trainer_payload(self.fine_tune(), self.output)
+        payload["config_path"] = str(self.root / "acoustic-typo.yaml")
+        with patch("your_singer_ml.diffsinger_training.run_reclaiming") as run:
+            with self.assertRaises(FileNotFoundError):
+                diffsinger_training.train_diffsinger(payload)
+        run.assert_not_called()
+        self.assertFalse((self.output / "init-overlay.yaml").exists())
+
     def test_zero_exit_without_a_checkpoint_is_not_success(self):
         trainer = self.root / "bundle"
         (trainer / "runtime").mkdir(parents=True)
