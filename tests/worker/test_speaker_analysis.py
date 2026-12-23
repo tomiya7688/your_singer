@@ -271,5 +271,71 @@ class EncoderComparisonTests(unittest.TestCase):
         self.assertFalse(out["s"]["disagreement"])
 
 
+class TalkSingingAndShortSpeakerTests(unittest.TestCase):
+    # 同一話者の話し声と歌唱の差(ドメイン差)、短い話者、同点scoreの扱いを合成ベクトルで確認する。
+
+    def shifted(self, index: int, shift: float = 0.3) -> np.ndarray:
+        # 話者Aの歌唱ドメインを模擬する。別の次元へ小さくずらした後に揺らぎを加える。
+        base = unit([1.0, 0.0, 0.0])
+        offset = np.zeros(DIM, dtype=np.float32)
+        offset[3] = shift
+        return noisy(base + offset, index, scale=0.01)
+
+    def test_talk_and_singing_of_same_speaker_stay_together(self) -> None:
+        segs = [
+            segment("talk_a1", 4.0, [noisy(SPEAKER_A, i) for i in range(3)]),
+            segment("talk_a2", 4.0, [noisy(SPEAKER_A, 5 + i) for i in range(3)]),
+            segment("sing_a1", 4.0, [self.shifted(20 + i) for i in range(3)]),
+            segment("talk_b1", 4.0, [noisy(SPEAKER_B, 40 + i) for i in range(3)]),
+        ]
+        result = sa.analyze_segment_embeddings(segs)
+        by_segment = {item["segment_id"]: item["speaker_id"] for item in result["assignments"]}
+        self.assertEqual(by_segment["sing_a1"], by_segment["talk_a1"])
+        self.assertNotEqual(by_segment["talk_b1"], by_segment["talk_a1"])
+        self.assertEqual(len(result["speakers"]), 2)
+
+    def test_short_only_speaker_is_not_confirmed_as_speaker(self) -> None:
+        # 1秒未満の区間しか持たない話者は話者として確定せず、レビュー候補へ回す。
+        segs = [
+            segment("long_a1", 4.0, [noisy(SPEAKER_A, i) for i in range(3)]),
+            segment("long_a2", 4.0, [noisy(SPEAKER_A, 5 + i) for i in range(3)]),
+            segment("short_b1", 0.6, [noisy(SPEAKER_B, 50)]),
+            segment("short_b2", 0.4, [noisy(SPEAKER_B, 51)]),
+        ]
+        result = sa.analyze_segment_embeddings(segs)
+        assigned = {item["segment_id"] for item in result["assignments"]}
+        self.assertEqual(assigned, {"long_a1", "long_a2"})
+        self.assertEqual(len(result["speakers"]), 1)
+        reasons = {r["segment_id"]: r["reasons"] for r in result["review_candidates"]}
+        self.assertEqual(reasons["short_b1"], ["low_information"])
+        self.assertEqual(reasons["short_b2"], ["low_information"])
+
+    def test_tied_score_is_review_not_assigned_in_full_pipeline(self) -> None:
+        # 2話者の中心に等距離な区間は、パイプライン全体でも確定せずtied_scoreのレビューになる。
+        segs = [
+            segment("a1", 4.0, [SPEAKER_A] * 3),
+            segment("a2", 4.0, [SPEAKER_A] * 3),
+            segment("b1", 4.0, [SPEAKER_B] * 3),
+            segment("b2", 4.0, [SPEAKER_B] * 3),
+            segment("tie", 4.0, [unit([1.0, 1.0, 0.0])] * 3),
+        ]
+        result = sa.analyze_segment_embeddings(segs)
+        self.assertNotIn("tie", {item["segment_id"] for item in result["assignments"]})
+        reasons = {r["segment_id"]: r["reasons"] for r in result["review_candidates"]}
+        self.assertEqual(reasons["tie"], ["tied_score"])
+
+    def test_assignments_keep_cluster_margin_and_score_kind(self) -> None:
+        # 割り当てはcos類似度の意味(score_kind)と未校正の状態を必ず持つ。確率とはみなさない。
+        segs = [
+            segment("a1", 4.0, [noisy(SPEAKER_A, i) for i in range(3)]),
+            segment("b1", 4.0, [noisy(SPEAKER_B, 40 + i) for i in range(3)]),
+        ]
+        result = sa.analyze_segment_embeddings(segs)
+        for item in result["assignments"]:
+            self.assertEqual(item["score_kind"], sa.SCORE_KIND)
+            self.assertEqual(item["calibration_status"], sa.CALIBRATION_STATUS)
+            self.assertIsNotNone(item["cluster_margin"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -310,6 +310,7 @@
 - 目的: #112〜#114 の UI を統合確認し、フォルダ入力から試聴までの操作を確認する(実装は持たない)。
 - 先行: #112、#113、#114。
 - 触るもの: なし(確認のみ)。追加変更は #112〜#114 に戻す。
+- 状況(未完了): 学習方式(自動/追加学習/最初から新規学習)の画面選択は既存の要求(mode)へそのまま渡ることを自動テストで確認した(`TrainingPlanPreviewTests`)。素材重みは #113、モデル検証は #114 の画面が担当する。フォルダ入力から試聴までの実UI操作の統合確認は、この環境(Linux)では未実施のため完了にしない。
 - 契約: 記載なし。
 - 完了条件: 実 UI の統合テストと手動確認で、環境・入力・結果を記録する。同一素材を事前仕分けせず歌唱・トーク両 job に振り分けられる。旧学習履歴と再作成が壊れず、未検証を完成と誤表示しない。
 - テスト: 自動の統合テストと手動確認(UI 自動化の有無は Issue に記載なし)。実素材での確認を含む。
@@ -328,9 +329,9 @@
 - 非目標: 実 GPU での学習完走(Issue 本文は「A29 へ分離」と記載)。
 - 解消(D-10): 実GPU完走の実体は #109・#110・#111(A30〜A32)。
 - 解消(#107 の実装): 追加の job は置かず、`build.yml` の既存 dotnet job で実行する。
-- 実装済み(#107 のトーク経路): `TrainingContractE2ETests` が、混在した合成素材(対象話者の発話・歌唱、別話者の発話)からジョブ作成、本番の `TalkTrainingPipeline`、重み一覧、worker要求、実行記録の照合、保存し直したジョブまでを通す。workerだけを代替にし、異常終了・非JSON応答・実行記録なし・別ジョブの記録・モード違い・等重み・別の重み一覧・成果物hash違いは理由つきの失敗、取消は取消、終了したジョブの再実行は拒否になることを確認する。代替workerの成功は初期重み未観測の `unverified` で、実モデルの生成を意味しない。CIは既存の `build.yml` の dotnet job で実行する(追加の job は置かない)。未実装: 歌唱経路の通し、未知 confidence・未校正 MFA・破損素材の通し(個別の単体テストはある)、Source/Manual override 更新後の再実行範囲の確認。
+- 実装済み(#107 のトーク経路): `TrainingContractE2ETests` が、混在した合成素材(対象話者の発話・歌唱、別話者の発話)からジョブ作成、本番の `TalkTrainingPipeline`、重み一覧、worker要求、実行記録の照合、保存し直したジョブまでを通す。workerだけを代替にし、異常終了・非JSON応答・worker側のエラー応答・実行記録なし・旧形式の実行記録・別ジョブの記録・モード違い・等重み・別の重み一覧・成果物hash違い・trainerの終了コード非0は理由つきの失敗、取消は取消、終了したジョブの再実行は拒否になることを確認する。代替workerの成功は初期重み未観測の `unverified` で、実モデルの生成を意味しない。CIは既存の `build.yml` の dotnet job で実行する(追加の job は置かない)。`TrainingOverrideRerunTests` が、素材の差し替え・話者の手動除外・歌詞の手動修正の各段で、特徴抽出の区間ごとの呼出回数と学習入力の指紋を記録し、再実行されるのは影響を受けた区間だけ、話者除外では特徴抽出が再実行されず指紋だけが変わり、変更なしでは何も再実行されないことを確認する。歌唱の通しは `TrainingContractE2ETests.SingingMixedMaterialFlowsFromJobToVerificationState` で確認する(`[Fact]` で実行し、通過する)。`SpeakerInventoryProvider.BuildAsync` は `F0Provider = TrainingF0Reader.Read` を渡し、実行時の音域数を実測F0から数える。以前は `F0Provider` が無く音域数が常に0になり、歌唱の基本方式が前提確認で選ばれなかった。破損素材の通し(完了内容): 計画時に壊れた音声が例外で止まらず、`MfaMeasurementValidator.IsAudioReadableAsync` で読めない区間として判定され、評価に `unreadable_audio`(excluded)として保存される。`TrainingContractE2ETests.BrokenAudioIsSavedAsUnreadableAudio` は、評価の保存から学習の成功まで通り、期待値は Succeeded で確定している(設計どおり読めない区間を excluded/unreadable_audio として除き、残りの eligible 区間で学習を続行する。docs/design/packets/training-a01-a19.md)。AutoCorrection 有効時も対応済み(完了): `PitchFeatureCompletionService.ApplyAsync` は、補完の前に `MfaMeasurementValidator.IsAudioReadableAsync` で音声を確かめ、読めない区間は例外にせず補完対象から外す(記録は既存の `CorrectionState.Rejected` と理由 `unreadable_audio`、補完結果は保存しない)。テスト: `PitchCompletionTests.BrokenAudioIsExcludedFromCompletionWithoutThrowing`(CPUのみ)。
 - 代替しているもの(#107): worker、GPU情報、初期重みファイルの棚卸し。棚卸し本体は `TalkCheckpointInventoryTests` が確認する。
-- `TrainingContractE2ETests` で未確認(#107): train_weight 変更による snapshot 変更と mode 違いによる fingerprint 変更(単体の `TrainingInputFingerprintTests`・`TrainingJobSettingsTests` にはあるが、通しではない)、未知 confidence、未校正 MFA、破損素材。
+- #107 で通しとして確認済み(`TrainingContractE2ETests`): train_weight 変更で素材のsnapshot・学習入力の指紋・学習器の重み一覧が変わること(`TrainWeightChangeChangesSnapshotAndTrainingInput`)、学習方式の違いで学習入力の指紋と契約の指紋が変わり素材のsnapshotは変わらないこと(`TrainingModeChangeChangesInputFingerprintButNotSnapshot`。from_scratch は固定版のトークが未対応のため停止理由を確認)、未知の信頼度・未校正 MFA が値なしの状態で評価に保存されること(`MaterialProblemsAreSavedAsUserVisibleState`)。破損素材は上記の完了内容(評価の保存まで)と未決定の期待値を参照。
 
 ### #108 A29 実GPUとクリーンWindows配布物で歌唱・トーク両モードをE2E検証する
 
@@ -414,6 +415,7 @@ artifacts/sbv2-venv/bin/python tools/dev/sbv2_cpu_completion_run.py \
 - 契約: 選択順は 生成目的(トーク/歌唱/両方)→ 目標声質・質感 → 任意の参考音声。発話教師量・歌唱教師量・声質参照量と、用途別の推奨工程、各段階の初期化方式を表示する。手動の初期化モード(自動/追加学習/最初から新規学習)は高度な設定に残す。選択 mode は job 作成時に保存し、再作成で保持する。
 - 完了条件: 目的と質感を維持し、Auto が何をどの素材から学習するか説明する。unsupported を無言で別方式に変換しない。
 - テスト: 自動(UI ロジック): `TrainingPlanUiStateTests`(歌唱のみ素材で「トーク+歌唱風」、発話のみで「歌唱+話し声風」、Both で別質感、再作成、未対応 GPU、checkpoint 欠損、入力値の保存)。手動: 画面表示の確認。
+- 実装状況: ジョブ作成前に、チェックした話者の現在の素材から素材量と推奨計画を表示します。任意の参考音声は同じ話者の手本として選べますが、既存のジョブ要求に保存先がないため、計画表示だけに出し、ジョブへの保存は未接続です(IPC契約は変更していません)。
 - 非目標: 素材 weight の表示(#113)、生成サンプル試聴(#114)、Mod の管理(#139)。
 - 解消(D-01): `auto` は段階的な候補計画で、各工程が自分の `resolved_training_mode` を持つ。
 - 一部解消(implementation-plan A33、§10): 依存ヘッダには #136・#137 を加えない。プリセット表示部分を #139 側に寄せるかは D-03(待ち)に従う。
@@ -500,3 +502,4 @@ artifacts/sbv2-venv/bin/python tools/dev/sbv2_cpu_completion_run.py \
   - 未決事項: 歌唱側の声質適応が追加参照を受け取れるかは `SingingTimbreAdaptationService` の入力契約の確認が必要。受け取れなければ当面トーク向けだけに実装し、歌唱は「未対応」と表示する(黙って無視しない)。実音声での効果は未確認。
 
 - 実装済み(A33 参考音声の取り込み・#112 の続き): `TrainingReferenceAudioService.Import` が、権利の確認が無ければ何も保存せず、wav・1件30秒以内・合計120秒以内・最大8件・同一内容の重複を検査して、通ったものだけ `training/references/<job-id>/` へ複製する(SHA-256・秒数を記録、断ったものは理由つき)。あわせて `WavDurationReader` がサンプルレートをバイトレートと取り違えて16bitモノラルの長さを2倍に出していた不具合を直した。UI での選択、ジョブ記録への反映、`timbre_references` への追加、歌唱側の対応、無音の検査は未実装。
+- 実装済み(A33 推奨計画の表示と登録簿の共有・#112 の続き): `TrainingPlanContext` が質感・トーク戦略・歌唱戦略・Provider の登録簿と Mod 読込を1か所で持ち、学習タブの質感選択・Preflight・Mod 管理画面が同じ登録簿を使う(Mod を有効にして画面を閉じると質感の選択肢が更新される)。`TrainingPlanPreview` が既存のトーク/歌唱プランナーの結果を日本語にし、素材量3軸・選んだ質感・初期化モード・候補の工程・不成立の理由・警告を示す(新しい判断は持たない)。学習タブの「推奨学習計画を表示」で、作成済みジョブごとに表示する。CPU の自動テスト(`TrainingPlanPreviewTests`)は、歌唱のみ素材のトーク、発話のみ素材の歌唱、質感による推奨の変化、未登録質感の説明、モードの受け渡しを確認した。未完了: ジョブ作成前の素材量表示、歌唱戦略への Mod 登録(Loader がトーク戦略登録簿だけを受ける)、参考音声の画面指定。画面の実機操作・Windows での確認は未実施。

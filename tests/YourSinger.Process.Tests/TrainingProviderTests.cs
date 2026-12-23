@@ -39,8 +39,9 @@ public sealed class TrainingProviderTests : IDisposable
             path = os.path.join(out, name); open(path, 'w', encoding='utf-8').write(text)
             return dict(path=name, sha256=hashlib.sha256(text.encode('utf-8')).hexdigest())
         def reply(result): print(json.dumps(dict(request_id=request['request_id'], status='ok', result=result)))
-        base = dict(protocol_version='1', operation_id=payload['operation_id'])
+        base = dict(protocol_version='1', operation_id=payload['operation_id'], job_id=payload['job_id'], plan_hash=payload['plan_hash'])
         if mode == 'hang': time.sleep(60)
+        elif mode == 'wrongjob': reply(dict(base, job_id='other-job', artifacts=[]))
         elif mode == 'malformed': print('not json')
         elif mode == 'protocol': reply(dict(base, protocol_version='2', artifacts=[]))
         elif mode == 'badhash':
@@ -77,6 +78,13 @@ public sealed class TrainingProviderTests : IDisposable
         ProviderVersion = entry.Provider.Version,
         ProviderHash = entry.Hash
     };
+
+    // {
+    //   責務: [Ctx: テスト用の既定の要求文脈(job_id・plan_hash・入力基準ディレクトリ)を作る]
+    //   引数: [inputs: 照合する入力artifact(省略可)]
+    //   戻り値: [context: 要求文脈]
+    // }
+    private PluginRequestContext Ctx(params PluginArtifact[] inputs) => new("job-1", "plan-1", _root, inputs);
 
     private (TrainingProviderRegistry Registry, TrainingProviderEntry Entry) Enabled(string name = "p")
     {
@@ -148,7 +156,7 @@ public sealed class TrainingProviderTests : IDisposable
     public async Task Execute_Succeeds_AndReturnsVerifiedArtifacts()
     {
         var (registry, entry) = Enabled();
-        var result = await Adapter(registry).ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job"), new { mode = "ok" }, TestProject.Token);
+        var result = await Adapter(registry).ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job"), new { mode = "ok" }, TestProject.Token);
         Assert.Equal("a.txt", Assert.Single(result.Artifacts).Path);
     }
 
@@ -159,13 +167,13 @@ public sealed class TrainingProviderTests : IDisposable
         var entry = registry.Register(MakeProvider("p")).Entry!;
         var adapter = Adapter(registry);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            adapter.ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
+            adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
         registry.Enable("acme.provider", "1.0.0", entry.Origin);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            adapter.ExecuteAsync(Ref(entry), "acme.other", Path.Combine(_root, "job"), new { }, TestProject.Token));
+            adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.other", Path.Combine(_root, "job"), new { }, TestProject.Token));
         File.AppendAllText(Path.Combine(entry.Root, "worker.py"), "\n# tampered\n");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            adapter.ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
+            adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job"), new { }, TestProject.Token));
     }
 
     [Theory]
@@ -174,11 +182,181 @@ public sealed class TrainingProviderTests : IDisposable
     [InlineData("badhash")]
     [InlineData("unexpected")]
     [InlineData("escape")]
+    [InlineData("wrongjob")]
     public async Task Execute_NeverTreatsBrokenResponsesAsSuccess(string mode)
     {
         var (registry, entry) = Enabled();
         await Assert.ThrowsAnyAsync<Exception>(() => Adapter(registry)
-            .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-" + mode), new { mode }, TestProject.Token));
+            .ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-" + mode), new { mode }, TestProject.Token));
+    }
+
+    [Fact]
+    public async Task InputArtifactHashMatch_RunsWithTheJobAndPlanIds()
+    {
+        var (registry, entry) = Enabled();
+        var input = Path.Combine(_root, "input-ok");
+        Directory.CreateDirectory(input);
+        File.WriteAllText(Path.Combine(input, "in.txt"), "data");
+        var context = new PluginRequestContext("job-1", "plan-1", input, [new PluginArtifact("in.txt", Sha("data"))]);
+        // 入力のsha256が一致し、応答の job_id・plan_hash も一致するので成功として受け入れる。
+        var result = await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", Path.Combine(_root, "job-input-ok"), new { mode = "ok" }, TestProject.Token);
+        Assert.Equal("a.txt", Assert.Single(result.Artifacts).Path);
+    }
+
+    [Fact]
+    public async Task InputArtifactHashMismatch_IsRefusedBeforeTheWorkerStarts()
+    {
+        var (registry, entry) = Enabled();
+        var input = Path.Combine(_root, "input-ng");
+        Directory.CreateDirectory(input);
+        File.WriteAllText(Path.Combine(input, "in.txt"), "data");
+        var context = new PluginRequestContext("job-1", "plan-1", input, [new PluginArtifact("in.txt", Sha("other"))]);
+        var jobDir = Path.Combine(_root, "job-input-ng");
+        // sha256 が一致しない入力は失敗(InvalidDataException)になり、Workerを起動しないので出力先も作られない。
+        await Assert.ThrowsAsync<InvalidDataException>(() => Adapter(registry).ExecuteAsync(
+            Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, TestProject.Token));
+        Assert.False(Directory.Exists(jobDir));
+    }
+
+    // {
+    //   責務: [InputHashMismatch_ThroughTrainingJobRunner_IsSavedAsFailed: TrainingJobRunner経由でProviderを呼び、入力sha256不一致が既存の Failed として保存されることを確認する]
+    //   処理: [1: 有効なProviderと不一致の入力artifactを用意する 2: 保存済みjobをTrainingJobRunnerで実行し、学習処理内でPluginWorkerAdapterを呼ぶ 3: Failedと理由の保存、Workerを起動せず出力先が作られないことを確認する]
+    //   補足: [偽workerは使わない(入力確認で起動前に失敗する)。CPUだけで動く]
+    // }
+    [Fact]
+    public async Task InputHashMismatch_ThroughTrainingJobRunner_IsSavedAsFailed()
+    {
+        var (registry, entry) = Enabled();
+        var input = Path.Combine(_root, "runner-input");
+        Directory.CreateDirectory(input);
+        File.WriteAllText(Path.Combine(input, "in.txt"), "data");
+        var context = new PluginRequestContext("job-1", "plan-1", input, [new PluginArtifact("in.txt", Sha("other"))]);
+        var jobDir = Path.Combine(_root, "runner-job");
+
+        using var project = new TestProject();
+        await project.SeedAsync(project.Segment("a", type: SegmentContentType.Singing));
+        var planner = project.Planner();
+        var batch = await planner.CreateBatchAsync(project.Workspace,
+            [new SpeakerTrainingSelection { SpeakerId = "spk_a", Target = TrainingTarget.Singing, AutoCorrectionEnabled = false }], TestProject.Token);
+        var jobId = Assert.Single(batch.Jobs).JobId;
+
+        var state = await new TrainingJobRunner(planner).RunAsync(project.Workspace, batch.BatchId, jobId, async token =>
+        {
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Failed, state);
+        var loaded = await project.Jobs.LoadBatchAsync(project.Workspace, batch.BatchId, TestProject.Token);
+        var job = Assert.Single(loaded!.Jobs);
+        Assert.Equal(TrainingJobState.Failed, job.State);
+        Assert.Contains("入力artifactのhashが一致しません", job.ErrorMessage);
+        Assert.False(Directory.Exists(jobDir));
+    }
+
+    // {
+    //   責務: [SaveJobWithPlan: 学習ジョブを作り、保存済みのPlanHashを持つ解決済み計画を書き込む]
+    //   引数: [project: テスト用プロジェクト, planHash: 保存するplan_hash(null は計画なしの旧データ)]
+    //   戻り値: [batchId・jobId: 対象ジョブ]
+    //   副作用: [ジョブのバッチを保存する]
+    // }
+    private static async Task<(string BatchId, string JobId)> SaveJobWithPlan(TestProject project, string? planHash)
+    {
+        await project.SeedAsync(project.Segment("a", type: SegmentContentType.Singing));
+        var batch = await project.Planner().CreateBatchAsync(project.Workspace,
+            [new SpeakerTrainingSelection { SpeakerId = "spk_a", Target = TrainingTarget.Singing, AutoCorrectionEnabled = false }], TestProject.Token);
+        var job = Assert.Single(batch.Jobs);
+        if (planHash is not null)
+        {
+            job.ResolvedPlan = new TrainingResolvedPlanRecord
+            {
+                ManifestHash = "m",
+                InventoryRevision = "r",
+                Executable = true,
+                ProviderId = "acme.provider",
+                PlanHash = planHash
+            };
+            await project.Jobs.SaveBatchAsync(project.Workspace, batch, TestProject.Token);
+        }
+        return (batch.BatchId, job.JobId);
+    }
+
+    // {
+    //   責務: [SavedPlanHash_IsPassedToTheRequest_AndTheWorkerEchoesIt: 保存済みPlanHashが実行経路の要求に入り、Workerの応答と一致して成功することを確認する]
+    //   処理: [1: 保存済みPlanHashのジョブを用意する 2: 実行経路で要求を作りAdapterで実行する 3: 成功と出力の保存を確認する]
+    // }
+    [Fact]
+    public async Task SavedPlanHash_IsPassedToTheRequest_AndTheWorkerEchoesIt()
+    {
+        var (registry, entry) = Enabled();
+        using var project = new TestProject();
+        var (batchId, jobId) = await SaveJobWithPlan(project, "plan-saved");
+        var jobDir = Path.Combine(_root, "wired-job");
+
+        var state = await new TrainingJobRunner(project.Planner()).RunAsync(project.Workspace, batchId, jobId, async token =>
+        {
+            var job = (await project.Jobs.LoadBatchAsync(project.Workspace, batchId, token))!.Jobs.Single();
+            var context = TrainingExecutionService.CreatePluginRequest(job, _root, []);
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Succeeded, state);
+        Assert.True(File.Exists(Path.Combine(jobDir, "a.txt")));
+    }
+
+    // {
+    //   責務: [SavedPlanHashMismatch_RefusesBeforeWorkerStarts: 要求のplan_hashが保存済みと違うとき、Workerを起動せずFailedとして保存されることを確認する]
+    //   処理: [1: 保存済みPlanHashのジョブを用意する 2: 要求のplan_hashだけ別の値にして実行する 3: Failed・理由の保存と出力先が作られないことを確認する]
+    // }
+    [Fact]
+    public async Task SavedPlanHashMismatch_RefusesBeforeWorkerStarts_AndIsSavedAsFailed()
+    {
+        var (registry, entry) = Enabled();
+        using var project = new TestProject();
+        var (batchId, jobId) = await SaveJobWithPlan(project, "plan-saved");
+        var jobDir = Path.Combine(_root, "mismatch-job");
+
+        var state = await new TrainingJobRunner(project.Planner()).RunAsync(project.Workspace, batchId, jobId, async token =>
+        {
+            var job = (await project.Jobs.LoadBatchAsync(project.Workspace, batchId, token))!.Jobs.Single();
+            var context = TrainingExecutionService.CreatePluginRequest(job, _root, []) with { PlanHash = "plan-other" };
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Failed, state);
+        var saved = Assert.Single((await project.Jobs.LoadBatchAsync(project.Workspace, batchId, TestProject.Token))!.Jobs);
+        Assert.Contains("保存済みの計画と一致しません", saved.ErrorMessage);
+        Assert.False(Directory.Exists(jobDir));
+    }
+
+    // {
+    //   責務: [LegacyJobWithoutPlanHash_KeepsTheExistingBehavior: 旧データ(PlanHashなし)は要求のplan_hashが空のままになり、従来どおりWorkerを起動せず拒否されることを確認する]
+    //   処理: [1: 計画なしのジョブを用意する 2: 実行経路で要求を作る 3: 要求が空の照合値を持ち、Workerを起動せずFailedになることを確認する]
+    // }
+    [Fact]
+    public async Task LegacyJobWithoutPlanHash_KeepsTheExistingBehavior()
+    {
+        var (registry, entry) = Enabled();
+        using var project = new TestProject();
+        var (batchId, jobId) = await SaveJobWithPlan(project, null);
+        var jobDir = Path.Combine(_root, "legacy-job");
+
+        var state = await new TrainingJobRunner(project.Planner()).RunAsync(project.Workspace, batchId, jobId, async token =>
+        {
+            var job = (await project.Jobs.LoadBatchAsync(project.Workspace, batchId, token))!.Jobs.Single();
+            var context = TrainingExecutionService.CreatePluginRequest(job, _root, []);
+            Assert.Equal(string.Empty, context.PlanHash);
+            Assert.Null(context.StoredPlanHash);
+            await Adapter(registry).ExecuteAsync(Ref(entry), context, "acme.train", jobDir, new { mode = "ok" }, token);
+            return "log";
+        }, TestProject.Token);
+
+        Assert.Equal(TrainingJobState.Failed, state);
+        var saved = Assert.Single((await project.Jobs.LoadBatchAsync(project.Workspace, batchId, TestProject.Token))!.Jobs);
+        Assert.Contains("plan_hashがありません", saved.ErrorMessage);
+        Assert.False(Directory.Exists(jobDir));
     }
 
     [Fact]
@@ -187,7 +365,7 @@ public sealed class TrainingProviderTests : IDisposable
         var (registry, entry) = Enabled();
         var started = DateTime.UtcNow;
         await Assert.ThrowsAsync<TimeoutException>(() => Adapter(registry, 2)
-            .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-hang"), new { mode = "hang" }, TestProject.Token));
+            .ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-hang"), new { mode = "hang" }, TestProject.Token));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30));
     }
 
@@ -203,8 +381,8 @@ public sealed class TrainingProviderTests : IDisposable
 
         // 異常終了は成功扱いにせず、登録と有効化の状態も変えない。
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(crashing), "acme.train", Path.Combine(_root, "job-crash"), new { mode = "crash" }, TestProject.Token));
-        var ok = await adapter.ExecuteAsync(Ref(healthy), "acme.train", Path.Combine(_root, "job-healthy"), new { mode = "ok" }, TestProject.Token);
+            Ref(crashing), Ctx(), "acme.train", Path.Combine(_root, "job-crash"), new { mode = "crash" }, TestProject.Token));
+        var ok = await adapter.ExecuteAsync(Ref(healthy), Ctx(), "acme.train", Path.Combine(_root, "job-healthy"), new { mode = "ok" }, TestProject.Token);
         Assert.Single(ok.Artifacts);
         Assert.Equal(2, registry.Entries.Count(x => x.Enabled));
     }
@@ -218,7 +396,7 @@ public sealed class TrainingProviderTests : IDisposable
         var started = DateTime.UtcNow;
         // 呼出し元の取消は、タイムアウト(TimeoutException)ではなく取消として返す。
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Adapter(registry, 20)
-            .ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-cancel"), new { mode = "hang" }, cancel.Token));
+            .ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-cancel"), new { mode = "hang" }, cancel.Token));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(30));
     }
 
@@ -227,10 +405,10 @@ public sealed class TrainingProviderTests : IDisposable
     {
         var (registry, entry) = Enabled("disable");
         var adapter = Adapter(registry);
-        await adapter.ExecuteAsync(Ref(entry), "acme.train", Path.Combine(_root, "job-disable-1"), new { mode = "ok" }, TestProject.Token);
+        await adapter.ExecuteAsync(Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-disable-1"), new { mode = "ok" }, TestProject.Token);
         registry.Disable("acme.provider", "1.0.0");
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(entry), "acme.train", Path.Combine(_root, "job-disable-2"), new { mode = "ok" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-disable-2"), new { mode = "ok" }, TestProject.Token));
     }
 
     [Fact]
@@ -250,13 +428,13 @@ public sealed class TrainingProviderTests : IDisposable
         // 資源の欠損は、資源なしで続行せず実行を拒否する。
         File.Delete(Path.Combine(resourceDir, "model.bin"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(withResource), "acme.train", Path.Combine(_root, "job-res"), new { mode = "ok" }, TestProject.Token));
+            Ref(withResource), Ctx(), "acme.train", Path.Combine(_root, "job-res"), new { mode = "ok" }, TestProject.Token));
 
         // 実行ファイルの欠損も同様に拒否する。
         registry.Enable("acme.second", "1.0.0", withoutWorker.Origin);
         File.Delete(Path.Combine(entryDir, "worker.py"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.ExecuteAsync(
-            Ref(withoutWorker), "acme.train", Path.Combine(_root, "job-entry"), new { mode = "ok" }, TestProject.Token));
+            Ref(withoutWorker), Ctx(), "acme.train", Path.Combine(_root, "job-entry"), new { mode = "ok" }, TestProject.Token));
     }
 
     [Fact]
@@ -269,13 +447,13 @@ public sealed class TrainingProviderTests : IDisposable
         var adapter = Adapter(registry);
 
         // 宣言された probe は、書込みなしの空の応答として受け入れる。
-        var probe = await adapter.InvokeAsync(Ref(entry), "acme.train", "probe", Path.Combine(_root, "job-probe"), new { mode = "empty" }, TestProject.Token);
+        var probe = await adapter.InvokeAsync(Ref(entry), Ctx(), "acme.train", "probe", Path.Combine(_root, "job-probe"), new { mode = "empty" }, TestProject.Token);
         Assert.Empty(probe.Artifacts);
         // 宣言していない段階は、Workerを起動せずに拒否する。
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.InvokeAsync(
-            Ref(entry), "acme.train", "execute", Path.Combine(_root, "job-exec"), new { mode = "empty" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", "execute", Path.Combine(_root, "job-exec"), new { mode = "empty" }, TestProject.Token));
         await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.InvokeAsync(
-            Ref(entry), "acme.train", "train_forever", Path.Combine(_root, "job-x"), new { mode = "empty" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", "train_forever", Path.Combine(_root, "job-x"), new { mode = "empty" }, TestProject.Token));
     }
 
     [Fact]
@@ -286,7 +464,7 @@ public sealed class TrainingProviderTests : IDisposable
         registry.Enable("acme.provider", "1.0.0", entry.Origin);
         // 書込みを宣言していないProviderが出力を返しても、成功として受け入れない。
         await Assert.ThrowsAsync<InvalidDataException>(() => Adapter(registry).ExecuteAsync(
-            Ref(entry), "acme.train", Path.Combine(_root, "job-readonly"), new { mode = "ok" }, TestProject.Token));
+            Ref(entry), Ctx(), "acme.train", Path.Combine(_root, "job-readonly"), new { mode = "ok" }, TestProject.Token));
     }
 
     [Fact]
@@ -349,5 +527,21 @@ public sealed class TrainingProviderTests : IDisposable
         File.WriteAllText(entry.EntryPath, "# 改変されたworker");
         var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireProviderIntact(job, registry));
         Assert.Contains("登録後に変更", error.Message);
+    }
+
+    // {
+    //   責務: [UnregisteredProviderPlan_IsRefusedBeforeAnyStart: 登録簿にないProviderを使う計画が、Workerを起動する前に拒否されることを確認する(D-35)]
+    //   処理: [1: 空の登録簿に対し、Providerを使う計画の照合を行う 2: 例外になり、Providerが登録されていないことが理由に含まれることを確認する]
+    //   補足: [Preflight は計画を作り直すため、実行直前の照合(RequireProviderIntact)で判定する。偽workerは使わない]
+    // }
+    [Fact]
+    public void UnregisteredProviderPlan_IsRefusedBeforeAnyStart()
+    {
+        var source = new TrainingProviderRegistry();
+        var entry = source.Register(MakeProvider("gate-unregistered")).Entry!;
+        var job = PlanJob(entry);
+        var empty = new TrainingProviderRegistry();
+        var error = Assert.Throws<InvalidOperationException>(() => TrainingPreflightService.RequireProviderIntact(job, empty));
+        Assert.Contains("登録されていない", error.Message);
     }
 }

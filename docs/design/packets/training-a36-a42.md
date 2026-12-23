@@ -141,11 +141,13 @@ Issue 本文と設計正本の食い違いは「要決定」に記録します�
 - 完了条件: 第三者が `YourSinger.exe` を再ビルドせず、自前の学習 stage を manifest/worker から追加できる。worker が落ちても他の Mod や既存 Trainer を壊さない。未知の権限・未対応 API・資源欠損を黙ってスキップして成功扱いしない。旧 Job は元の provider hash が無ければ再現不可と表示する(閲覧は可)。
 - テスト: 自動(クラス名は Issue になし): fake worker の IPC、protocol mismatch、malformed JSON、worker timeout、unexpected file、checksum mismatch、明示有効化/無効化、旧 Job 再現不可。キャンセル・子プロセス回収は #102 の共通実装に対するテストを使う。実 Python worker の実行は #138 の範囲外。
 - 非目標: プラグインマーケットプレイス、配布アップデータ、OS の完全な sandbox。
-- 実装済み(#138): `TrainingProviderValidator`(provider.json/resources.json の検証。未知の項目・権限・protocol版、絶対パスや `..` を拒否)、`TrainingProviderRegistry`(entry・ライセンス・資源hashを実ファイルで検証して登録し、無効状態で保持。出所を提示した明示的な有効化のみ起動可。旧ジョブは (id, version, hash) で参照し、内容変化・削除では再現不可として失敗)、`PluginWorkerAdapter`(宣言済み operation だけを既存 `MlWorkerClient` の request 形式で実行。応答の protocol/operation、出力ファイルの hash、未宣言ファイル、権限、タイムアウトを検証)。テスト: `TrainingProviderTests`(偽 worker)。暫定の解決: 既存の request 形式を再利用し command に operation_id を入れる / resources.json は `{"files":[{path,sha256}]}` / 応答は `protocol_version`・`operation_id`・`artifacts[{path,sha256}]` / タイムアウトは Adapter の引数(値は未決)。OS の sandbox は提供せず保証しない。今回の追加(#138 の続き): operation ごとに `verbs`(`probe`/`plan`/`execute`/`verify`、省略時は `execute`)を宣言でき、宣言の無い段階は Worker へ送らない(未対応の段階は登録時に拒否)。Worker 起動前に版・有効化・operation・段階・内容の不変を確認し、実行直前の資源・実行ファイルの欠損は改変と同じく実行を拒否する。Worker の異常終了・呼出し元の取消・書込み権限のない出力は、成功として扱わないことをテストで確認した。未実装: 戦略登録簿の operation への接続(provider.json に入力 role・出力型が無い)、UI(#139)、probe の結果(能力情報)の保持と表示。未実施: 実 Python worker・実モデル・Windows での実行、入力 artifact の sha256 照合、request への `job_id`・`plan_hash` の付与。
+- 実装済み(#138): `TrainingProviderValidator`(provider.json/resources.json の検証。未知の項目・権限・protocol版、絶対パスや `..` を拒否)、`TrainingProviderRegistry`(entry・ライセンス・資源hashを実ファイルで検証して登録し、無効状態で保持。出所を提示した明示的な有効化のみ起動可。旧ジョブは (id, version, hash) で参照し、内容変化・削除では再現不可として失敗)、`PluginWorkerAdapter`(宣言済み operation だけを既存 `MlWorkerClient` の request 形式で実行。応答の protocol/operation、出力ファイルの hash、未宣言ファイル、権限、タイムアウトを検証)。テスト: `TrainingProviderTests`(偽 worker)。暫定の解決: 既存の request 形式を再利用し command に operation_id を入れる / resources.json は `{"files":[{path,sha256}]}` / 応答は `protocol_version`・`operation_id`・`artifacts[{path,sha256}]` / タイムアウトは Adapter の引数(値は未決)。 今回の追加(#138 残件): 入力artifactのsha256を実行前に照合し、不一致はWorkerを起動せず `InvalidDataException` にする（呼び出し側の `TrainingJobRunner` が既存の Failed として保存する経路）。要求の `job_id`・`plan_hash` と応答の一致を必須にした。テスト: 一致で成功、不一致で起動前に失敗、応答の job_id 不一致で失敗。OS の sandbox は提供せず保証しない。今回の追加(#138 の続き): operation ごとに `verbs`(`probe`/`plan`/`execute`/`verify`、省略時は `execute`)を宣言でき、宣言の無い段階は Worker へ送らない(未対応の段階は登録時に拒否)。Worker 起動前に版・有効化・operation・段階・内容の不変を確認し、実行直前の資源・実行ファイルの欠損は改変と同じく実行を拒否する。Worker の異常終了・呼出し元の取消・書込み権限のない出力は、成功として扱わないことをテストで確認した。未実装: 戦略登録簿の operation への接続(provider.json に入力 role・出力型が無い)、UI(#139)、probe の結果(能力情報)の保持と表示。未実施: 実 Python worker・実モデル・Windows での実行。今回の追加(#138 の接続): `TrainingJobRunner` の学習処理から `PluginWorkerAdapter.ExecuteAsync` を呼び、入力 sha256 不一致が既存の Failed として保存され、出力先が作られないことを `TrainingProviderTests.InputHashMismatch_ThroughTrainingJobRunner_IsSavedAsFailed` で確認した(CPU のみ、偽 worker なし)。Provider 選択の本番経路への接続は未実施。理由は未決・未実装のため: plan_hash の算出元、入力 artifact 一覧の出所、戦略から Provider operation への対応(`TrainingExecutionService` は登録簿が無い Provider 計画を拒否し、App は登録簿を渡していない)。
 - 要決定: Issue の「supported operations」と schema の `operations` の対応。schema の `operations` は `operation_id`+`version` で、`probe`/`plan`/`execute`/`verify` の宣言項目は provider.json に存在しない。実装済みの verb を `probe` 応答で受けるのか、manifest に項目を足すのか。
 - 要決定: Issue の「schema/protocol/API version」。schema には `schema_version` と `protocol_version` はあるが、「API version」に当たる項目が無い。
 - 要決定: `resources.json` の形式(hash・ライセンスの項目)。設計正本は用途のみで schema が無い。
-- 要決定: 既存の `MlWorkerClient` の request 形式(`request_id`/`command`/`payload`、1 起動 1 リクエスト)と、Provider 用 JSON Lines(`protocol_version`/`operation`/`provider_id`)の関係。`PluginWorkerAdapter` が既存形式を再利用するか、別実装か。→ 暫定(#138): 既存形式を再利用する。`command` に段階名(`probe`/`plan`/`execute`/`verify`)、`payload` に `operation_id` と版・権限・出力先を入れる。`job_id`・`plan_hash` の付与は未実施。
+- 要決定: 既存の `MlWorkerClient` の request 形式(`request_id`/`command`/`payload`、1 起動 1 リクエスト)と、Provider 用 JSON Lines(`protocol_version`/`operation`/`provider_id`)の関係。`PluginWorkerAdapter` が既存形式を再利用するか、別実装か。→ 暫定(#138): 既存形式を再利用する。`command` に段階名(`probe`/`plan`/`execute`/`verify`)、`payload` に `operation_id` と版・権限・出力先を入れる。`job_id`・`plan_hash` を payload に付与し、応答の一致を照合する（学習契約 §6）。`plan_hash` の算出方法と保存先は未決。
+- 要決定: `plan_hash` の算出元（canonical JSON の範囲）と、呼び出し元の保存。現状の `PluginWorkerAdapter` は受け取った値を送って照合するだけで、算出・永続化の呼び出しは無い。
+- 要決定: 学習契約 §6 の応答例には `job_id`・`plan_hash` が無い。実装は照合のため両方を必須にした。応答例へ追加するかを決める。
 - 要決定: 出力サイズ上限、タイムアウト値、猶予時間(D-13 は #102 が持つが、値は決まっていない。D-00 に従い設定と version で持つ)。
 
 ### #139 A42 学習 Mod の配置・再読み込み・有効化と日本語状態表示を実装する
@@ -157,6 +159,7 @@ Issue 本文と設計正本の食い違いは「要決定」に記録します�
 - 完了条件: 宣言 Mod を追加すると、本体の再ビルドなしで preset・戦略が現れる。本体/Mod が未対応の質感・戦略は利用可能に見えない。同じ入力でも選択 preset に応じて推奨計画が変わり、実生成結果の検証へ進める。
 - テスト: 自動(UI ロジック/Registry):日本語表示、再読み込み、zip 解凍パスの安全性、Mod ID 衝突、コード付き Mod の確認、無効化、既存 Job 履歴。手動: 画面表示(Mod 画面の自動 UI テストの有無は Issue になし)。
 - 非目標: 学習モード選択(#112)、モデル推論による生成、独自 worker の計算実装。
+- 実装済み(#139): `TrainingModPackLoader`(配置 `%LOCALAPPDATA%/YourSinger/mods/<pack-id>/` を読む。宣言型は既定で有効、コード付きは既定で無効。既存の登録簿へ登録し、コード付きの有効化は出所の確認済みの値でだけ行う。同じ ID・version の別 Mod は後から読んだ側を不正にする)、`TrainingModStatusLabels`(利用可能・一部対応・不足・非対応・不正・無効の日本語表示)、`ModManagementWindow`(メイン画面の「学習Modの管理」から開く)。テスト: `TrainingModPackLoaderTests`。未実装・未接続: 学習計画画面(#112)の推奨計画への接続、zip の取込、有効化の選択の永続化、提供元・署名の表示。実機の画面操作と Windows での配置確認は未実施。
 - 要決定: Mod の配置先。設計正本は `%LOCALAPPDATA%/YourSinger/mods/<pack-id>/`(protocol §7、strategy-plugin-api.md §2)、Issue は `mods/strategies/`。階層(pack ごとのフォルダか、種別ごとか)も食い違う。
 - 要決定: zip 解凍の入口。zip 取込を #139 が実装するのか、手動配置のみか(Issue のテストに「zip 解凍パス安全性」)。既存のパス安全性ヘルパーは `ProjectWorkspace`(相対パス解決)など。Mod 用に流用するか新設するか。
 - 要決定: 「提供元/署名状態」の表示(protocol §7 は表示を求めるが、署名の検証手段は設計正本に無い)。
@@ -192,7 +195,7 @@ Issue 本文と設計正本の食い違いは「要決定」に記録します�
 - #138 A41: `resources.json` の形式。
 - #138 A41: 既存 `MlWorkerClient` の request 形式と Provider 用 JSON Lines の関係。
 - #138 A41: 出力サイズ上限・タイムアウト・猶予時間(D-00、D-13)。
-- #139 A42: Mod の配置先と階層。
-- #139 A42: zip 取込の有無とパス安全性の実装。
-- #139 A42: 「提供元/署名状態」の表示手段。
+- #139 A42: Mod の配置先と階層。→ 暫定(#139): 設計正本(protocol §7)に従い `%LOCALAPPDATA%/YourSinger/mods/<pack-id>/` を1段の pack フォルダとする。フォルダ名は publisher.name 形式に限る。
+- #139 A42: zip 取込の有無とパス安全性の実装。→ 暫定(#139): zip の取込は実装しない(手動配置のみ)。フォルダ名の形式検査で区切り文字や `..` を拒否する。
+- #139 A42: 「提供元/署名状態」の表示手段。→ 暫定(#139): 署名の検証手段が設計に無いため表示しない。出所はフォルダの絶対パスで示す。
 - #139 A42: #112 との境界(D-03)。

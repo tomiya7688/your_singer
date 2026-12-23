@@ -77,6 +77,15 @@ public sealed class TexturePresetRegistry
         }
     }
 
+    // {
+    //   責務: [RemoveMod: Modから登録した質感プリセットを登録簿から外す(組み込みは対象外)]
+    //   引数: [presetId: 外すID, version: 外す版]
+    //   戻り値: [1件以上外したら true]
+    //   補足: [保存済みJobは質感の hash を持つため、外しても旧Jobの記録は残る]
+    // }
+    public bool RemoveMod(string presetId, string version) =>
+        _entries.RemoveAll(x => x.Source == TexturePresetSource.Mod && x.Preset.PresetId == presetId && x.Preset.Version == version) > 0;
+
     public TexturePresetEntry? Find(string presetId, string? version = null)
     {
         var candidates = _entries.Where(x => x.Preset.PresetId == presetId && (version is null || x.Preset.Version == version));
@@ -97,7 +106,8 @@ public sealed class TexturePresetRegistry
             throw new ArgumentException($"{entry.Preset.DisplayNameJa} は {target} に対応していません。");
         return (new TrainingTextureRequest
         {
-            Preset = entry.Preset.PresetId, PresetVersion = entry.Preset.Version,
+            Preset = entry.Preset.PresetId,
+            PresetVersion = entry.Preset.Version,
             ReferenceSegmentIds = [.. referenceSegmentIds ?? []]
         }, entry);
     }

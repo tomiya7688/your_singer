@@ -58,7 +58,7 @@ public static class DiffSingerConfigRecipeCompiler
             {
                 "builtin.expressive_complex" or "builtin.characterized" => KnownKeys,
                 "builtin.soft_breathy" => ["use_breathiness_embed"],
-                "builtin.powerful" => ["use_tension_embed"],
+                "builtin.powerful" => ["use_voicing_embed", "use_tension_embed"],
                 _ => (IReadOnlyList<string>)[]
             };
             foreach (var key in expressive) overrides[key] = true;
@@ -105,6 +105,21 @@ public static class DiffSingerConfigRecipeCompiler
     public static string ToYaml(IReadOnlyDictionary<string, bool> overrides) =>
         string.Concat(overrides.OrderBy(x => x.Key, StringComparer.Ordinal)
             .Select(x => $"{x.Key}: {(x.Value ? "true" : "false")}\n"));
+
+    // {
+    //   "責務": {"ToOverlayYaml": "作成済み(Ready)のRecipeの設定差分を、Trainerへ渡すoverlay YAMLにする。作れないRecipeは渡さない"},
+    //   "引数": {"recipe": "Compile の戻り値"},
+    //   "戻り値": {"yaml": "ToYaml と同じ内容(キー昇順・末尾改行つき)"},
+    //   "エラー": {"InvalidOperationException": "BlockingReasons が残っている(教師不足・未登録質感)場合"},
+    //   "補足": ["未決: 教師の種類を検査しない(availableTeachers が null)呼出しの true キーをそのまま出すかは、設計で決まるまで変えない"]
+    // }
+    public static string ToOverlayYaml(DiffSingerConfigRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        if (!recipe.Ready)
+            throw new InvalidOperationException($"設定を作れないRecipeはoverlayにできません: {string.Join(" ", recipe.BlockingReasons)}");
+        return ToYaml(recipe.Overrides);
+    }
 
     private static DiffSingerConfigRecipe Blocked(string reason) =>
         new(new Dictionary<string, bool>(), "", [reason]);

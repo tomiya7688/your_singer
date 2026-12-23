@@ -129,7 +129,7 @@
 - 完了条件: 同一素材に異なる2手法の候補が生成される。checkpoint の license・版・hash が再現可能で、エラー時に元音を消さない。ユーザーにモデルPython導入を要求しない。空の分離結果を成功扱いしない。
 - テスト: 自動=fake adapter契約、資源不在、GPU不足、時刻合わせ、声の欠落。実GPU=固定実モデルの preflight。
 - 非目標: 最良候補の選択、学習品質比較(Q04/Q11)。
-- 根拠なし: [candidate-audio-routing.md §3](../v1-quality/candidate-audio-routing.md) は手順(原音診断 → 音楽・他話者の混入区間で分離/抑制候補を比較 → 曖昧なら第2系統を追加)を定めるが、担当Issueは書いていない。
+- 根拠なし: [candidate-audio-routing.md §3](../v1-quality/candidate-audio-routing.md) は手順(原音診断 → 音楽・他話者の混入区間で分離/抑制候補を比較 → 曖昧なら第2系統を追加)を定めるが、担当Issueは書いていない。暫定: [D-37](../decisions.md) 利用者が環境変数で選ぶ。
 
 ### #121 Q04 目的別の音声候補品質判定と選択理由を実装する
 
@@ -174,7 +174,7 @@
 - 完了条件: 違う話者の混入率が baseline より悪化しない。同時発話を単一話者の純教師データと確定しない。手動の話者統合・除外が再クラスタで消えない。
 - テスト: 自動=二人overlap、長/短話者、talk/singing、別録音、旧schema、同点score。実素材=Q00の話者正解で talk/singing 差と別録音照合を評価。
 - 非目標: UI話者選択(既存動線を使う)。
-- 根拠なし: [speaker-content-transcript.md §1](../v1-quality/speaker-content-transcript.md) は重複窓での複数embeddingとoverlap区間の扱いを定めるが、窓長・手法は無い(最短区間などの要件は backend 定義とされる)。
+- 根拠なし: [speaker-content-transcript.md §1](../v1-quality/speaker-content-transcript.md) は重複窓での複数embeddingとoverlap区間の扱いを定めるが、窓長・手法は無い(最短区間などの要件は backend 定義とされる)。暫定: [D-33](../decisions.md) #311 の実装値を使う。
 - 一部解消: 第2encoder は「利用可能なら」の扱いで([speaker-content-transcript.md §1](../v1-quality/speaker-content-transcript.md) の4)、Gate B の必須(分離2系統・F0 2方式・複数認識候補)に含まれない。導入する場合は D-21 のゲート(ライセンス・再配布条件・VRAM・資源hash)を通す。本Issueで導入するかは正本に無い(根拠なし)。
 
 ### #123 Q06 歌唱/会話の区間内混在を検出し多特徴で分類候補を照合する
@@ -300,7 +300,12 @@
 - 実装: `confidence_contract.py` を追加した。`ConfidenceValue`（raw_score・score_kind・calibration_status・model_revision・calibration_dataset_id・calibration_domain）の組合せ検証、旧記録の読込（欠落は `legacy_unknown`、未知の値は `invalid`、D-20の対応表）、同一score_kindのみの比較、UI表示文（未校正を正解率と呼ばない）、重みのQへ渡す値（未校正0はNone、測定済0は0.0）、領域違いでの未校正化（domain shift）、学習ジョブの指紋、Brier・ECE・層別ECE（最低件数未満は `insufficient_labels`）を定めた。
 - 候補判定への引渡し（追加）: `to_selection_candidate` で指標ごとの信頼度を候補判定（`candidate_selection.py`）の入力へ変換し、`measured_metric_names` で校正済みの指標名を集める。測定済みの値だけ生スコアを入れ、未校正・未計測は `None` にする（未校正0を声の消失として機械除外しない）。
 - score_kind の異種比較禁止（追加）: 同じ指標の `score_kind` が有効な候補の間で違えば、値を比べず全候補を `invalid:score_kind_mismatch:<指標名>` で除外し、判定は `unknown`・理由 `score_kind_mismatch` とする。`score_kinds` を持たない既存の入力は従来どおり判定する。
-- 未完了: `src/data/YourSinger.Data/models/` のC#側の型と保存、`TrainingAssessment` への接続、学習weightの数式変更（#83の別policy）は未実施。依存の #122・#124 が未統合のため、実データのscore_kindの配線は行っていない。ECEの最低件数・bin数は根拠が無いため呼出元の引数とし、既定値を置いていない（D-00）。
+- C#側の実装（追加）: `src/data/YourSinger.Data/models/ConfidenceValueRecord.cs` に `ConfidenceValue` を追加した。Python契約と同じ組合せ規則（未計測は値を持たない、測定済は校正データIDが必要、語彙外の状態は拒否）、旧形式の読込（状態欠落は `legacy_unknown`、score_kind欠落は `unknown`）、同じ score_kind の値だけの比較（異なる種類は `ArgumentException`）、未校正の値を重みの品質入力にしない（測定済0は0.0として残る）、領域違いでの未校正化、画面の表示文を持つ。`TrainingMeasurement` に `score_kind`・`model_revision`・`calibration_dataset_id`・`calibration_domain` を任意で追加した（nullは書き出さないため、旧JSONと同じ形で保存され、旧JSONも読める）。UVD区間に `AsrScoreKind`・`AlignmentScoreKind` を任意で追加した（記録が無ければ `unknown`）。
+- 再学習fingerprint: `TrainingInputFingerprint.Version` を `training-input-v2` に上げ、品質指標の score_kind・モデル版・校正データID・領域を指紋に含めた。既存の学習入力の指紋は変わるため、古い学習結果は再利用されない。
+- 表示（追加）: `TrainingAssessmentPresenter` は測定済の0〜1値を「%」（正解率に見える）で出していたため、「スコア 0.20」の形に変えた。
+- テスト: `dotnet test tests/YourSinger.Process.Tests` で 878件合格・失敗0（変更前は863件合格）。追加の `ConfidenceValueTests` 15件は、異種比較の拒否・未計測・測定済0・未校正0・校正なしの測定済拒否・領域違い・旧JSON・由来欄の書出し条件を確認する。指紋とビルダーの接続は `TrainingInputFingerprintTests` で確認する。
+- 未完了: (1) 校正データIDを区間へ配線する作業。現在のUVD区間は校正情報を持たないため、C#の `measured`（実測）は Python契約の「校正済」を意味しない。既存の重み計算を変えないため、ビルダーは `ConfidenceValue.Create` を通していない。(2) ECE・Brier の C# 側の計算。(3) 学習weightの数式変更（#83の別policy）。依存の #122・#124 が未統合のため、実データの score_kind の配線は行っていない。ECEの最低件数・bin数は根拠が無いため呼出元の引数とし、既定値を置いていない（D-00）。
+- 未検証: ECE・Brier の実測は非公開のラベル付き素材が必要なため未実施（未計測と表示）。
 - 未検証: 実モデル・実ラベル付き素材での校正誤差は未実施（未計測と表示）。
 
 ### #128 Q11 複数モデル協調の精度改善を実素材・最終音声まで比較検証する

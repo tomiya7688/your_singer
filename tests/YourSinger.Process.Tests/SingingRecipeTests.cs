@@ -167,6 +167,44 @@ public sealed class SingingRecipeTests
         Assert.Equal(classic.ConfigHash, DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic")).ConfigHash);
     }
 
+    // {
+    //   "責務": {"Powerful_EnablesVoicingAndTensionEmbedsOnly": "builtin.powerful の設定差分が設計どおり Voicing/Tension だけを有効にすることを確かめる"},
+    //   "補足": ["設計: docs/design/v1-training/diffsinger-preset-realization.md の D-D (powerful は Voicing/Tension の条件付け)"]
+    // }
+    [Fact]
+    public void Powerful_EnablesVoicingAndTensionEmbedsOnly()
+    {
+        var result = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.powerful"));
+        Assert.True(result.Overrides["use_voicing_embed"]);
+        Assert.True(result.Overrides["use_tension_embed"]);
+        Assert.False(result.Overrides["use_breathiness_embed"]);
+        Assert.False(result.Overrides["use_energy_embed"]);
+    }
+
+    // {
+    //   "責務": {"PowerfulOverlayYaml_SetsOfficialKeysFromRecipe": "builtin.powerful のRecipeから出したoverlay YAMLに、その overrides の公式キーが設定されていることを確かめる"},
+    //   "補足": ["CPUのみ。Trainerは起動しない", "教師検査なし(availableTeachers が null)で作る"]
+    // }
+    [Fact]
+    public void PowerfulOverlayYaml_SetsOfficialKeysFromRecipe()
+    {
+        var recipe = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.powerful"));
+        var yaml = DiffSingerConfigRecipeCompiler.ToOverlayYaml(recipe);
+        Assert.Contains("use_voicing_embed: true\n", yaml);
+        Assert.Contains("use_tension_embed: true\n", yaml);
+        Assert.Contains("use_breathiness_embed: false\n", yaml);
+        Assert.Contains("use_energy_embed: false\n", yaml);
+    }
+
+    [Fact]
+    public void BlockedRecipe_DoesNotProduceOverlayYaml()
+    {
+        var teachers = new HashSet<string>(["energy", "tension", "voicing"]);
+        var recipe = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.expressive_complex"), teachers);
+        Assert.False(recipe.Ready);
+        Assert.Throws<InvalidOperationException>(() => DiffSingerConfigRecipeCompiler.ToOverlayYaml(recipe));
+    }
+
     [Fact]
     public void MissingBreathinessTeacher_BlocksExpressive()
     {
@@ -199,5 +237,60 @@ public sealed class SingingRecipeTests
         Assert.Equal(classic, natural);
         var expressive = Recipes("builtin.expressive_complex", WithEncoderAndExpression).First().Stages[0].OptionsHash;
         Assert.NotEqual(natural, expressive);
+    }
+
+    // {
+    //   "責務": {"RepositoryFile": "リポジトリ直下の相対パスを、実行ファイルの場所から上へたどって解決する"},
+    //   "引数": {"relative": "リポジトリ直下からの相対パス"},
+    //   "戻り値": {"path": "見つかったファイルの絶対パス。無ければ FileNotFoundException"}
+    // }
+    private static string RepositoryFile(string relative)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, relative)))
+            directory = directory.Parent;
+        return Path.Combine(directory?.FullName ?? throw new FileNotFoundException(relative), relative);
+    }
+
+    // {
+    //   "責務": {"OfficialEmbedDefaults": "固定版 acoustic.yaml の表現埋込キーの既定値を、リポジトリ内の原文抜粋から読む"},
+    //   "戻り値": {"defaults": "キーと既定値(true/false)の辞書"},
+    //   "エラー": {"FormatException": "値が true/false 以外の行がある場合"}
+    // }
+    private static Dictionary<string, bool> OfficialEmbedDefaults()
+    {
+        var path = RepositoryFile("tests/YourSinger.Process.Tests/Fixtures/diffsinger-v2.5.1-acoustic-embed-keys.yaml");
+        return File.ReadAllLines(path)
+            .Where(x => x.StartsWith("use_", StringComparison.Ordinal))
+            .Select(x => x.Split(": ", 2))
+            .ToDictionary(
+                x => x[0],
+                x => x[1] switch
+                {
+                    "true" => true,
+                    "false" => false,
+                    _ => throw new FormatException($"真偽値ではありません: {x[0]}: {x[1]}")
+                },
+                StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void KnownKeys_MatchOfficialAcousticConfig_WithFalseDefaults()
+    {
+        var official = OfficialEmbedDefaults();
+        Assert.Equal(
+            DiffSingerConfigRecipeCompiler.KnownKeys.OrderBy(x => x, StringComparer.Ordinal),
+            official.Keys.OrderBy(x => x, StringComparer.Ordinal));
+        Assert.All(official, x => Assert.False(x.Value));
+    }
+
+    [Fact]
+    public void ClassicConfigHash_EqualsOfficialDefaultConfigHash()
+    {
+        // classic_synthetic は表現埋込を有効にしないので、公式の既定値(全false)と同じ設定になる。
+        var official = OfficialEmbedDefaults();
+        var classic = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic"));
+        Assert.Equal(DiffSingerConfigRecipeCompiler.HashOf(official), classic.ConfigHash);
+        Assert.Equal(official.OrderBy(x => x.Key, StringComparer.Ordinal), classic.Overrides.OrderBy(x => x.Key, StringComparer.Ordinal));
     }
 }

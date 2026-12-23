@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace YourSinger.Data.Models;
 
 // 学習器へ渡す区間Weightの別ファイル(train_weights.json)。公式の入力一覧(esd.list)は変更しない。
@@ -18,12 +20,28 @@ public sealed class TrainingWeightManifest
     public List<TrainingWeightManifestSkipped> Skipped { get; init; } = [];
 }
 
+// {
+//   責務: [TrainingWeightManifestItem: 1つの学習区間と重み・音声名・元音声hash・入力位置を1対1で保存する]
+//   フィールド: [
+//     SegmentId: 区間ID,
+//     AudioFilename: 入力一覧が参照する音声ファイル名,
+//     TrainingWeight: 学習に使う重み,
+//     DatasetIndex: 公式binarization入力での0始まりの位置(DiffSingerのみ。無い場合は保存しない),
+//     SourceAudioSha256: 測定時の元音声hash(DiffSingerのみ。無い場合は保存しない)
+//   ]
+// }
 public sealed class TrainingWeightManifestItem
 {
     public required string SegmentId { get; init; }
     // 入力一覧(esd.list等)が参照する音声ファイル名。
     public required string AudioFilename { get; init; }
     public required double TrainingWeight { get; init; }
+    // 公式binarized itemとの対応位置。既存のSBV2 manifestには無いため、値が無い場合は出力しない。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DatasetIndex { get; init; }
+    // 元音声hash。既存のSBV2 manifestには無いため、値が無い場合は出力しない。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceAudioSha256 { get; init; }
 }
 
 public sealed class TrainingWeightManifestSkipped

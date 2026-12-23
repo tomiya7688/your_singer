@@ -1,6 +1,7 @@
 using YourSinger.Data.Models;
 using YourSinger.Data.Processing;
 using YourSinger.Data.Repositories;
+using YourSinger.Process.Processing.Ml.Bridge;
 
 namespace YourSinger.Process.Processing.Training;
 
@@ -51,6 +52,20 @@ public sealed class TrainingExecutionService(TrainingPreflightService preflight,
         var state = await runner.RunAsync(workspace, batchId, jobId, token => train(job, token), cancellationToken,
             observed: job);
         return new TrainingExecutionOutcome(state, plan, []);
+    }
+
+    // {
+    //   責務: [CreatePluginRequest: 保存済みジョブから第三者Providerへの要求文脈を作り、保存済みplan_hashを実行前の照合に渡す(D-35)]
+    //   引数: [job: 保存済みのジョブ(ResolvedPlan の PlanHash を使う), inputDirectory: 入力artifactの基準ディレクトリ, inputArtifacts: 入力artifactとsha256の一覧]
+    //   戻り値: [request: job_id・plan_hash(要求)・保存済みplan_hash(照合用)を持つ要求文脈]
+    //   処理: [1: job_id を写す 2: 保存済みPlanHashを要求のplan_hashと保存済みの両方に入れる 3: 旧データ(PlanHashなし)は要求のplan_hashを空のままにし、Adapterが従来どおり拒否する]
+    //   補足: [旧データを黙って補完しない。PlanHash が空の要求は Adapter の既存の検証で Workerを起動せず拒否される]
+    // }
+    public static PluginRequestContext CreatePluginRequest(TrainingJobRecord job, string inputDirectory,
+        IReadOnlyList<PluginArtifact> inputArtifacts)
+    {
+        var stored = job.ResolvedPlan?.PlanHash;
+        return new PluginRequestContext(job.JobId, stored ?? string.Empty, inputDirectory, inputArtifacts, stored);
     }
 
     private async Task<TrainingJobRecord> LoadJobAsync(ProjectWorkspace workspace, string batchId, string jobId,

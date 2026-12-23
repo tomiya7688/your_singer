@@ -192,6 +192,14 @@ public sealed class TrainingJobPlanningService
         var ids = job.SegmentIds.ToHashSet(StringComparer.Ordinal);
         var segments = view.Segments.Where(x => ids.Contains(x.SegmentId)).ToArray();
         var targetName = job.Target == TrainingTarget.Talk ? "talk" : "singing";
+        // 音声が無い・壊れた区間を先に確かめ、評価では読めない音声として扱う(例外で計画を止めない)。
+        var unreadable = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var segment in segments)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await MfaMeasurementValidator.IsAudioReadableAsync(workspace, segment, cancellationToken))
+                unreadable.Add(segment.SegmentId);
+        }
         TrainingAssessmentRecord record;
         try
         {
@@ -201,7 +209,7 @@ public sealed class TrainingJobPlanningService
                 SpeakerId = job.SpeakerId,
                 Target = targetName,
                 SourceDatasetFingerprint = job.DatasetFingerprint,
-                IsAudioReadable = segment => File.Exists(Path.Combine(workspace.RootPath, segment.AudioPath)),
+                IsAudioReadable = segment => !unreadable.Contains(segment.SegmentId),
                 F0Provider = segment => TrainingF0Reader.Read(workspace, segment)
             });
         }

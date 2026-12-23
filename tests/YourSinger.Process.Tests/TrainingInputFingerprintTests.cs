@@ -191,4 +191,37 @@ public sealed class TrainingInputFingerprintTests
         };
         Assert.Throws<ArgumentException>(() => Fingerprint(reversed));
     }
+
+    [Fact]
+    public void Builder_RecordsUnknownScoreKindForLegacySegmentsAndKindWhenRecorded()
+    {
+        var recorded = Seg("a", phonemes: ["a"]);
+        recorded.AsrScoreKind = "avg_logprob";
+        var record = Builder.Build([recorded, Seg("b", phonemes: ["a"])], Input());
+        var a = record.Items.Single(x => x.SegmentId == "a").Quality.Components["asr_confidence"];
+        var b = record.Items.Single(x => x.SegmentId == "b").Quality.Components["asr_confidence"];
+        Assert.Equal("avg_logprob", a.ScoreKind);
+        Assert.Equal("unknown", b.ScoreKind);
+        Assert.Null(record.Items[0].Quality.Components.GetValueOrDefault("f0_reliability")?.ScoreKind);
+    }
+
+    [Fact]
+    public void Fingerprint_ChangesWhenComponentScoreKindOrCalibrationChanges()
+    {
+        var record = Builder.Build([Seg("a", phonemes: ["a"]), Seg("b", phonemes: ["a"])], Input());
+        var baseline = Fingerprint(record);
+        var item = record.Items[0];
+        var asr = item.Quality.Components["asr_confidence"];
+        item.Quality.Components["asr_confidence"] = new TrainingMeasurement { Value = asr.Value, Status = asr.Status, ScoreKind = "other_kind" };
+        Assert.NotEqual(baseline, Fingerprint(record));
+        item.Quality.Components["asr_confidence"] = new TrainingMeasurement
+        {
+            Value = asr.Value,
+            Status = asr.Status,
+            ScoreKind = asr.ScoreKind,
+            CalibrationDatasetId = "cal-1",
+            CalibrationDomain = "talk"
+        };
+        Assert.NotEqual(baseline, Fingerprint(record));
+    }
 }

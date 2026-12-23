@@ -1,5 +1,6 @@
 using YourSinger.Data.Models;
 using YourSinger.Process.Processing.Dataset;
+using YourSinger.Process.Processing.Ml.Bridge;
 using YourSinger.Process.Processing.Training;
 
 namespace YourSinger.Process.Tests;
@@ -99,6 +100,43 @@ public sealed class TrainingExecutionServiceTests
         Assert.Equal(TrainingJobState.Succeeded, outcome.State);
         Assert.NotNull(seen!.ResolvedPlan);
         Assert.Equal(TrainingJobState.Succeeded, (await LoadAsync(project)).State);
+    }
+
+    // {
+    //   責務: [PreflightStoresThePlanHash...: Preflight が保存する plan_hash が、保存済み計画の内容と一致することを確認する(D-35)]
+    // }
+    [Fact]
+    public async Task PreflightStoresThePlanHashInTheJobAndItMatchesTheSavedPlan()
+    {
+        using var project = new TestProject();
+        await StoreAsync(project);
+        // Preflight の保存後に読み直しても、保存済みの PlanHash が計画の内容のhashと一致する(D-35)。
+        var plan = await Service(project).PreflightAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0), Ready, TestProject.Token);
+        var saved = (await LoadAsync(project)).ResolvedPlan!;
+        Assert.Equal(TrainingPlanHash.Compute(plan), saved.PlanHash);
+        Assert.Equal(TrainingPlanHash.Compute(saved), saved.PlanHash);
+    }
+
+    // {
+    //   責務: [ExecutionPassesTheSavedPlanHashToThePluginRequest: 実行経路で渡された保存済みジョブから作る第三者Provider要求が、保存済みplan_hashを持つことを確認する(D-35)]
+    //   処理: [1: 計画を解決して保存する 2: 実行経路のTrainerに渡されたジョブから要求文脈を作る 3: 要求の plan_hash と保存済みの値が一致することを確認する]
+    // }
+    [Fact]
+    public async Task ExecutionPassesTheSavedPlanHashToThePluginRequest()
+    {
+        using var project = new TestProject();
+        await StoreAsync(project);
+        PluginRequestContext? request = null;
+        await Execution(project).ExecuteAsync(project.Workspace, "batch-1", "job-1", Inventory(900, 0), Ready,
+            (job, _) =>
+            {
+                request = TrainingExecutionService.CreatePluginRequest(job, "input", []);
+                return Task.FromResult("log");
+            }, TestProject.Token);
+        var saved = (await LoadAsync(project)).ResolvedPlan!.PlanHash;
+        Assert.False(string.IsNullOrEmpty(saved));
+        Assert.Equal(saved, request!.PlanHash);
+        Assert.Equal(saved, request.StoredPlanHash);
     }
 
     [Fact]

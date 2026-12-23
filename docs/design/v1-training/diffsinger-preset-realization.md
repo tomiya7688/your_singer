@@ -77,6 +77,8 @@
 
 - `soft_breathy`: 同一人物の柔らかい歌唱の出現・音色を基礎に、Breathiness/Voicing系に必要なharmonic/noiseを検証してから条件付け。単に小音量化/帯域カットしたWAVを「息声学習」と呼ばない。
 - `powerful`: 張りある同一人物の教師を選び、Voicing/Tensionの条件を能力/実測に応じたRecipeへ。無検証の固定高Tensionは不自然な鼻声/音割れに繋がりうるため禁止。
+  - 実装（builtin.powerful の overrides は `use_voicing_embed` / `use_tension_embed` を true）。実測教師の有無による不足判定は Compile の教師検査が担う。
+  - 未決: 教師の種類を検査しない呼び出し（`availableTeachers` が null）で、true の Tension/Voicing をそのまま出してよいか。設計で決まるまでコードは変えない。
 - **どちらも**特徴が無い/導入できない場合は、Acoustic variantとしてのデータ選択・学習stageでどこまで実現できるかを比較し、達成できないtraitを黙って「済」にしない。
 
 ### D-E: `characterized` / `reference_match`
@@ -231,4 +233,20 @@ Acousticが必要なEmbeddingを学習し、`dspitch/`、`dsvariance/`（必要�
 - 表現教師（breathiness/energy/tension/voicing）が無いのに対応する `use_*_embed=true` は作らず、`BlockingReasons` に不足を返します。未登録のMod質感は `natural` に置き換えず、明示登録を要求します。
 - workerは `expected_config_sha256` を受け取ると実configファイルのSHA-256を照合し、不一致なら失敗します。run報告の `config_sha256` に実ファイルのhashを記録します。
 - C#の`DiffSingerTrainerService.TrainAsync`は、Trainerへ渡す実configのSHA-256を起動前に計算して必ず`expected_config_sha256`で渡し、結果の`config_sha256`が一致しなければ失敗します。
-- 未対応: Duration/Variance/Vocoderの能力不足の個別返却と、質感からの実config生成（現状はbinarizeが作ったconfigのhashを固定）は後続です。
+- 完了内容(#274): 4つの `use_*_embed` キーと既定値(false)を、固定版 `configs/acoustic.yaml` の54-57行の原文抜粋 `tests/YourSinger.Process.Tests/Fixtures/diffsinger-v2.5.1-acoustic-embed-keys.yaml` と照合するテストを追加しました(`KnownKeys_MatchOfficialAcousticConfig_WithFalseDefaults`)。`classic_synthetic` の ConfigHash が、公式既定値から作った hash と一致することも確認します(`ClassicConfigHash_EqualsOfficialDefaultConfigHash`)。抜粋の全文hash(`ae7c509b…`)は `diffsinger-source.lock.json` と一致します。
+- 未実施: 実GPU・実モデルによる学習とOpenUtau実機での検証は、CPUだけの範囲では行いません。実configファイルのSHA-256照合は、C#の起動経路で `expected_config_sha256` を渡す既存テストで確認します。
+- 未対応: Duration/Variance/Vocoderの能力不足の個別返却は後続です。
+- 実装状況（質感→overlay）: `DiffSingerConfigRecipeCompiler.ToOverlayYaml` が、作成済み(Ready)のRecipeの overrides を公式キーのYAML（キー昇順）にします。教師不足・未登録質感のRecipeは例外にし、overlayを作りません。テストは `PowerfulOverlayYaml_SetsOfficialKeysFromRecipe` と `BlockedRecipe_DoesNotProduceOverlayYaml` です。
+- 未接続: 現在Trainerへ渡る実configは `diffsinger_binarize.write_training_config` が作り、`use_*_embed` を含みません（公式既定false）。`ToOverlayYaml` の出力はworker payloadへまだ渡していません。`use_*_embed=true` を実configへ入れるのは、教師の特徴列をbinarizeで用意してからの後続です（空値を0にして水増ししない契約を守るため）。
+- 未決: 教師の種類を検査しない呼出し（`availableTeachers` が null）で、true の Tension/Voicing をそのまま出してよいか。設計で決まるまでコードは変えません。
+
+## 実Python WorkerのCPUスモーク（再現手順）
+
+要約: 実Workerの`main.py`へ`train_diffsinger`要求を標準入力で渡し、CPUで3ステップの学習が完走することを確認しました（実GPU学習は未実施）。
+
+- 環境: Python 3.11、torch 2.15.0（CUDAなし）、lightning 2.3.3、公式DiffSinger 323a569。
+- trainer_root: `source`を公式ソースへのリンク、`runtime/python.exe`を検証用Pythonを呼ぶ実行スクリプトにして用意します。
+- 設定: 合成データのbinarize済み設定で`max_updates: 3`、`vocoder_ckpt`を必ず指定します（未指定だとNSF-HiFiGAN不在で失敗します）。
+- 実行: Worker配下で`CUDA_VISIBLE_DEVICES= python -m your_singer_ml.main < request.json`。要求は`command=train_diffsinger`、`accelerator=cpu`です。
+- 結果: `status=ok`、`exit_code=0`、`accelerator=cpu`、`model_ckpt_steps_3.ckpt`を出力しました。
+- 未実施: 実GPU学習、重みmanifest付き入口(`diffsinger_train_entry.py`)、binarize段のWorker経由実行。

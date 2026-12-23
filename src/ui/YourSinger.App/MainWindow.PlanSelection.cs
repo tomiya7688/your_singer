@@ -19,7 +19,7 @@ public sealed partial class MainWindow
     // }
     private void InitializePlanSelection()
     {
-        var registry = new TexturePresetRegistry();
+        var registry = TrainingPlanContext.Current.Presets;
         _talkTextures = TrainingPlanSelection.Choices(registry, "talk");
         _singingTextures = TrainingPlanSelection.Choices(registry, "singing");
         TalkTextureCombo.ItemsSource = _talkTextures.Select(x => x.Label).Prepend(NoTextureChoice).ToArray();

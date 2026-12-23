@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from .diffsinger_device import resolve_accelerator, write_device_overlay
+from .diffsinger_duration_input import SOURCE_LOCK
 from .diffsinger_initialization import (
     collect_checkpoints,
     prepare_initialization,
@@ -244,5 +245,7 @@ def _run_training(
             "staged_before_launch",
             weight_sampling,
             observed_mode=observed_mode,
+            # 資源revisionとして、使った固定ソースのlockのsha256を残す(D-34)。
+            resource_lock=SOURCE_LOCK,
         )
     return result

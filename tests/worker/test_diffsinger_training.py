@@ -100,5 +100,45 @@ class DiffSingerTrainingTests(unittest.TestCase):
         log_writer.assert_any_call("a", encoding="utf-8")
 
 
+# {
+#   責務: [DiffSingerFailureRecordTests: 取消・タイムアウトが失敗種別として残り、学習成功(result)を作らないことを確認する]
+#   補足: [子プロセスは起動せず、_run_training を差し替えて例外の経路だけを見る]
+# }
+class DiffSingerFailureRecordTests(unittest.TestCase):
+    # {
+    #   責務: [test_cancel_and_timeout_are_recorded_without_a_success_result: 取消とタイムアウトがrun_failure.jsonに残り、例外を握りつぶさず再送出することを確認する]
+    #   処理: [1: 例外ごとに一時出力先を用意する 2: _run_training を例外で失敗させる 3: 種別と再送出と result.json の不在を確認する]
+    # }
+    def test_cancel_and_timeout_are_recorded_without_a_success_result(self):
+        import json
+        import tempfile
+
+        trainer_root = Path.cwd().resolve()
+        entry = trainer_root / "source" / "scripts" / "train.py"
+        config_path = Path(__file__).resolve()
+        cases = ((KeyboardInterrupt(), "canceled"), (TimeoutError("停止"), "timeout"))
+        for error, kind in cases:
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                output_dir = Path(directory) / "job"
+                payload = {"exp_name": "job", "output_dir": str(output_dir)}
+                resolved = (
+                    trainer_root,
+                    trainer_root / "python",
+                    entry,
+                    config_path,
+                    "job",
+                    output_dir,
+                )
+                with patch.object(
+                    diffsinger_training, "_resolve_training_paths", return_value=resolved
+                ):
+                    with patch.object(diffsinger_training, "_run_training", side_effect=error):
+                        with self.assertRaises(type(error)):
+                            diffsinger_training.train_diffsinger(payload)
+                record = json.loads((output_dir / "run_failure.json").read_text(encoding="utf-8"))
+                self.assertEqual(record["kind"], kind)
+                self.assertFalse((output_dir / "result.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -103,8 +103,8 @@ class DiffSingerInitializationTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.prepare(self.scratch())
 
-    def dump_config(self, text):
-        work = self.output / "checkpoints" / "job-1"
+    def dump_config(self, text, output=None):
+        work = (output or self.output) / "checkpoints" / "job-1"
         work.mkdir(parents=True, exist_ok=True)
         (work / "config.yaml").write_text(text, encoding="utf-8")
 
@@ -195,6 +195,68 @@ class DiffSingerInitializationTests(unittest.TestCase):
             report["artifacts"][0]["path"], "checkpoints/job-1/model_ckpt_steps_1.ckpt"
         )
         self.assertTrue((self.output / "run_manifest.json").is_file())
+
+    # {
+    #   責務: [make_trainer_payload: 実Trainerを使わず起動前の組み立てだけを試すための要求を作る]
+    #   引数: [mode_payload: fine_tune または from_scratch の要求, output: 出力先]
+    #   戻り値: [payload: trainer_root・config・出力先を足した要求]
+    # }
+    def make_trainer_payload(self, mode_payload, output):
+        trainer = self.root / "bundle"
+        (trainer / "runtime").mkdir(parents=True, exist_ok=True)
+        (trainer / "runtime" / "python.exe").write_bytes(b"py")
+        (trainer / "source" / "scripts").mkdir(parents=True, exist_ok=True)
+        (trainer / "source" / "scripts" / "train.py").write_bytes(b"entry")
+        return dict(
+            mode_payload,
+            trainer_root=str(trainer),
+            config_path=str(self.config),
+            exp_name="job-1",
+            output_dir=str(output),
+        )
+
+    # {
+    #   責務: [同じconfigから、modeだけで初期化方式(checkpointを読むか読まないか)が変わってTrainerが起動することを確認する]
+    # }
+    def test_same_input_launches_trainer_with_mode_specific_initialization(self):
+        overlays = {}
+        for name, mode_payload in (
+            ("fine_tune", self.fine_tune()),
+            ("from_scratch", self.scratch()),
+        ):
+            output = self.root / name / "trainer"
+
+            def fake_run(command, output=output, name=name, **kwargs):
+                overlays[name] = (output / "init-overlay.yaml").read_text(encoding="utf-8")
+                enabled = "true" if name == "fine_tune" else "false"
+                path = str(self.weights) if name == "fine_tune" else "null"
+                self.dump_config(
+                    f"finetune_enabled: {enabled}\nfinetune_ckpt_path: {path}\n", output
+                )
+                (output / "checkpoints" / "job-1" / "model_ckpt_steps_1.ckpt").write_bytes(b"t")
+                return SimpleNamespace(returncode=0)
+
+            payload = self.make_trainer_payload(mode_payload, output)
+            with patch("your_singer_ml.diffsinger_training.run_reclaiming", side_effect=fake_run):
+                result = diffsinger_training.train_diffsinger(payload)
+            self.assertEqual(result["run_report"]["resolved_mode"], name)
+        self.assertIn("finetune_enabled: true", overlays["fine_tune"])
+        self.assertIn(str(self.weights), overlays["fine_tune"])
+        self.assertIn("finetune_enabled: false", overlays["from_scratch"])
+        self.assertNotIn(str(self.weights), overlays["from_scratch"])
+
+    # {
+    #   責務: [fine_tuneの初期重みのhashが不一致のとき、Trainerを起動せずscratchへ移行しないことを確認する]
+    # }
+    def test_fine_tune_with_a_bad_checkpoint_never_launches_the_trainer(self):
+        mode_payload = self.fine_tune()
+        mode_payload["initialization"]["components"][0]["sha256"] = "0" * 64
+        payload = self.make_trainer_payload(mode_payload, self.output)
+        with patch("your_singer_ml.diffsinger_training.run_reclaiming") as run:
+            with self.assertRaises(ValueError):
+                diffsinger_training.train_diffsinger(payload)
+        run.assert_not_called()
+        self.assertFalse((self.output / "init-overlay.yaml").exists())
 
     def test_zero_exit_without_a_checkpoint_is_not_success(self):
         trainer = self.root / "bundle"
