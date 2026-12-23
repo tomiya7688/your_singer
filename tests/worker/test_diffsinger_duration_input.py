@@ -8,8 +8,11 @@ import wave
 from pathlib import Path
 
 from your_singer_ml import diffsinger_duration_input as duration
+from your_singer_ml.mfa_boundary_quality import phoneme_sequence_sha256
 
 RATE = 1000
+# 実測の音素forced alignmentの方式。DiffSingerAudioClip と同じ値を使う。
+MFA_METHOD = "mfa-japanese-phone-forced-alignment-v1"
 
 
 def write_wav(path: Path, seconds: float) -> None:
@@ -55,8 +58,35 @@ class DiffSingerDurationInputTests(unittest.TestCase):
                 item["wav_sha256"] = self.wav_hash(source / "wavs" / f"{name}.wav")
         path.write_text(json.dumps(record), encoding="utf-8")
 
-    def build(self, clips):
+    # {
+    #   責務: [write_measurement: 音響入力の作成時に残すMFA測定記録を、音素列と音素長から書く]
+    #   引数: [source: 音響入力の領域, name: クリップ名, phones: 音素列, durations: 音素長(秒), leading: 先頭の開始時刻(秒)]
+    #   戻り値: [digest: 測定記録のsha256]
+    #   補足: [音素の開始時刻は leading から連続させる。実測の形式(phoneme/start_sec/end_sec)に合わせる]
+    # }
+    def write_measurement(self, source: Path, name: str, phones, durations, leading: float) -> str:
+        timings, start = [], leading
+        for phone, duration_sec in zip(phones, durations, strict=True):
+            timings.append(dict(phoneme=phone, start_sec=start, end_sec=start + duration_sec))
+            start += duration_sec
+        document = dict(
+            audio_sha256="a" * 64,
+            phonemes=timings,
+            phoneme_sha256=phoneme_sequence_sha256(list(phones)),
+        )
+        encoded = json.dumps(document, ensure_ascii=False, indent=2).encode("utf-8")
+        (source / "measurements").mkdir(exist_ok=True)
+        (source / "measurements" / f"{name}.json").write_bytes(encoded)
+        return hashlib.sha256(encoded).hexdigest()
+
+    # {
+    #   責務: [build: 合成の音響学習入力(CSV・音声・測定記録・来歴)を作る]
+    #   引数: [clips: クリップ名から(音素列, 音素長, 音声の秒数)、leading: クリップ名から先頭の開始時刻(省略時0秒)]
+    #   補足: [既定は MFA 実測の方式を記録する。方式や測定記録を変える検証は作成後にファイルを書き換える]
+    # }
+    def build(self, clips, leading=None):
         # clips: name -> (phones, durations, wav_seconds)
+        leading = leading or {}
         source = self.job / "acoustic-input"
         with (source / "transcriptions.csv").open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream)
@@ -66,23 +96,49 @@ class DiffSingerDurationInputTests(unittest.TestCase):
                 write_wav(source / "wavs" / f"{name}.wav", seconds)
         # 音響入力の作成時に残す clip の sha256 を、書いた音声から記録する。
         hashes = {name: self.wav_hash(source / "wavs" / f"{name}.wav") for name in clips}
+        items = []
+        for n, (phones, durations, _) in clips.items():
+            digest = self.write_measurement(source, n, phones, durations, leading.get(n, 0.0))
+            items.append(
+                dict(
+                    name=n,
+                    segment_id="seg-" + n,
+                    training_weight=1.0,
+                    alignment_method=MFA_METHOD,
+                    wav_sha256=hashes[n],
+                    measurement=dict(path=f"measurements/{n}.json", sha256=digest),
+                )
+            )
         provenance = dict(
             schema="your-singer-diffsinger-acoustic-v1",
             job_id="job-1",
             dataset_fingerprint="fp",
             weight_manifest_sha256="w" * 64,
-            items=[
-                dict(
-                    name=n,
-                    segment_id="seg-" + n,
-                    training_weight=1.0,
-                    wav_sha256=hashes[n],
-                    measurement=dict(path="m", sha256="0" * 64),
-                )
-                for n in clips
-            ],
+            items=items,
         )
         (source / "provenance.json").write_text(json.dumps(provenance), encoding="utf-8")
+
+    # {
+    #   責務: [record_of: 音響入力の来歴から、指定クリップの1件を返す]
+    #   引数: [name: クリップ名]
+    #   戻り値: [item: 来歴の1件(辞書)]
+    # }
+    def record_of(self, name: str) -> dict:
+        path = self.job / "acoustic-input" / "provenance.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        return next(item for item in record["items"] if item["name"] == name)
+
+    # {
+    #   責務: [save_record: 音響入力の来歴の1件を書き換えて保存する]
+    #   引数: [name: クリップ名, changes: 書き換える項目]
+    # }
+    def save_record(self, name: str, **changes) -> None:
+        path = self.job / "acoustic-input" / "provenance.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        for item in record["items"]:
+            if item["name"] == name:
+                item.update(changes)
+        path.write_text(json.dumps(record), encoding="utf-8")
 
     def test_moras_group_consonant_with_vowel_and_standalone_phonemes(self):
         self.assertEqual(
@@ -238,6 +294,88 @@ class DiffSingerDurationInputTests(unittest.TestCase):
         (self.job / "duration-input").mkdir()
         with self.assertRaises(FileExistsError):
             duration.prepare_diffsinger_duration(self.payload)
+
+    def held_reason(self, name: str) -> str:
+        record = json.loads(
+            (self.job / "duration-input" / "provenance.json").read_text(encoding="utf-8")
+        )
+        matches = [h["reason"] for h in record["held"] if h["name"] == name]
+        self.assertEqual(len(matches), 1, f"{name} が保留されていません")
+        return matches[0]
+
+    def test_measurement_with_leading_silence_offset_builds_duration_input(self):
+        # 先頭が0秒以外から始まるMFA実測区間も、音素長の合計が切り出し音声と一致すれば採用される。
+        self.build(
+            {"lead": (["a", "N"], [0.3, 0.5], 0.8)},
+            leading={"lead": 0.2},
+        )
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 0))
+        out = self.job / "duration-input"
+        with (out / "transcriptions.csv").open(encoding="utf-8", newline="") as stream:
+            row = next(csv.DictReader(stream))
+        self.assertEqual((row["ph_seq"], row["ph_dur"], row["ph_num"]), ("a N", "0.3 0.5", "1 1"))
+        record = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["items"][0]["measurement"]["path"], "measurements/lead.json")
+
+    def test_non_mfa_alignment_is_held_and_never_used_as_teacher(self):
+        # MFA以外の方式で作られた区間は、音素時刻が実測に見えても Duration 教師として保留する。
+        self.build({"ok": (["a"], [1.0], 1.0), "estimated": (["a"], [1.0], 1.0)})
+        self.save_record("estimated", alignment_method="estimated-phone-boundary-v0")
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        self.assertIn("MFA実測ではない", self.held_reason("estimated"))
+        self.assertFalse((self.job / "duration-input" / "wavs" / "estimated.wav").exists())
+
+    def test_missing_alignment_method_from_old_acoustic_input_is_held(self):
+        # 方式を記録していない古い音響入力は、推測で採用せず再生成を求めて保留する。
+        self.build({"ok": (["a"], [1.0], 1.0), "old": (["a"], [1.0], 1.0)})
+        path = self.job / "acoustic-input" / "provenance.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        for item in record["items"]:
+            if item["name"] == "old":
+                del item["alignment_method"]
+        path.write_text(json.dumps(record), encoding="utf-8")
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        self.assertIn("測定方式が記録されていません", self.held_reason("old"))
+
+    def test_measurement_changed_after_acoustic_stage_is_held(self):
+        # 音響入力の作成後に書き換えた測定記録は、sha256の照合で保留する。
+        self.build({"ok": (["a"], [1.0], 1.0), "edited": (["a"], [1.0], 1.0)})
+        measurement = self.job / "acoustic-input" / "measurements" / "edited.json"
+        measurement.write_bytes(measurement.read_bytes() + b"\n")
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        self.assertIn("測定記録が音響入力の作成後に変更", self.held_reason("edited"))
+
+    def test_measurement_phoneme_mismatch_is_held_even_with_refreshed_hash(self):
+        # 測定記録の音素列が clip と違えば、sha256を更新して照合を通しても保留する。
+        self.build({"ok": (["a"], [1.0], 1.0), "wrong": (["a", "i"], [0.5, 0.5], 1.0)})
+        path = self.job / "acoustic-input" / "measurements" / "wrong.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document["phonemes"][1]["phoneme"] = "u"
+        path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.save_record("wrong", measurement=dict(path="measurements/wrong.json", sha256=digest))
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        self.assertIn("音素列が", self.held_reason("wrong"))
+
+    def test_measurement_duration_mismatch_is_held(self):
+        # 測定記録の終了時刻が clip の音素長とずれていれば、音素長の不一致として保留する。
+        self.build({"ok": (["a"], [1.0], 1.0), "shifted": (["a", "i"], [0.5, 0.5], 1.0)})
+        path = self.job / "acoustic-input" / "measurements" / "shifted.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document["phonemes"][0]["end_sec"] = 0.7
+        path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.save_record(
+            "shifted", measurement=dict(path="measurements/shifted.json", sha256=digest)
+        )
+        result = duration.prepare_diffsinger_duration(self.payload)
+        self.assertEqual((result["item_count"], result["held_count"]), (1, 1))
+        self.assertIn("音素長が", self.held_reason("shifted"))
 
 
 if __name__ == "__main__":
