@@ -1,6 +1,7 @@
 """PreToolUse フック: 実装はサブエージェントに任せる方針を強制する。
   1) 主担当(agent_id なし)がソースコードを Edit / Write / NotebookEdit するのを拒否する
   2) Agent / Task の呼び出しで、使うモデルが決まらないものを拒否する
+  3) バックグラウンドの実装担当の起動を、バッチ計画(artifacts/batch-plan.json)の件数で止める
 拒否は permissionDecision "deny" の JSON を返す。通す時と例外・不正な入力は、何も出力せず終了コード0。
 """
 
@@ -46,6 +47,20 @@ LEDGER_DEFAULT = "/home/user/your_singer/artifacts/agent-ledger.jsonl"
 SONNET_MAX_PERCENT = 5
 # implementer-opus を通すための環境変数。"1" のときだけ許可する(既定は拒否)
 OPUS_ALLOW_ENV = "CLAUDE_ALLOW_OPUS"
+# バッチ計画ファイルの名前と、保存先を差し替える環境変数
+BATCH_PLAN_NAME = "batch-plan.json"
+BATCH_PLAN_ENV = "YOURSINGER_BATCH_PLAN"
+# 独立単位がこの件数未満のバッチは、under_eight_reason に理由が必要
+BATCH_MIN_UNITS = 8
+BATCH_MISSING_REASON = (
+    "[delegate_impl] バッチ計画ファイルがありません。バックグラウンドで実装担当を起動する前に、"
+    "python3 tools/dev/batch_plan.py init で独立単位を登録してください。"
+)
+BATCH_BROKEN_REASON = (
+    "[delegate_impl] バッチ計画ファイルを読めないか、形式が正しくありません"
+    "（batch_id と units が必要です）。tools/dev/batch_plan.py reset で作り直してください。"
+)
+BATCH_LEDGER_REASON = "[delegate_impl] 台帳を読めないため、バッチの起動数を確かめられません。台帳を直してから起動してください。"
 
 
 # {
@@ -243,6 +258,111 @@ def usage_limit_reason(name, ledger):
 
 
 # {
+#   "責務": {"is_background": "サブエージェントをバックグラウンドで起動するかを判定する"},
+#   "処理": ["run_in_background が true、または文字列の true のときだけ真とする"],
+#   "引数": {"tool_input": "ツールの入力"},
+#   "戻り値": {"background": "バックグラウンド起動なら True"}
+# }
+def is_background(tool_input):
+    value = tool_input.get("run_in_background")
+    return value is True or str(value).strip().lower() == "true"
+
+
+# {
+#   "責務": {"batch_plan_path": "バッチ計画ファイルの保存先を決める"},
+#   "処理": ["環境変数 YOURSINGER_BATCH_PLAN があればそのパスを使う", "無ければ台帳と同じフォルダの batch-plan.json を使う"],
+#   "引数": {},
+#   "戻り値": {"path": "バッチ計画ファイルのパス"}
+# }
+def batch_plan_path():
+    return os.environ.get(BATCH_PLAN_ENV) or os.path.join(
+        os.path.dirname(os.path.abspath(ledger_path())), BATCH_PLAN_NAME
+    )
+
+
+# {
+#   "責務": {"load_batch_plan": "バッチ計画ファイルを読み、形式を確かめる"},
+#   "処理": ["ファイルが無ければ None を返す", "JSON の辞書で、batch_id(空でない値)と units(リスト)があるか確かめる", "形式が違えば ValueError を出す"],
+#   "引数": {"path": "バッチ計画ファイルのパス"},
+#   "戻り値": {"plan": "計画の辞書。ファイルが無ければ None"},
+#   "エラー": "読めない・形式が違う時は OSError か ValueError を出す（呼び出し側で拒否する）"
+# }
+def load_batch_plan(path):
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8-sig") as handle:
+        plan = json.load(handle)
+    if (
+        not isinstance(plan, dict)
+        or not str(plan.get("batch_id") or "").strip()
+        or not isinstance(plan.get("units"), list)
+    ):
+        raise ValueError("バッチ計画の形式が正しくありません")
+    return plan
+
+
+# {
+#   "責務": {"count_batch_started": "台帳のうち、指定したバッチで起動を許可された件数を数える"},
+#   "処理": ["台帳が無ければ 0 とする", "1行ずつ JSON として読み、壊れた行と辞書でない行は飛ばす", "kind=agent かつ decision=allow かつ batch_id が一致する行を数える"],
+#   "引数": {"path": "台帳のパス", "batch_id": "バッチの識別子"},
+#   "戻り値": {"count": "起動済みの件数。台帳が読めない時は None"},
+#   "エラー": "例外を外へ出さない。読めない時は None を返し、呼び出し側は拒否する"
+# }
+def count_batch_started(path, batch_id):
+    if not os.path.exists(path):
+        return 0
+    count = 0
+    try:
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                if (
+                    row.get("kind") == "agent"
+                    and row.get("decision") == "allow"
+                    and row.get("batch_id") == batch_id
+                ):
+                    count += 1
+    except Exception:
+        return None
+    return count
+
+
+# {
+#   "責務": {"batch_gate_reason": "バックグラウンドの実装担当の起動を、バッチ計画の件数で制限する"},
+#   "処理": ["計画ファイルを読む（無い・壊れている時は拒否）", "units が8件未満で under_eight_reason が空なら拒否する", "台帳で同じ batch_id の起動済み件数を数え、units の件数に達していたら拒否する"],
+#   "引数": {"plan_path": "バッチ計画ファイルのパス", "ledger": "台帳のパス"},
+#   "戻り値": {"reason": "拒否する場合は理由、通す場合は None"}
+# }
+def batch_gate_reason(plan_path, ledger):
+    try:
+        plan = load_batch_plan(plan_path)
+    except (OSError, ValueError):
+        return BATCH_BROKEN_REASON
+    if plan is None:
+        return BATCH_MISSING_REASON
+    units = plan["units"]
+    if len(units) < BATCH_MIN_UNITS and not str(plan.get("under_eight_reason") or "").strip():
+        return (
+            f"[delegate_impl] バッチの独立単位が{BATCH_MIN_UNITS}件未満（{len(units)}件）です。"
+            "under_eight_reason に理由を書くか、単位を増やしてください。"
+        )
+    started = count_batch_started(ledger, plan["batch_id"])
+    if started is None:
+        return BATCH_LEDGER_REASON
+    if started >= len(units):
+        return (
+            f"[delegate_impl] バッチ計画の units は{len(units)}件で、起動済みが{started}件のため、"
+            "これ以上バックグラウンドで起動できません。計画に単位を追加するか、次のバッチへ進んでください。"
+        )
+    return None
+
+
+# {
 #   "責務": {"check_agent": "規則2(サブエージェントのモデル指定と利用割合の上限)を判定する"},
 #   "処理": ["実装担当の型は、model が対応しない場合に拒否する", "実装担当の型は、利用割合の上限を超える場合に拒否する(model 省略でも判定する)", "model 指定、fork、プラグインの型は通す", "汎用の型は拒否する", "定義ファイルがあって model が無ければ拒否する"],
 #   "引数": {"data": "フックの入力全体", "tool_input": "ツールの入力"},
@@ -263,6 +383,11 @@ def check_agent(data, tool_input):
         limit = usage_limit_reason(name, ledger_path())
         if limit:
             return limit
+        # バックグラウンドの実装担当は、バッチ計画の件数を超えて起動させない
+        if is_background(tool_input):
+            gate = batch_gate_reason(batch_plan_path(), ledger_path())
+            if gate:
+                return gate
         if model:
             return None
     if model:
@@ -289,14 +414,31 @@ def ledger_path():
 
 
 # {
+#   "責務": {"gated_batch_id": "バッチ計画の対象になる起動なら、そのバッチの識別子を返す"},
+#   "処理": ["実装担当の型でバックグラウンド起動のときだけ対象にする", "計画ファイルを読み、batch_id を返す", "計画が無い・読めない時は None を返す"],
+#   "引数": {"tool_input": "ツールの入力"},
+#   "戻り値": {"batch_id": "対象の起動ならバッチの識別子、対象外なら None"},
+#   "エラー": "例外を外へ出さない。読めない時は None を返す"
+# }
+def gated_batch_id(tool_input):
+    if tool_input.get("subagent_type") not in IMPLEMENTER_MODELS or not is_background(tool_input):
+        return None
+    try:
+        plan = load_batch_plan(batch_plan_path())
+    except (OSError, ValueError):
+        return None
+    return plan["batch_id"] if plan else None
+
+
+# {
 #   "責務": {"record_ledger": "判定を台帳に1行追記する"},
 #   "処理": ["現在時刻(ISO8601)と判定内容を1つの JSON 行にする", "親フォルダが無ければ作る", "行を追記する", "書き込みの失敗は握りつぶす"],
-#   "引数": {"kind": "agent か edit", "decision": "allow か deny", "tool": "ツール名", "tool_input": "ツールの入力", "target_path": "編集対象のパス。agent の場合は None"},
+#   "引数": {"kind": "agent か edit", "decision": "allow か deny", "tool": "ツール名", "tool_input": "ツールの入力", "target_path": "編集対象のパス。agent の場合は None", "batch_id": "バッチ計画の対象なら識別子、それ以外は None"},
 #   "戻り値": {},
 #   "副作用": {"file": "台帳ファイルに JSON 1行を追記する"},
 #   "エラー": "例外を外へ出さない。判定結果は変えない"
 # }
-def record_ledger(kind, decision, tool, tool_input, target_path=None):
+def record_ledger(kind, decision, tool, tool_input, target_path=None, batch_id=None):
     try:
         path = ledger_path()
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -309,6 +451,7 @@ def record_ledger(kind, decision, tool, tool_input, target_path=None):
             "model": tool_input.get("model") if is_agent else None,
             "tool": tool,
             "file": None if is_agent else target_path,
+            "batch_id": batch_id if is_agent else None,
         }
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -351,7 +494,13 @@ def main():
             )
     elif tool in AGENT_TOOLS:
         reason = check_agent(data, tool_input)
-        record_ledger("agent", "deny" if reason else "allow", tool, tool_input)
+        record_ledger(
+            "agent",
+            "deny" if reason else "allow",
+            tool,
+            tool_input,
+            batch_id=gated_batch_id(tool_input),
+        )
 
     if reason:
         output = {
