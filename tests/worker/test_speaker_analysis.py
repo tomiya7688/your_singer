@@ -337,5 +337,96 @@ class TalkSingingAndShortSpeakerTests(unittest.TestCase):
             self.assertIsNotNone(item["cluster_margin"])
 
 
+class RecordingAndLongSpeakerTests(unittest.TestCase):
+    # 別録音の同一話者、長い区間の話者、パイプライン上の重なり区間を合成ベクトルで確認する。
+
+    def test_same_speaker_across_two_recordings_clusters_together(self) -> None:
+        # 録音(別ファイル)が違っても同じ話者は1話者にまとまり、録音の違いで話者を分けない。
+        # 値は 話者コード*1000 + 区間の揺らぎseed で表し、embedderがそれを読み戻す。
+        specs = {
+            "rec1_a": (0, 1),
+            "rec1_b": (1, 2),
+            "rec2_a": (0, 3),
+            "rec2_b": (1, 4),
+        }
+        vectors_by_code = {0: SPEAKER_A, 1: SPEAKER_B}
+
+        def loader(path: str) -> np.ndarray:
+            segment_id = path.split("/")[-1].removesuffix(".wav")
+            code, seed = specs[segment_id]
+            return np.full(4 * sa.SAMPLE_RATE, code * 1000 + seed, dtype=np.float32)
+
+        def embedder(samples: np.ndarray) -> np.ndarray:
+            value = int(samples[0])
+            return noisy(vectors_by_code[value // 1000], value % 1000)
+
+        payload = {
+            "stage_version": "test",
+            "segments": [
+                {
+                    "segment_id": sid,
+                    "audio_path": f"/recordings/{sid.split('_')[0]}/{sid}.wav",
+                    "duration_sec": 4.0,
+                }
+                for sid in specs
+            ],
+        }
+        result = sa.analyze_speakers(payload, loader=loader, embedder=embedder)
+        by_segment = {item["segment_id"]: item["speaker_id"] for item in result["assignments"]}
+        self.assertEqual(by_segment["rec1_a"], by_segment["rec2_a"])
+        self.assertEqual(by_segment["rec1_b"], by_segment["rec2_b"])
+        self.assertNotEqual(by_segment["rec1_a"], by_segment["rec1_b"])
+        self.assertEqual(len(result["speakers"]), 2)
+        self.assertEqual(result["review_candidates"], [])
+
+    def test_long_speaker_is_not_split_and_covers_full_duration(self) -> None:
+        # 60秒の長い区間は多数の窓になっても1話者として確定し、話者の合計時間が区間長と一致する。
+        self.assertEqual(sa.plan_windows(60.0)[-1][1], 60.0)
+        segs = [
+            segment("long_a", 60.0, [noisy(SPEAKER_A, i) for i in range(40)]),
+            segment("long_b", 60.0, [noisy(SPEAKER_B, 100 + i) for i in range(40)]),
+        ]
+        result = sa.analyze_segment_embeddings(segs)
+        by_segment = {item["segment_id"]: item["speaker_id"] for item in result["assignments"]}
+        self.assertEqual(set(by_segment), {"long_a", "long_b"})
+        self.assertNotEqual(by_segment["long_a"], by_segment["long_b"])
+        self.assertEqual(result["review_candidates"], [])
+        for speaker in result["speakers"]:
+            self.assertAlmostEqual(speaker["total_duration_sec"], 60.0, places=6)
+
+    def test_overlap_inside_pipeline_is_not_confirmed_as_speaker(self) -> None:
+        # 前半は話者A、後半は話者Bの音が入る区間は、窓の判定を通しても重なりとしてレビューへ回る。
+        # 話者Aの区間は通常どおり確定し、重なり区間は単一話者の割り当てに入らない。
+        codes = {"clean_a": 0.0, "mixed": 2.0}
+
+        def loader(path: str) -> np.ndarray:
+            segment_id = path.split("/")[-1].removesuffix(".wav")
+            samples = np.zeros(4 * sa.SAMPLE_RATE, dtype=np.float32)
+            if segment_id == "clean_a":
+                samples[:] = codes["clean_a"]
+            else:
+                half = 2 * sa.SAMPLE_RATE
+                samples[:half] = 0.0
+                samples[half:] = 1.0
+            return samples
+
+        def embedder(samples: np.ndarray) -> np.ndarray:
+            # 窓の先頭サンプルが0ならA、1ならBの話者として埋め込む。
+            return SPEAKER_A if float(samples[0]) == 0.0 else SPEAKER_B
+
+        payload = {
+            "stage_version": "test",
+            "segments": [
+                {"segment_id": sid, "audio_path": f"/x/{sid}.wav", "duration_sec": 4.0}
+                for sid in ("clean_a", "mixed")
+            ],
+        }
+        result = sa.analyze_speakers(payload, loader=loader, embedder=embedder)
+        assigned = {item["segment_id"] for item in result["assignments"]}
+        self.assertEqual(assigned, {"clean_a"})
+        reasons = {r["segment_id"]: r["reasons"] for r in result["review_candidates"]}
+        self.assertEqual(reasons["mixed"], ["overlap_suspected"])
+
+
 if __name__ == "__main__":
     unittest.main()
