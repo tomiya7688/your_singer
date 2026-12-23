@@ -221,6 +221,15 @@ class DiffSingerAcousticInputTests(unittest.TestCase):
         self.assertFalse((self.dataset / "acoustic-input").exists())
         self.assertFalse(list(self.dataset.glob(".acoustic-*")))
 
+    # { 責務: [test_unmeasured_phoneme_timing_is_rejected_without_output: 音素の測定記録が無い区間を、音響入力を作らずに拒否する] }
+    def test_unmeasured_phoneme_timing_is_rejected_without_output(self):
+        del self.document["items"][0]["alignment_measurement"]
+        self.save()
+        with self.assertRaisesRegex(ValueError, "測定ハッシュがありません"):
+            prepare_diffsinger_acoustic(self.payload)
+        self.assertFalse((self.dataset / "acoustic-input").exists())
+        self.assertFalse(list(self.dataset.glob(".acoustic-*")))
+
     # { 責務: [test_absolute_measurement_path_is_rejected: 測定記録はproject相対パスを要求する] }
     def test_absolute_measurement_path_is_rejected(self):
         self.document["items"][0]["alignment_measurement"]["path"] = str(
@@ -303,6 +312,7 @@ class DiffSingerAcousticInputTests(unittest.TestCase):
     def test_tampered_missing_extra_or_out_of_range_weights_are_rejected(self):
         for weights, message in (
             ({"../../private-segment": 3.0}, "範囲"),
+            ({"../../private-segment": 0.0}, "範囲"),
             ({"../../private-segment": 1.0, "extra": 1.0}, "1対1"),
             ({"other": 1.0}, "1対1"),
         ):

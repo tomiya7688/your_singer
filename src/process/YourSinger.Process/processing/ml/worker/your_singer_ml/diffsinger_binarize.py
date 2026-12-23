@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import csv
-import json
 import math
 import re
 from pathlib import Path
 
 from .diffsinger_initialization import _yaml_text
-from .diffsinger_weighted_sampler import NAMES_FILE, read_item_names
+from .diffsinger_weighted_sampler import read_item_names
 from .process_tree import classify, record_failure, run_reclaiming
 
 ENTRY_NAME = "diffsinger_binarize_entry.py"
@@ -77,6 +76,29 @@ def choose_test_prefixes(names: list[str]) -> list[str]:
 
 
 # {
+#   責務: [verify_binarized_names: 公式binarizationが取り込んだ学習itemの名前が、入力のクリップ名から検証用を除いた集合と一致することを確認する]
+#   引数: [
+#     names: 記録された学習itemの名前(item番号順),
+#     clip_names: 音響学習入力のクリップ名,
+#     prefixes: 検証用に取り分けた名前
+#   ]
+#   処理: [1: 記録に重複が無いことを確認する 2: 期待集合(clip_names - prefixes)と記録の集合が一致することを確認する]
+#   エラー: [件数だけ一致して名前が違う・重複・欠落・余分があれば RuntimeError(公式が黙って落としたitemへの重みを無視しない)]
+#   補足: [件数の照合だけでは、落ちたitemと余分なitemが相殺されるため、名前で照合する]
+# }
+def verify_binarized_names(names: list[str], clip_names: list[str], prefixes: list[str]) -> None:
+    recorded = set(names)
+    expected = set(clip_names) - set(prefixes)
+    if len(recorded) != len(names) or recorded != expected:
+        missing = len(expected - recorded)
+        extra = len(recorded - expected)
+        raise RuntimeError(
+            "記録された学習itemの名前が、入力から検証用を除いた区間と一致しません"
+            f"(欠落{missing}件・余分{extra}件・重複{len(names) - len(recorded)}件)。"
+        )
+
+
+# {
 #   責務: [write_training_config: 音響学習入力から、公式のbinarizationと学習が読む設定(overlay)を作る]
 #   処理: [固定ソースの configs/acoustic.yaml を base_config に取り、辞書・データセット・検証分割・binary_data_dirだけを指定する]
 #   戻り値: [config_path, binary_dir, test_prefixes]
@@ -129,7 +151,7 @@ def write_training_config(
 #   責務: [binarize_diffsinger: 学習設定を作り、公式binarizationを子孫ごと回収できる形で実行して、item名の記録を確認する]
 #   引数: [payload: trainer_root, project_root, job_id, speaker_id, stage_timeout_seconds(省略可)]
 #   戻り値: [summary: config_path, binary_data_dir, test_prefixes, item_count]
-#   エラー: [bundle欠落、非0終了、タイムアウト、item名の記録欠落/個数不一致で失敗し、run_failure.jsonに種別を残す]
+#   エラー: [bundle欠落、非0終了、タイムアウト、item名の記録欠落/名前の不一致で失敗し、run_failure.jsonに種別を残す]
 #   補足: [実GPU/実モデルでの公式binarization実行は未検証。vocoderなどの外部モデルの取得は含まない]
 # }
 def binarize_diffsinger(payload: dict) -> dict:
@@ -164,9 +186,11 @@ def binarize_diffsinger(payload: dict) -> dict:
                 f"DiffSingerのbinarizationが終了コード{completed.returncode}で失敗しました。"
             )
         names = read_item_names(binary_dir)
-        rows = len(read_clip_names(job_dir / "acoustic-input" / "transcriptions.csv"))
-        if len(names) != rows - len(prefixes):
-            raise RuntimeError("記録された学習itemの数が、入力から検証用を除いた数と一致しません。")
+        verify_binarized_names(
+            names,
+            read_clip_names(job_dir / "acoustic-input" / "transcriptions.csv"),
+            prefixes,
+        )
     except BaseException as error:
         record_failure(job_dir, classify(error), str(error))
         raise
