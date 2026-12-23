@@ -37,6 +37,8 @@ public sealed class DiffSingerBinarizeService(MlWorkerClient workerClient)
             !Path.GetFullPath(path).StartsWith(jobDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
             !File.Exists(path))
             throw new InvalidDataException("学習設定の保存先がjob領域内にありません。");
+        // binarize後の学習item名を、保存済みのdataset・重みmanifestと突き合わせる。一致しなければ学習設定を返さず失敗する。
+        await DiffSingerBinarizedNameMatcher.VerifyBinarizedAsync(workspace, job, cancellationToken);
         return Path.GetFullPath(path);
     }
 }
