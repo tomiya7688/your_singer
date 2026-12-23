@@ -49,9 +49,20 @@ public static class ResolvedStageMode
     public const string NotApplicable = "not_applicable";
 }
 
+// {
+//   責務: [ResolvedStage: 確定した1工程の手法・初期化方式・実行先・素材役割を保持する]
+//   フィールド: [
+//     StageId/OperationId: 工程の識別子と手法,
+//     Mode: fine_tune / from_scratch / not_applicable,
+//     Backend/BackendRevision: 固定した実行系と版,
+//     Initialization: 初期重みの内容(部品名・hash・path)。from_scratch は random_initialization,
+//     Device: cuda または cpu,
+//     InputRoles: 工程が使う素材の役割(参照音声・教師データ等)。計画hashに含め、worker で別の役割へ変えさせない
+//   ]
+// }
 public sealed record ResolvedStage(
     string StageId, string OperationId, string Mode, string? Backend, string? BackendRevision,
-    TrainingInitialization? Initialization, string? Device = null);
+    TrainingInitialization? Initialization, string? Device = null, IReadOnlyList<string>? InputRoles = null);
 
 public sealed record ResolverRejection(string StrategyId, string Version, IReadOnlyList<string> Reasons);
 
@@ -171,7 +182,8 @@ public static class TrainingModeResolver
         ResolverStage stage, ModeResolutionRequest request, List<string> stopReasons, List<string> warnings)
     {
         if (!TrainerOperations.TryGetValue(stage.OperationId, out var support))
-            return new ResolvedStage(stage.StageId, stage.OperationId, ResolvedStageMode.NotApplicable, null, null, null);
+            return new ResolvedStage(stage.StageId, stage.OperationId, ResolvedStageMode.NotApplicable, null, null, null,
+                null, stage.InputRoles);
 
         var before = stopReasons.Count;
         CheckHardware(stage, support, request.Hardware, stopReasons, warnings);
@@ -187,7 +199,8 @@ public static class TrainingModeResolver
         };
         // この工程が停止理由を増やした場合、候補は不採用になる。初期化情報は作らない。
         if (mode is null || stopReasons.Count > before)
-            return new ResolvedStage(stage.StageId, stage.OperationId, ResolvedStageMode.NotApplicable, support.Backend, support.Revision, null);
+            return new ResolvedStage(stage.StageId, stage.OperationId, ResolvedStageMode.NotApplicable, support.Backend, support.Revision, null,
+                null, stage.InputRoles);
         var initialization = mode == ResolvedStageMode.FineTune
             ? new TrainingInitialization
             {
@@ -196,7 +209,7 @@ public static class TrainingModeResolver
             }
             : new TrainingInitialization { Type = TrainingJobVocabulary.RandomInitialization };
         return new ResolvedStage(stage.StageId, stage.OperationId, mode, support.Backend, support.Revision, initialization,
-            Device(request.Hardware));
+            Device(request.Hardware), stage.InputRoles);
     }
 
     // GPU(CUDA)があればそれを使い、無ければCPUで実行する。CPUに対応しない工程だけが停止する。
@@ -300,7 +313,7 @@ public static class TrainingModeResolver
             ManifestHash = Hash(request, chosen, stages)
         };
 
-    // 目的・質感・参考区間・棚卸し・戦略・各工程のモードと初期重みから決まる。順序の影響を受ける要素は正規化する。
+    // 目的・質感・参考区間・棚卸し・戦略・各工程のモード・素材役割・初期重みから決まる。順序の影響を受ける要素は正規化する。
     private static string Hash(ModeResolutionRequest request, ResolverCandidate? chosen, ResolvedStage[] stages)
     {
         var inv = CultureInfo.InvariantCulture;
@@ -311,6 +324,7 @@ public static class TrainingModeResolver
             chosen is null ? "none" : $"{chosen.Reference.StrategyId}@{chosen.Reference.Version}#{chosen.Reference.Hash}",
             string.Join(';', stages.Select(x =>
                 $"{x.StageId}|{x.OperationId}|{x.Mode}|{x.Backend}|{x.BackendRevision}|{x.Device}|" +
+                string.Join('+', (x.InputRoles ?? []).Order(StringComparer.Ordinal)) + "|" +
                 string.Join(',', (x.Initialization?.Components ?? []).Select(c => $"{c.Name}:{c.Sha256}")))));
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
