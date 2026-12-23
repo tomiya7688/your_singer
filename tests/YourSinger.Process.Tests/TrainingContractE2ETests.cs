@@ -110,7 +110,9 @@ public sealed class TrainingContractE2ETests
         elif command=='train_diffsinger' and payload['exp_name'].endswith('-duration'):
             out=Path(payload['output_dir']); out.mkdir(parents=True,exist_ok=True)
             (out/'trainer.log').write_text('fixture duration\\n',encoding='utf-8')
-            reply(dict(log_path=str(out/'trainer.log')))
+            ck=out/'checkpoints'/payload['exp_name']; ck.mkdir(parents=True,exist_ok=True)
+            (ck/'model_ckpt_steps_1.ckpt').write_bytes(b'weights')
+            reply(dict(log_path=str(out/'trainer.log'),config_sha256=hashlib.sha256(Path(payload['config_path']).read_bytes()).hexdigest()))
         elif command=='train_diffsinger':
             out=Path(payload['output_dir']); out.mkdir(parents=True,exist_ok=True)
             config=Path(payload['config_path'])
