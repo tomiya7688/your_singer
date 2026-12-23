@@ -375,6 +375,31 @@ public sealed class TrainingContractE2ETests
         Assert.Contains("unreadable_audio", item.ReasonCodes);
     }
 
+    // {
+    //   責務: [WrongSpeakerSegmentIsExcludedFromTalkTraining: 別話者の発話が学習の重み一覧と学習要求に入らず、対象話者の評価にも載らないことを確認する]
+    //   処理: [1: 対象話者の発話と別話者の発話を含む素材からjobを作る 2: 代替workerで学習する 3: 重み一覧と学習要求に別話者の区間が無く、評価の候補にも載らないことを確認する]
+    //   補足: [別話者の区間は対象話者の候補にしないため評価に載らない。確認済みの誤話者除外を評価へ保存する配線は未実装（設計判断待ち）。代替workerの成功は契約の照合であり、重みの学習効果を示さない]
+    // }
+    [Fact]
+    public async Task WrongSpeakerSegmentIsExcludedFromTalkTraining()
+    {
+        using var project = new TestProject();
+        var (batchId, jobId) = await PlanAsync(project);
+        var outcome = await Pipeline(project, "ok").RunAsync(project.Workspace, batchId, jobId, "trainer", "lock", TestProject.Token);
+        Assert.Equal(TrainingJobState.Succeeded, outcome.State);
+
+        var weights = await ReadTrainingWeightsAsync(project, jobId);
+        Assert.NotEmpty(weights);
+        Assert.DoesNotContain("other", weights.Keys);
+
+        using var request = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(project.Workspace.RootPath, "training", "style-bert-vits2", jobId, "trainer", "request.json"), TestProject.Token));
+        Assert.DoesNotContain("other", request.RootElement.GetRawText(), StringComparison.Ordinal);
+
+        var assessment = await new TrainingAssessmentRepository().LoadAsync(project.Workspace, jobId, TestProject.Token);
+        Assert.DoesNotContain(assessment!.Items, x => x.SegmentId == "other");
+    }
+
     // { 責務: [CancellationIsSavedAsCanceled: 学習中の取消が失敗や成功ではなく取消として保存されることを確認する] }
     [Fact]
     public async Task CancellationIsSavedAsCanceled()
