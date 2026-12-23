@@ -104,8 +104,14 @@ public sealed class TrainingContractE2ETests
             binary=job/'duration-binary'; binary.mkdir(parents=True,exist_ok=True)
             reply(dict(config_path=str(config),binary_data_dir=str(binary),item_count=1,held_count=0))
         elif command=='binarize_diffsinger':
-            config=Path(payload['project_root'])/'training'/'diffsinger'/payload['job_id']/'config.yaml'
+            job=Path(payload['project_root'])/'training'/'diffsinger'/payload['job_id']
+            config=job/'config.yaml'
             config.write_text('exp_name: fixture\n',encoding='utf-8')
+            # 公式binarizationと同じく、学習item名(segment_ + 区間IDのSHA-256)をbinary/train.names.jsonへ記録する。
+            dataset=json.loads((job/'dataset.json').read_text(encoding='utf-8'))
+            names=['segment_'+hashlib.sha256(item['segment_id'].encode('utf-8')).hexdigest() for item in dataset['items']]
+            binary=job/'binary'; binary.mkdir(parents=True,exist_ok=True)
+            (binary/'train.names.json').write_text(json.dumps({'names':names}),encoding='utf-8')
             reply(dict(config_path=str(config)))
         elif command=='train_diffsinger' and payload['exp_name'].endswith('-duration'):
             out=Path(payload['output_dir']); out.mkdir(parents=True,exist_ok=True)

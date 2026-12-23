@@ -135,7 +135,8 @@ UIの「高品質 / 標準 / 軽量」は速度・VRAM等のモデルプロフ�
 - 評価でneeds_review・excludedになった区間は学習itemに入れず、manifestの `skipped` に理由（`eligibility`、`reason_codes`）を残します。素材ファイルは消しません。
 - 推定時刻（forced alignment未計測）の素材が混ざるジョブは、現行の方針どおり builder が拒否します。ジョブ作成時にも計画側が拒否します（素材を学習から外すだけの扱いは未対応です）。
 - SBV2の `train_weights.json` は既存のフィールドのみを出力し、`dataset_index`・`source_audio_sha256` は含めません。
-- 公式binarization後の訓練sampleとの突き合わせ（sampler適用）は後続Issueです。本節では、学習入力側で位置と元音声hashを検証するところまでを確定します。実GPUでの学習は未実施です。
+- binarize後の照合: `DiffSingerBinarizeService.BinarizeAsync` は、公式binarizationが書いた `binary/train.names.json`（学習itemの名前）を、保存済みの `dataset.json` と `train_weights.json` と突き合わせます（`DiffSingerBinarizedNameMatcher.VerifyBinarizedAsync`）。名前は音響入力と同じ `segment_` + 区間IDのSHA-256で、名前から区間・入力位置・元音声hash・重みを引きます。未知・重複・空の名前、重みの欠落、位置・hashの不一致は理由付きで失敗し、学習設定を返しません。検証用の選び方はPython側が記録数で確認します。
+- 公式binarization後の訓練sampleへの重み適用（sampler適用）は後続Issue（#92）です。本節では、学習入力側の照合とbinarize後の名前照合までを確定します。実GPUでの学習・sampler適用は未実施です。
 
 ## 6. Worker IPC・異常系
 
