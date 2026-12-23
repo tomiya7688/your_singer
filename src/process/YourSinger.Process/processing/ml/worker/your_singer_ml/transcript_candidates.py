@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import difflib
 import hashlib
 import json
@@ -676,3 +677,100 @@ def plan_reanalysis(old_transcript: str, new_transcript: str, old_units: list[di
         "kept_unit_indices": kept,
         "changed_ranges": [list(item) for item in changed],
     }
+
+
+# 保存用マニフェストの版。候補・失敗・評価・投影の形が変わったら上げる。
+MANIFEST_SCHEMA_VERSION = "transcript-manifest-1"
+# 文字起こし指紋に含める評価規則の版。
+RULE_VERSION = "transcript-candidates-1"
+
+
+# {
+#   "責務": {"build_transcript_manifest": "文字起こし候補・失敗・評価を1つの保存用マニフェストにまとめる"},
+#   "処理": [
+#     "同一candidate_idの候補は1件だけ保存する",
+#     "候補一致の評価を行い、採用・要確認・未解決の結果を添える",
+#     "従来フィールドへ投影する主候補の原文と判定を別に持つ",
+#     "利用者の歌詞修正は未適用（null）として残す"
+#   ],
+#   "引数": {
+#     "candidates": "同じ区間の文字起こし候補一覧（raw・sep・cleanedの別入力を含む）",
+#     "failures": "失敗した方式・入力の記録一覧",
+#     "phonemize": "日本語文字列を音素列へ変換する関数"
+#   },
+#   "戻り値": {
+#     "manifest": "schema_version・candidates・failures・evaluation・projection・lyric_overrideを持つ辞書"
+#   },
+#   "補足": [
+#     "候補の生スコアは正解確率ではなく、確率を表すキーは含めない。",
+#     "音声は歌詞が不明でも音声特徴に使えるため、評価のusable_forにvoice_featuresを残す。"
+#   ]
+# }
+def build_transcript_manifest(
+    candidates: list[TranscriptCandidate],
+    failures: list[dict],
+    phonemize: Callable[[str], list[str]],
+) -> dict:
+    unique: dict[str, TranscriptCandidate] = {}
+    for candidate in candidates:
+        unique.setdefault(candidate.candidate_id, candidate)
+    evaluation = evaluate_candidates(list(unique.values()), phonemize)
+    return {
+        "schema_version": MANIFEST_SCHEMA_VERSION,
+        "candidates": [unique[key].to_record() for key in sorted(unique)],
+        "failures": [dict(item) for item in failures],
+        "evaluation": evaluation,
+        "projection": {
+            "selected_text": evaluation["selected_text"],
+            "decision": evaluation["decision"],
+        },
+        "lyric_override": None,
+    }
+
+
+# {
+#   "責務": {"apply_lyric_correction": "利用者の歌詞修正を適用し、旧音素整合を無効化したマニフェストの写しを返す"},
+#   "処理": [
+#     "選ばれた候補の単語時刻と旧原文から再解析計画を作る",
+#     "修正後の原文と指紋・計画を歌詞修正として記録する",
+#     "計画が再解析を要する場合、候補ごとの音素整合を古いものとしてstaleにする",
+#     "入力マニフェストと候補音声は変更しない"
+#   ],
+#   "引数": {
+#     "manifest": "build_transcript_manifestが返した保存用マニフェスト",
+#     "new_transcript": "利用者が修正した歌詞原文"
+#   },
+#   "戻り値": {
+#     "manifest": "lyric_overrideとstaleにした整合を含む新しいマニフェスト"
+#   },
+#   "補足": [
+#     "保持される単語の整合は再計算しない。無効な単語番号は計画のinvalidated_unit_indicesに残す。",
+#     "表記だけの修正でも指紋は変わるが、計画がkeepなら整合はstaleにしない。"
+#   ]
+# }
+def apply_lyric_correction(manifest: dict, new_transcript: str) -> dict:
+    result = copy.deepcopy(manifest)
+    evaluation = result["evaluation"]
+    selected_id = evaluation["selected_candidate_id"]
+    selected = next((c for c in result["candidates"] if c["candidate_id"] == selected_id), None)
+    old_text = result["projection"]["selected_text"] or ""
+    old_units = list(selected["alignment_units"]) if selected else []
+    plan = plan_reanalysis(old_text, new_transcript, old_units)
+
+    model_versions = sorted(
+        {f"{c['model_id']}@{c['model_revision']}" for c in result["candidates"]}
+    )
+    input_sha = selected["input_audio_sha256"] if selected else ""
+    result["lyric_override"] = {
+        "transcript": new_transcript,
+        "fingerprint": transcript_fingerprint(
+            new_transcript, input_sha, model_versions, RULE_VERSION
+        ),
+        "reanalysis_plan": plan,
+    }
+    if plan["action"] != "keep":
+        # 旧原文に対して作られた音素整合は、修正後の歌詞では使わない。
+        for item in evaluation["candidate_alignments"]:
+            item["alignment_status"] = "stale"
+            item["alignment_reason"] = "lyric_corrected"
+    return result
