@@ -89,6 +89,11 @@
 - 実装済み(#100 worker 組み込み): `train_style_bert_vits2` のペイロードに `timbre_references`(ワークスペース内の絶対パス)を受け付け、ジョブ内 `timbre_refs/` へ複製(wav以外・欠落は拒否)、学習成功後に `timbre_style` 工程で pyannote(wespeaker, 公式 style_gen.py と同じ 256 次元)の埋め込みを計算して新スタイルを追記し、`timbre_style_report.json` を残す。使える埋め込みが0件なら学習成功にせず失敗。C# 側は Trainer の報告で追記を確認できた場合だけ `SharedFeatureUsage.Used=true` にする(報告が無ければ失敗)。
 - 実装済み(#100 学習への接続): `TalkTrainingPipeline` は、解決済み計画に声質の工程(`builtin.sbv2.timbre_style`)がある場合だけ、同一話者の歌唱区間を参照に選んで Trainer へ渡す。参照が選べなければ失敗にする。方式「歌唱由来の声質によるトーク」は発話の学習工程を持ち、発話教師が0件の話者は理由つきで実行不可になる(以前は工程が無いまま実行可能になり、声質を渡さずに成功と記録していた)。
 - 未実装・未検証(#100): 発話0件の話者向けの経路(T2)。現在は用途別の素材が無いためジョブ作成の時点で断る。実日本語読み上げでの ON/OFF 評価と、pyannote 実モデルでの追記は実機未実行。
+- 完了条件の切り分け(#100、CPU検証。確認日: 2026-12-23。`TalkTimbreAdaptationTests`・`StyleBertVits2TimbreUsageTests`・`SingingTimbreAdaptationTests`・`TalkTrainingPipelineTests` の C# 24件、`test_style_bert_vits2_timbre*.py` の Python 10件が通過):
+  - 満たす: 共有特徴の消費(Trainerの `timbre_style` 報告があるときだけ `Used=true`、無ければ失敗)。別話者・話者不明・除外・発話区間の不混入。無効・参照なしの `Used=false` と理由。同一入力の再実行で同じ参照。同名スタイル・次元不正・空入力の拒否。
+  - 未達(T2): 発話0件の話者から声質つきトークを作る経路は未実装。作るには「発話能力を持つ基盤モデルをどのBackend・どの重みで用意するか」の決定が要る(利用者判断。既定値は実装しない)。現状は学習工程が停止理由を持つ。
+  - 未達(記録): 声質の工程を計画に含めない(ON/OFF の OFF 側)場合に、job へ「利用しなかった理由」を書く処理が無い。現状の記録は声質の工程が解決された場合だけ。
+  - 未検証(GPU・実音声): singing-only から実日本語読み上げでの ON/OFF 差分と、texture 適合の評価(指標と基準は要決定。#99 と共通化するかは未決定)。
 
 ### #101 A22 Workerが実際の学習モード・重み使用・成果物Hashを記録する
 
