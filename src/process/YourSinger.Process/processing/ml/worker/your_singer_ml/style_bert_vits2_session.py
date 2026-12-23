@@ -11,6 +11,8 @@ from .style_bert_vits2_weighted_sampler import load_weight_manifest
 from .style_bert_vits2_bundle import StyleBertVits2Bundle
 
 PRETRAINED_NAMES = ("G_0.safetensors", "D_0.safetensors", "DUR_0.safetensors")
+# 学習モードと初期化情報のIPC契約の版。C#側(StyleBertVits2TrainerService)と一致させる。
+INITIALIZATION_CONTRACT_VERSION = 1
 
 
 # {
@@ -66,6 +68,13 @@ class StyleBertVits2TrainingSession:
         self.resolved_mode = payload.get("resolved_training_mode")
         if self.resolved_mode not in (None, "fine_tune", "from_scratch"):
             raise ValueError(f"未対応の学習モードです: {self.resolved_mode}")
+        # モードを指定した要求は、初期化契約の版が一致するときだけ受け付ける。版が無い・違う要求は旧仕様の無言の解釈をせず拒否する。
+        if self.resolved_mode is not None and (
+            payload.get("initialization_contract_version") != INITIALIZATION_CONTRACT_VERSION
+        ):
+            raise ValueError(
+                "学習モードの初期化契約の版が一致しません。アプリとワーカーの版を揃えてください。"
+            )
         self.initialization = payload.get("initialization")
         # 学習入力の重みmanifest(ファイル名, sha256)。prepare() で検証して設定する。
         self.weight_manifest = None
@@ -130,6 +139,9 @@ class StyleBertVits2TrainingSession:
                     model_name=self.model_name,
                     source_job=expected,
                     resolved_training_mode=self.resolved_mode,
+                    initialization_contract_version=self.payload.get(
+                        "initialization_contract_version"
+                    ),
                     weight_manifest=weight_request,
                 ),
                 ensure_ascii=False,
