@@ -147,6 +147,20 @@ class DiffSingerBinarizeTests(unittest.TestCase):
             binarize.binarize_diffsinger(self.payload)
         self.assertEqual((self.job / "acoustic-training.yaml").read_text(encoding="utf-8"), "keep")
 
+    # { 責務: [test_binarized_names_must_match_clips_minus_validation: 公式が黙って落としたitemや余分なitemを名前で検出する] }
+    def test_binarized_names_must_match_clips_minus_validation(self):
+        held = binarize.choose_test_prefixes(self.names)
+        train = [n for n in self.names if n not in held]
+        binarize.verify_binarized_names(train, self.names, held)
+        # 公式が1件だけ落とした(件数は同じだが名前が違う)場合も失敗させる。
+        swapped = train[1:] + ["segment_extra"]
+        with self.assertRaisesRegex(RuntimeError, "一致しません"):
+            binarize.verify_binarized_names(swapped, self.names, held)
+        with self.assertRaisesRegex(RuntimeError, "一致しません"):
+            binarize.verify_binarized_names(train[:-1], self.names, held)
+        with self.assertRaisesRegex(RuntimeError, "一致しません"):
+            binarize.verify_binarized_names(train + [train[0]], self.names, held)
+
 
 if __name__ == "__main__":
     unittest.main()

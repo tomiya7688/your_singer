@@ -168,6 +168,22 @@ class DiffSingerWeightedSamplerTests(unittest.TestCase):
         self.assertGreater(even, 3.0)
         self.assertLess(odd, 0.34)
 
+    # { 責務: [test_binarized_order_differs_from_manifest_order_joins_by_name: 公式の並びが違っても、名前で正しい重みに結合されることを確認する] }
+    def test_binarized_order_differs_from_manifest_order_joins_by_name(self):
+        count = 20
+        mapping = {f"segment_{i}": (2.0 if i == 0 else 0.5) for i in range(count)}
+        # 公式の binarized item は逆順。dataset の index 19 が segment_0 になる。
+        (self.binary / sampler.NAMES_FILE).write_text(
+            json.dumps(dict(names=[f"segment_{i}" for i in reversed(range(count))])),
+            encoding="utf-8",
+        )
+        cls = sampler.make_weighted_sampler_class(FakeBase, mapping, 1, "h" * 64, self.report)
+        instance = cls(FakeDataset(self.binary, count), shuffle_sample=True)
+        self.assertEqual(instance.item_weights[count - 1], 2.0)
+        self.assertEqual(instance.item_weights[0], 0.5)
+        counts = self.draws(instance)
+        self.assertGreater(counts[count - 1], 3 * counts[0])
+
     def test_same_seed_and_epoch_reproduce_and_epochs_differ(self):
         weights = [0.5 + (i % 4) * 0.5 for i in range(30)]
         first, second = (
