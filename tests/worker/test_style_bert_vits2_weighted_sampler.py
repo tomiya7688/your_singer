@@ -141,6 +141,36 @@ class StyleBertVits2WeightedSamplerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             sampler.read_report(self.root / "missing.json")
 
+    def test_ddp_with_more_than_one_replica_is_rejected_before_sampling(self):
+        report = self.root / "weight_sampling.json"
+        cls = sampler.make_weighted_sampler_class(
+            FakeBase, {"a.wav": 2.0, "b.wav": 0.5}, 1, "h" * 64, report
+        )
+        dataset = FakeDataset(["a.wav", "b.wav"])
+        with self.assertRaises(ValueError):
+            cls(dataset, 2, [32, 300], num_replicas=2, rank=0, shuffle=True)
+        with self.assertRaises(ValueError):
+            cls(dataset, 2, [32, 300], 2, 0, True)
+        instance = cls(dataset, 2, [32, 300], num_replicas=1, rank=0, shuffle=True)
+        self.assertIsNotNone(instance)
+
+    def test_heavy_group_gets_eight_of_every_ten_draws_with_weight_ratio_four(self):
+        names = [f"w{i}.wav" for i in range(20)]
+        weights = {name: (2.0 if i % 2 == 0 else 0.5) for i, name in enumerate(names)}
+        instance, _ = self.make(weights, seed=7, names=names)
+        counts = self.frequencies(instance, epochs=400)
+        total = sum(counts.values())
+        heavy = sum(counts[i] for i in range(0, 20, 2)) / total
+        self.assertAlmostEqual(heavy, 0.8, delta=0.03)
+
+    def test_report_records_the_sha256_of_the_patch_source(self):
+        instance, report = self.make({"a.wav": 2.0, "b.wav": 0.5})
+        instance.set_epoch(1)
+        list(instance)
+        used = sampler.read_report(report)
+        self.assertEqual(used["sampler_sha256"], sampler.sha256_file(Path(sampler.__file__)))
+        self.assertEqual(used["manifest_sha256"], "h" * 64)
+
     def test_install_replaces_the_official_sampler(self):
         module = types.SimpleNamespace(DistributedBucketSampler=FakeBase)
         sampler.install(module, {"a.wav": 1.0}, 1, "h" * 64, self.root / "r.json")

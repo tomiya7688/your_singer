@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 from pathlib import Path
 
@@ -59,15 +60,27 @@ def load_weight_manifest(
 #     1: 構築時に、データセットの全itemが重みを持つことを1対1で照合する(欠落は失敗)
 #     2: 各エポックで、各bucketの要素を (seed, epoch) 固定の乱数で重み比例に復元抽出して置き換える
 #     3: 公式の __iter__ に渡し、シャッフル・バッチ化・DDP分割は公式のまま行う。終了後にbucketを元に戻す
-#     4: 使用状況(件数・最小/最大・エポック数)をreport_pathへ書く
+#     4: 使用状況(件数・最小/最大・エポック数・パッチ元のsha256)をreport_pathへ書く
+#     5: 複数レプリカ(DDP)は未対応のため、構築時に拒否する
 #   ]
 #   補足: [bucketの大きさを変えないため、公式の num_samples・len・DDP の前提を保つ。全rankが同じ抽出を行う]
 # }
 def make_weighted_sampler_class(
     base, weights_by_name: dict, seed: int, manifest_sha256: str, report_path: Path
 ):
+    # パッチ元(本ファイル)のsha256。学習後の記録から、どのサンプラー実装で学習したかを追跡する。
+    patch_sha256 = sha256_file(Path(__file__))
+
     class WeightedDistributedBucketSampler(base):
         def __init__(self, dataset, *args, **kwargs):
+            # 引数(batch_size, boundaries, num_replicas, ...)のどちらで渡されても、レプリカ数を確認する。
+            replicas = kwargs.get("num_replicas", args[2] if len(args) > 2 else None)
+            if replicas is None:
+                replicas = int(os.environ.get("WORLD_SIZE", "1"))
+            if replicas != 1:
+                raise ValueError(
+                    "重み付きサンプラーは複数GPU(DDP)に未対応です。1ジョブ1GPUで実行してください。"
+                )
             super().__init__(dataset, *args, **kwargs)
             names = [Path(item[0]).name for item in dataset.audiopaths_sid_text]
             missing = [name for name in names if name not in weights_by_name]
@@ -112,6 +125,7 @@ def make_weighted_sampler_class(
                         min_weight=min(self.item_weights),
                         max_weight=max(self.item_weights),
                         manifest_sha256=manifest_sha256,
+                        sampler_sha256=patch_sha256,
                         iterations=self.iterations,
                         last_epoch=epoch,
                     ),
