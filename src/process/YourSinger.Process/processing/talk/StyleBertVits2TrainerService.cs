@@ -15,6 +15,9 @@ public sealed record EmotionStylePayload(string name, IReadOnlyList<string> audi
 // }
 public sealed class StyleBertVits2TrainerService
 {
+    // { 責務: [InitializationContractVersion: 学習モードと初期化情報のIPC契約の版(ワーカーのINITIALIZATION_CONTRACT_VERSIONと一致させる)] }
+    public const int InitializationContractVersion = 1;
+
     private readonly MlWorkerClient _workerClient;
 
     // { 責務: [StyleBertVits2TrainerService: 学習要求の送信先を保持する] }
@@ -74,6 +77,7 @@ public sealed class StyleBertVits2TrainerService
             new
             {
                 resolved_training_mode = job.ResolvedPlan?.ResolvedTrainingMode,
+                initialization_contract_version = InitializationContractVersion,
                 // 計画で確定した実行先。GPUが無い計画はCPUで学習する。
                 device = job.ResolvedPlan?.Stages.FirstOrDefault(x => x.Device is not null)?.Device ?? "cuda",
                 initialization = InitializationPayload(job),

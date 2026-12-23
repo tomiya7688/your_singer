@@ -5,7 +5,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from your_singer_ml.style_bert_vits2_session import PRETRAINED_NAMES, StyleBertVits2TrainingSession
+from your_singer_ml.style_bert_vits2_session import (
+    INITIALIZATION_CONTRACT_VERSION,
+    PRETRAINED_NAMES,
+    StyleBertVits2TrainingSession,
+)
 from your_singer_ml.style_bert_vits2_training import (
     _observed_mode_from_staged,
     _require_observed_mode,
@@ -73,12 +77,14 @@ class StyleBertVits2InitializationTests(unittest.TestCase):
 
     def fine_tune(self, **overrides):
         components = [dict(name=name, sha256=sha, path="p") for name, sha in self.weights.items()]
-        return dict(
+        request = dict(
             self.payload,
             resolved_training_mode="fine_tune",
+            initialization_contract_version=INITIALIZATION_CONTRACT_VERSION,
             initialization=dict(type="pretrained_checkpoint", components=components),
-            **overrides,
         )
+        request.update(overrides)
+        return request
 
     def test_fine_tune_with_matching_hashes_prepares_and_records_the_mode(self):
         session = StyleBertVits2TrainingSession(self.fine_tune())
@@ -108,6 +114,7 @@ class StyleBertVits2InitializationTests(unittest.TestCase):
         scratch = dict(
             self.payload,
             resolved_training_mode="from_scratch",
+            initialization_contract_version=INITIALIZATION_CONTRACT_VERSION,
             initialization=dict(type="random_initialization", components=[]),
         )
         StyleBertVits2TrainingSession(scratch).prepare()
@@ -122,6 +129,21 @@ class StyleBertVits2InitializationTests(unittest.TestCase):
                     ),
                 )
             ).prepare()
+
+    def test_mode_without_the_contract_version_is_rejected_before_any_output(self):
+        for version in (None, 0, "1", INITIALIZATION_CONTRACT_VERSION + 1):
+            payload = self.fine_tune(initialization_contract_version=version)
+            with self.assertRaises(ValueError):
+                StyleBertVits2TrainingSession(payload)
+        self.assertFalse((self.dataset / "trainer").exists())
+
+    def test_request_records_the_contract_version_actually_used(self):
+        session = StyleBertVits2TrainingSession(self.fine_tune())
+        session.prepare()
+        request = json.loads((session.output / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            request["initialization_contract_version"], INITIALIZATION_CONTRACT_VERSION
+        )
 
     def test_unknown_mode_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -147,6 +169,7 @@ class StyleBertVits2InitializationTests(unittest.TestCase):
         scratch = dict(
             self.payload,
             resolved_training_mode="from_scratch",
+            initialization_contract_version=INITIALIZATION_CONTRACT_VERSION,
             initialization=dict(type="random_initialization", components=[]),
         )
         session = StyleBertVits2TrainingSession(scratch)

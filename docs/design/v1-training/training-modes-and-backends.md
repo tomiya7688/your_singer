@@ -68,6 +68,7 @@
 
 - `requested_training_mode` はユーザーの高度な初期化希望、`resolved_training_mode` は**単一Trainer工程に対する互換記録**である。複数工程の計画では各stageに `resolved_training_mode` を保持し、計画全体がfine-tuneかscratchの二者択一であるように扱わない。Autoを毎回Worker側で勝手に解決し直さない。
 - `initialization.type` は `pretrained_checkpoint` または `random_initialization`。scratch時の `components` は空であること。
+- Style-Bert-VITS2（#93）では、モードを指定したIPC要求に `initialization_contract_version`（現在 1）を必須で付ける。版が無い・一致しない要求は学習を始める前に拒否する。`request.json` にも同じ版を残す。
 - 内容が結果に影響するConfig、weight manifest、seed、version、resource SHA、user overrideはfingerprintへ含める。
 - 相対パスはProjectWorkspace範囲内だけ。外部固定bundleは既存のresource lockで照合する。
 - 旧ジョブ履歴は保持。新規モード指定を持たないジョブは明示的に再作成（旧recordを新仕様の学習成功とみなさない）。
