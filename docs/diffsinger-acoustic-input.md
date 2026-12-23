@@ -65,6 +65,8 @@ VoiceProject/training/diffsinger/<job-id>/
 - `ph_num`(語ごとの音素数)は測定値がないため、拍(子音+母音、`N`・`cl`・長音・`SP`は単独)から導出します。導出方式は `provenance.json` の `word_grouping`(`mora-v1`、`measured: false`)に残します。
 - 未知の音素、母音のない子音、非有限・ゼロ・負の音素長、音声長との不一致のクリップは、原因付きで `held` に保留します。素材は消しません。採用が0件なら出力を作りません。
 - 音響学習入力の `provenance.json` の各 items に切り出し音声の `wav_sha256` を残し、Duration入力はこの sha256 と一致する音声だけを使います。作成後に変わった音声・sha256 の無い旧入力のクリップは、理由付きで `held` に保留します。
+- Duration教師は MFA 実測(`mfa-japanese-phone-forced-alignment-v1`)のクリップだけです。音響学習入力の各 items の `alignment_method` を確認し、推定など別方式・方式の無い旧入力は `held` に保留します。
+- 音素列と音素長は、音響学習入力の `measurements/<name>.json`(測定記録)と照合します。測定記録の sha256 が変わった場合、音素列・`phoneme_sha256`・音素長が一致しない場合は保留します。未校正の境界は拒否せず、DiffSingerAudioClip と同じ規則に従います。
 - `provenance.json` に固定ソースの取得情報 `diffsinger-source.lock.json` の `source_lock_sha256` を残します。
 - 元音声・音響学習入力は変更せず、`duration-input/` は新規作成のみ(既存なら拒否)です。
 - 確認済み(2026-11-07, 合成音声4件): 構築済み bundle の公式 `variance_binarizer`(`predict_dur: true`、`predict_pitch: false`)が、この `duration-input` を受け付け、学習3件・検証1件の `train.data`/`valid.data` を作りました。公式の音素カバレッジ検査は `AP`・`SP` の出現を要求するため、#181 の起動入口(不足が `AP`・`SP` だけの場合に限り許可)を通して実行しています。実素材・実GPU学習は未検証です。

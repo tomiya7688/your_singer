@@ -11,7 +11,11 @@ import tempfile
 import wave
 from pathlib import Path
 
+from .mfa_boundary_quality import phoneme_sequence_sha256
+
 SCHEMA = "your-singer-diffsinger-duration-v1"
+# Duration教師として受理する唯一の音素時刻の方式。DiffSingerAudioClip と同じ値を使う。
+MFA_ALIGNMENT_METHOD = "mfa-japanese-phone-forced-alignment-v1"
 # 固定ソースの取得情報。Duration入力の来歴に sha256 を残し、どの固定版から作ったかを辿れるようにする。
 SOURCE_LOCK = Path(__file__).resolve().parent.parent / "resources" / "diffsinger-source.lock.json"
 # 公式 variance binarizer(v2.5.1, predict_dur=true)が要求する列: name, ph_seq, ph_dur, ph_num。
@@ -104,6 +108,53 @@ def _read_verified_wav(path: Path, expected: object) -> bytes:
 
 
 # {
+#   責務: [_verify_measurement: 採用候補のクリップが、MFA実測の測定記録と同じ音素列・音素長であることを確かめる]
+#   処理: [
+#     1: 来歴の測定方式がMFA実測か確かめる(記録が無い・別方式は拒否する)
+#     2: 測定記録のsha256を照合してから読む
+#     3: 測定記録の音素列・音素列のsha256・各音素長をクリップと照合する
+#   ]
+#   引数: [source: 音響入力の領域, record: 音響入力の来歴の1件, phones: クリップの音素列, durations: クリップの音素長(秒)]
+#   エラー: [方式の欠落・別方式、測定記録の欠落・hash不一致・音素列/音素長の不一致で ValueError]
+#   補足: [未校正の境界は拒否しない。測定方式と照合の規則は既存の DiffSingerAudioClip に従う]
+# }
+def _verify_measurement(
+    source: Path, record: dict, phones: list[str], durations: list[float]
+) -> None:
+    method = record.get("alignment_method")
+    if method is None:
+        raise ValueError("音響入力に測定方式が記録されていません。音響入力を再生成してください。")
+    if method != MFA_ALIGNMENT_METHOD:
+        raise ValueError("MFA実測ではないため Duration 教師に使えません。")
+    reference = record.get("measurement")
+    name = record["name"]
+    if (
+        not isinstance(reference, dict)
+        or reference.get("path") != f"measurements/{name}.json"
+        or not isinstance(reference.get("sha256"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", reference["sha256"])
+    ):
+        raise ValueError("音素の測定記録がありません。音響入力を再生成してください。")
+    data = (source / "measurements" / f"{name}.json").read_bytes()
+    if hashlib.sha256(data).hexdigest() != reference["sha256"]:
+        raise ValueError("音素の測定記録が音響入力の作成後に変更されています。")
+    document = json.loads(data.decode("utf-8"))
+    timings = document.get("phonemes")
+    if not isinstance(timings, list) or not all(isinstance(t, dict) for t in timings):
+        raise ValueError("測定記録の音素区間が不正です。")
+    if [t.get("phoneme") for t in timings] != phones:
+        raise ValueError("測定記録の音素列がクリップの音素列と一致しません。")
+    if document.get("phoneme_sha256") != phoneme_sequence_sha256(phones):
+        raise ValueError("測定記録の音素列のsha256が一致しません。")
+    for timing, duration_sec in zip(timings, durations, strict=True):
+        start, end = timing.get("start_sec"), timing.get("end_sec")
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in (start, end)):
+            raise ValueError("測定記録の音素時刻に有限な数値が必要です。")
+        if not math.isclose(end - start, duration_sec, abs_tol=1e-6):
+            raise ValueError("測定記録の音素長がクリップの音素長と一致しません。")
+
+
+# {
 #   責務: [_boundary_flags: 音素列から長音・促音の測定方式に関わる境界フラグを導出する]
 #   処理: [促音(cl)を含めば boundary_quality を low にする。同じ母音が隣接すれば長音の内部は測定していないとする。該当が無ければ空にする]
 #   引数: [phones: 採用クリップの音素列]
@@ -181,6 +232,8 @@ def prepare_diffsinger_duration(payload: dict) -> dict:
                         source / "wavs" / f"{name}.wav", record.get("wav_sha256")
                     )
                     _validate_clip(data, phones, durations)
+                    # MFA実測の測定記録と音素列・音素長が一致するクリップだけをDuration教師にする。
+                    _verify_measurement(source, record, phones, durations)
                     ph_num = group_moras(phones)
                 except (KeyError, ValueError, OSError) as error:
                     # 推測値を実測として通さず、理由を残して保留する(素材は消さない)。

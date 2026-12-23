@@ -243,6 +243,8 @@ class DiffSingerAcousticInput:
                     {
                         "name": name,
                         "segment_id": item["segment_id"],
+                        # DiffSingerAudioClip が受理した方式を残し、Duration入力が再確認できるようにする。
+                        "alignment_method": item["alignment_method"],
                         "crop": crop,
                         "wav_sha256": wav_sha256,
                         "measurement": measurement,
