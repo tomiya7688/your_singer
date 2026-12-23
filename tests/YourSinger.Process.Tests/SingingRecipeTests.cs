@@ -1,4 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using YourSinger.Data.Models;
+using YourSinger.Process.Processing.Singing;
 using YourSinger.Process.Processing.Training;
 
 namespace YourSinger.Process.Tests;
@@ -292,5 +296,59 @@ public sealed class SingingRecipeTests
         var classic = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic"));
         Assert.Equal(DiffSingerConfigRecipeCompiler.HashOf(official), classic.ConfigHash);
         Assert.Equal(official.OrderBy(x => x.Key, StringComparer.Ordinal), classic.Overrides.OrderBy(x => x.Key, StringComparer.Ordinal));
+    }
+
+    // {
+    //   "責務": {"ConfigOverlay": "Recipeの設定overlayが、Trainerへ渡す形とhashになること、作れない・教師のないtrueを止めることを確認する"},
+    //   "補足": ["CPUのみ。Trainerやworkerは起動しない", "実際の学習結果・音声の質感は対象外"]
+    // }
+    [Fact]
+    public void OverlayPayload_NullRecipe_IsNull()
+    {
+        Assert.Null(DiffSingerTrainerService.ConfigOverlayPayload(null));
+    }
+
+    [Fact]
+    public void OverlayPayload_ClassicRecipe_HasYamlAndSha256OfUtf8Bytes()
+    {
+        var recipe = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic"));
+        var payload = DiffSingerTrainerService.ConfigOverlayPayload(recipe);
+        Assert.NotNull(payload);
+        Assert.Equal(DiffSingerConfigRecipeCompiler.ToOverlayYaml(recipe), payload!.Value.Yaml);
+        Assert.Equal(
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload.Value.Yaml))),
+            payload.Value.Sha256);
+    }
+
+    [Fact]
+    public void OverlayPayload_ExpressiveRecipe_IsRefused_BecauseTeacherFeaturesDoNotExistYet()
+    {
+        // 教師の特徴列は学習入力にまだ無いため、true を含むoverlayは渡さず明示的に止める。
+        var teachers = new HashSet<string>(["breathiness", "energy", "tension", "voicing"]);
+        var recipe = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.expressive_complex"), teachers);
+        Assert.True(recipe.Ready);
+        Assert.Throws<InvalidOperationException>(() => DiffSingerTrainerService.ConfigOverlayPayload(recipe));
+    }
+
+    [Fact]
+    public void OverlayPayload_BlockedRecipe_IsRefused()
+    {
+        var recipe = DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.expressive_complex"), new HashSet<string>());
+        Assert.Throws<InvalidOperationException>(() => DiffSingerTrainerService.ConfigOverlayPayload(recipe));
+    }
+
+    [Fact]
+    public void ReportedOverlayHash_MustMatchSentHash_AndAbsentWhenNotSent()
+    {
+        var sent = DiffSingerTrainerService.ConfigOverlayPayload(
+            DiffSingerConfigRecipeCompiler.Compile(Preset("builtin.classic_synthetic")))!.Value.Sha256;
+        using var matched = JsonDocument.Parse("{\"config_overlay_sha256\":\"" + sent + "\"}");
+        DiffSingerTrainerService.VerifyReportedOverlayHash(matched.RootElement, sent);
+        using var missing = JsonDocument.Parse("{}");
+        Assert.Throws<InvalidOperationException>(() => DiffSingerTrainerService.VerifyReportedOverlayHash(missing.RootElement, sent));
+        using var other = JsonDocument.Parse("{\"config_overlay_sha256\":\"0000\"}");
+        Assert.Throws<InvalidOperationException>(() => DiffSingerTrainerService.VerifyReportedOverlayHash(other.RootElement, sent));
+        DiffSingerTrainerService.VerifyReportedOverlayHash(missing.RootElement, null);
+        Assert.Throws<InvalidOperationException>(() => DiffSingerTrainerService.VerifyReportedOverlayHash(other.RootElement, null));
     }
 }

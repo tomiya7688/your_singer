@@ -68,6 +68,64 @@ def verify_config_sha256(config_path: Path, expected) -> str:
     return actual
 
 
+# 固定DiffSingerのAcoustic設定のうち、Recipeのoverlayが設定してよい表現埋め込みキー(公式acoustic.yamlに存在するもの)。
+RECIPE_OVERLAY_KEYS = (
+    "use_breathiness_embed",
+    "use_energy_embed",
+    "use_tension_embed",
+    "use_voicing_embed",
+)
+_OVERLAY_LINE = re.compile(r"(use_[a-z]+_embed): (true|false)")
+
+
+# {
+#   責務: [write_recipe_overlay: 質感Recipeの設定overlayを検証し、実configを base_config に持つoverlayとして書き出す]
+#   処理: [1: overlay全体のSHA-256を計画と照合する 2: 1行ずつ公式の表現埋め込みキーと真偽値だけを許す 3: base_config へ重ねたYAMLを出力先へ書く]
+#   引数: [base_config: 実configのパス, overlay_yaml: Recipeが作った「キー: 真偽値」の行, expected_sha256: 計画のSHA-256(16進), output_dir: ジョブ専用の出力先]
+#   戻り値: [(path, sha256): 書き出したoverlayのパスと、その内容のSHA-256(16進小文字)]
+#   エラー: [ValueError: hash不一致・未指定、未知キー、重複、書式不正、教師の特徴列が無いため true を指定した場合、空の場合]
+#   補足: [表現教師の特徴列はbinarizeがまだ作らないため、true は受け付けない(空値を0にして水増ししない)]
+# }
+def write_recipe_overlay(base_config: Path, overlay_yaml: str, expected_sha256, output_dir: Path):
+    actual = hashlib.sha256(overlay_yaml.encode("utf-8")).hexdigest()
+    if not expected_sha256 or str(expected_sha256).lower() != actual:
+        raise ValueError(
+            f"設定overlayのSHA-256が計画と一致しません: 計画={expected_sha256} 実={actual}"
+        )
+    seen: set[str] = set()
+    for line in overlay_yaml.splitlines():
+        match = _OVERLAY_LINE.fullmatch(line)
+        if match is None:
+            raise ValueError(f"設定overlayの行が不正です: {line!r}")
+        key, value = match.groups()
+        if key not in RECIPE_OVERLAY_KEYS:
+            raise ValueError(f"未知の設定キーです: {key}")
+        if key in seen:
+            raise ValueError(f"設定キーが重複しています: {key}")
+        if value == "true":
+            raise ValueError(
+                f"{key}=true には実測の教師の特徴列が必要ですが、学習入力にはまだありません。"
+            )
+        seen.add(key)
+    if not seen:
+        raise ValueError("設定overlayが空です。")
+    path = output_dir / "recipe-overlay.yaml"
+    if path.exists():
+        raise FileExistsError(f"設定overlayが既にあります(上書きしません): {path}")
+    path.write_text(
+        "\n".join(
+            [
+                "base_config:",
+                f"  - {json.dumps(str(base_config.resolve()))}",
+                *overlay_yaml.splitlines(),
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path, actual
+
+
 # { 責務: [_has_weight_manifest: 学習入力が区間Weight manifestを持つか(重み付き学習が必要か)を返す] }
 def _has_weight_manifest(job_dir: Path) -> bool:
     dataset = job_dir / "dataset.json"
@@ -127,14 +185,26 @@ def train_diffsinger(payload: dict) -> dict:
         _config_sha256=verify_config_sha256(config_path, payload.get("expected_config_sha256")),
     )
     output_dir.mkdir(parents=True, exist_ok=True)
+    overlay_sha256 = None
+    # Recipeの設定overlayがあれば、実configを base_config に持つ overlay を作り、それを学習の入口にする。
+    if payload.get("config_overlay_yaml") is not None:
+        config_path, overlay_sha256 = write_recipe_overlay(
+            config_path,
+            str(payload["config_overlay_yaml"]),
+            payload.get("expected_config_overlay_sha256"),
+            output_dir,
+        )
     try:
-        return _run_training(
+        result = _run_training(
             payload, trainer_root, trainer_python, trainer_entry, config_path, exp_name, output_dir
         )
     except BaseException as error:
         # 取消・タイムアウト・異常終了を区別して診断用に残す。成功として公開しない。
         record_failure(output_dir, classify(error), str(error))
         raise
+    # 使った設定overlayのSHA-256を結果に残す(overlayが無ければ null)。C#側で計画と照合する。
+    result["config_overlay_sha256"] = overlay_sha256
+    return result
 
 
 # { 責務: [_run_training: 検証済みのパスで学習を実行し、成果物と実行記録を返す(失敗は呼び出し側が記録する)] }
