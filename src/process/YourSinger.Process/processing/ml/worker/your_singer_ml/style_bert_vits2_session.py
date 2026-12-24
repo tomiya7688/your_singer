@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from .run_report import sha256_file
+from .cpu_threads import apply_cpu_threads, resolve_cpu_threads
 from .style_bert_vits2_runtime import isolated_environment
 from .style_bert_vits2_weighted_sampler import load_weight_manifest
 from .style_bert_vits2_bundle import StyleBertVits2Bundle
@@ -358,11 +359,14 @@ class StyleBertVits2TrainingSession:
         ]
 
     # {
-    #   責務: [environment: キャッシュ・一時領域・Python探索先を専用環境へ固定する]
-    #   エラー: [環境領域を作成できない場合に失敗する]
+    #   責務: [environment: キャッシュ・一時領域・Python探索先・CPUスレッド数を専用環境へ固定する]
+    #   エラー: [環境領域を作成できない場合に失敗する。cpu_threads が範囲外・非数の場合は ValueError]
     # }
     def environment(self) -> dict[str, str]:
-        return isolated_environment(self.output, self.trainer, self.python)
+        return apply_cpu_threads(
+            isolated_environment(self.output, self.trainer, self.python),
+            resolve_cpu_threads(self.payload.get("cpu_threads")),
+        )
 
     # {
     #   責務: [require_training_features: 前処理後の音声・BERT・スタイル特徴を確認する]
