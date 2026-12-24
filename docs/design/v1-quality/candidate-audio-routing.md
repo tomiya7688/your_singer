@@ -122,6 +122,13 @@ Source (immutable)
 
 **実装状況（Q04・#121）**: 用途別の選択は `candidate_selection.py` で実装しました（採用条件の版 `q04-provisional-1`）。閾値と重みは暫定値で、gold set による校正は未実施です。候補ごとの判定（`candidate_verdicts`: adopt・review・alternative・exclude と `reason_codes`）と、閾値の上書き（`thresholds`、既定値は `DEFAULT_THRESHOLDS`）を追加しました。詳細は [実装パケット](../packets/accuracy-q00-q12.md) の #121 節を参照してください。
 
+追加で次を実装しました（CPUの合成データで検証、実素材・Q00 gold setでの校正は未実施）。
+
+- モデル版の混在（同じ指標で `model_revisions` が候補間で違う）は、score_kind の混在と同じく比較せず `invalid:model_revision_mismatch:<指標>` で除外し、`unknown` にします。
+- 元音（`is_original`）が比較可能なら `fallback_candidate_id` に元音IDを入れます。判定が `supported` でない時は呼出元がこの元音を使い、元音が比較できない時は `None` にします。
+- `audio_quality.to_candidate_metrics` は分離後のRMS比を `separated_energy_ratio`（score_kind `separated_rms_ratio`）として渡し、`music_residual` と `artifact` は未測定（None）にします。RMS比から残BGMの割合を主張しません。
+- `AudioPreprocessingRecord`（C#）と `processing/dataset/` への保存項目の追加は、この変更では行っていません。
+
 ## 6. 誤判定・劣化への対策
 
 - 完全な無音でないのに分離後に音声が消えた → 元音に戻し、候補を `invalid_speech_loss` と記録。

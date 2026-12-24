@@ -433,5 +433,65 @@ class CandidateVerdictTests(unittest.TestCase):
         self.assertNotIn("score_kind_mismatch", result["reasons"])
 
 
+# {
+#   責務: [CandidateRevisionAndFallbackTests: モデル版の不一致の除外と、元音に戻す規則を合成データで確認する]
+#   処理: [1: 同じ指標でモデル版が違う候補を比較せず unknown にする 2: 元音が比較可能な時だけ fallback_candidate_id に入ることを確認する]
+# }
+class CandidateRevisionAndFallbackTests(unittest.TestCase):
+    # {
+    #   責務: [test_model_revision_mismatch_is_not_compared: 同じ指標でモデル版が違えば比較せず unknown にすることを確認する]
+    #   処理: [1: 2候補で speech_preservation のモデル版を変える 2: unknown と model_revision_mismatch の理由・除外理由を確認する]
+    # }
+    def test_model_revision_mismatch_is_not_compared(self):
+        first = candidate("raw-0", speech_preservation=0.9, music_residual=0.1, artifact=0.1)
+        first["model_revisions"] = {"speech_preservation": "asr-rev-1"}
+        second = candidate("sep-1", speech_preservation=0.5, music_residual=0.1, artifact=0.1)
+        second["model_revisions"] = {"speech_preservation": "asr-rev-2"}
+        result = select_for_task("asr", [first, second], CALIBRATED)
+        self.assertEqual(result["decision"], "unknown")
+        self.assertIsNone(result["candidate_id"])
+        self.assertIn("model_revision_mismatch", result["reasons"])
+        self.assertEqual(
+            result["excluded"]["raw-0"], "invalid:model_revision_mismatch:speech_preservation"
+        )
+
+    # {
+    #   責務: [test_same_model_revision_is_compared_normally: モデル版が揃っていれば従来どおり比較することを確認する]
+    #   処理: [1: 全候補に同じモデル版を付ける 2: 採用が決まり、モデル版の理由が出ないことを確認する]
+    # }
+    def test_same_model_revision_is_compared_normally(self):
+        first = candidate("raw-0", speech_preservation=0.9, music_residual=0.1, artifact=0.1)
+        second = candidate("sep-1", speech_preservation=0.5, music_residual=0.1, artifact=0.1)
+        for item in (first, second):
+            item["model_revisions"] = {"speech_preservation": "asr-rev-1"}
+        result = select_for_task("asr", [first, second], CALIBRATED)
+        self.assertEqual(result["candidate_id"], "raw-0")
+        self.assertNotIn("model_revision_mismatch", result["reasons"])
+
+    # {
+    #   責務: [test_fallback_is_original_when_original_is_comparable: 元音が比較可能なら fallback_candidate_id が元音になることを確認する]
+    #   処理: [1: 元音に is_original を付け、判定が比較待ちになる入力を作る 2: fallback_candidate_id が元音IDになることを確認する]
+    # }
+    def test_fallback_is_original_when_original_is_comparable(self):
+        original = candidate("raw-0", speech_preservation=0.9, music_residual=0.5, artifact=0.1)
+        original["is_original"] = True
+        other = candidate("sep-A", speech_preservation=0.9, music_residual=0.5, artifact=0.12)
+        result = select_for_task("f0", [original, other], CALIBRATED)
+        self.assertEqual(result["decision"], "needs_comparison")
+        self.assertEqual(result["fallback_candidate_id"], "raw-0")
+
+    # {
+    #   責務: [test_fallback_is_none_when_original_cannot_be_compared: 元音が比較不能なら fallback を作らないことを確認する]
+    #   処理: [1: 元音を無効にした入力を作る 2: unknown で fallback_candidate_id が None になることを確認する]
+    # }
+    def test_fallback_is_none_when_original_cannot_be_compared(self):
+        original = candidate("raw-0", status="invalid", speech_preservation=0.9)
+        original["invalid_reason"] = "unreadable_wav"
+        original["is_original"] = True
+        result = select_for_task("asr", [original], CALIBRATED)
+        self.assertEqual(result["decision"], "unknown")
+        self.assertIsNone(result["fallback_candidate_id"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -156,33 +156,42 @@ def measured_metric_names(values: dict[str, ConfidenceValue]) -> frozenset[str]:
 
 
 # {
-#   責務: [to_selection_candidate: 指標ごとの信頼度を候補判定の入力(候補dict)へ変換する。score_kindの混在を判定に渡す]
+#   責務: [to_selection_candidate: 指標ごとの信頼度を候補判定の入力(候補dict)へ変換する。score_kindとモデル版の混在を判定に渡す]
 #   処理: [
 #     1: 測定済みの指標だけ生スコアを入れ、それ以外は None にする(未校正0を低品質と誤判定しない)
-#     2: 指標ごとの score_kind を score_kinds に入れる
-#     3: candidate_id・status・metrics・score_kinds を持つ候補dictを返す
+#     2: 指標ごとの score_kind を score_kinds に、版を持つ指標だけ model_revisions に入れる
+#     3: 元音候補の印 is_original を付け、candidate_id・status・metrics・score_kinds・model_revisions を持つ候補dictを返す
 #   ]
 #   引数: [
 #     candidate_id: 候補ID,
 #     values: 指標名から ConfidenceValue への辞書,
-#     status: 候補の状態(valid・invalid・not_run)
+#     status: 候補の状態(valid・invalid・not_run),
+#     is_original: 元音(分離や整音をしていない候補)なら True
 #   ]
 #   戻り値: [candidate: candidate_selection.select_for_task の候補要素]
-#   補足: [未校正の値は用途判定の入力にしない。校正の有無は measured_metric_names で別に渡す]
+#   補足: [未校正の値は用途判定の入力にしない。校正の有無は measured_metric_names で別に渡す。版が無い指標は版の混在を判定しない]
 # }
 def to_selection_candidate(
-    candidate_id: str, values: dict[str, ConfidenceValue], status: str = "valid"
+    candidate_id: str,
+    values: dict[str, ConfidenceValue],
+    status: str = "valid",
+    is_original: bool = False,
 ) -> dict:
     metrics: dict[str, float | None] = {}
     score_kinds: dict[str, str] = {}
+    model_revisions: dict[str, str] = {}
     for name, value in values.items():
         metrics[name] = quality_input_for_weight(value)
         score_kinds[name] = value.score_kind
+        if value.model_revision is not None:
+            model_revisions[name] = value.model_revision
     return {
         "candidate_id": candidate_id,
         "status": status,
         "metrics": metrics,
         "score_kinds": score_kinds,
+        "model_revisions": model_revisions,
+        "is_original": is_original,
     }
 
 

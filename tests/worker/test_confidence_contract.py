@@ -361,6 +361,32 @@ class ConfidenceContractTests(unittest.TestCase):
         self.assertEqual("insufficient_labels", record["ece"]["status"])
         self.assertNotIn("value", record["ece"])
 
+    # {
+    #   責務: [test_selection_handover_carries_model_revision_and_original_flag: 候補へ渡す時にモデル版と元音の印が残ることを確認する]
+    #   処理: [1: 版の違う測定値と元音フラグ付きで候補を作る 2: model_revisions と is_original が候補に残り、版の不一致で unknown になることを確認する]
+    # }
+    def test_selection_handover_carries_model_revision_and_original_flag(self):
+        from your_singer_ml.candidate_selection import select_for_task
+
+        def values(revision: str) -> dict:
+            return {
+                "speech_preservation": ConfidenceValue(
+                    raw_score=0.9,
+                    score_kind="asr_logprob_sigmoid",
+                    calibration_status="uncalibrated",
+                    model_revision=revision,
+                ),
+            }
+
+        original = to_selection_candidate("raw-0", values("asr-fixture-1"), is_original=True)
+        other = to_selection_candidate("sep-1", values("asr-fixture-2"))
+        self.assertEqual(original["model_revisions"], {"speech_preservation": "asr-fixture-1"})
+        self.assertTrue(original["is_original"])
+        self.assertFalse(other["is_original"])
+        result = select_for_task("asr", [original, other], frozenset({"speech_preservation"}))
+        self.assertEqual(result["decision"], "unknown")
+        self.assertIn("model_revision_mismatch", result["reasons"])
+
 
 if __name__ == "__main__":
     unittest.main()
