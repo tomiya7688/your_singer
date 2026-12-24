@@ -61,16 +61,17 @@ class CandidateRoutingTests(unittest.TestCase):
         self.assertEqual(["raw", "separated"], plan["candidates"])
 
     # {
-    #   責務: [test_zero_and_short_inputs_keep_only_the_original: 無音・短い入力では分離を試さず原音だけ残す]
+    #   責務: [test_zero_and_short_inputs_keep_only_the_original: 無音では分離を試さず原音だけ残す。短い入力は判定できないため安全側で分離を通す]
     # }
     def test_zero_and_short_inputs_keep_only_the_original(self):
         silent = diagnose_audio(array.array("h", [0] * RATE * 2), RATE)
         self.assertEqual("no_signal", silent["kind"])
         self.assertEqual(["raw"], plan_candidates(silent)["candidates"])
 
+        # 短い入力は判定できないため、判定不能と同じく分離を通す(安全側)。
         short = diagnose_audio(array.array("h", [1000] * (RATE // 2)), RATE)
         self.assertEqual("too_short", short["kind"])
-        self.assertEqual(["raw"], plan_candidates(short)["candidates"])
+        self.assertEqual(["raw", "separated"], plan_candidates(short)["candidates"])
 
     # {
     #   責務: [test_invalid_rate_is_reported_not_guessed: サンプルレートが不正なら判定せず理由を返す]

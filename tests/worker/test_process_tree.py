@@ -104,6 +104,41 @@ class ProcessTreeTests(unittest.TestCase):
             trainer = int(pid_file.read_text())
             self.assertTrue(wait_until_dead(trainer), "タイムアウト後に眠るTrainerが残っています")
 
+    # {
+    #   責務: [test_kill_tree_returns_quickly_when_the_leader_is_an_unreaped_zombie: 終了済みで未回収(ゾンビ)のleaderを持つグループを、kill_treeが猶予を待たずに回収することを確認する]
+    #   処理: [子を残して即終了するleaderを起動し、終了を待ってから kill_tree の所要時間と子孫の生存を確認する]
+    #   補足: [POSIX専用。修正前は killpg(0) がゾンビleaderを生存扱いにして猶予の5秒を毎回待っていた]
+    # }
+    @unittest.skipIf(sys.platform == "win32", "POSIXのプロセスグループ回収のみ対象")
+    def test_kill_tree_returns_quickly_when_the_leader_is_an_unreaped_zombie(self):
+        leader_leaving_child = (
+            "import subprocess,sys;"
+            "c=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']);"
+            "open(sys.argv[1],'w').write(str(c.pid))"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            pid_file = Path(directory) / "child.pid"
+            process = subprocess.Popen(
+                [sys.executable, "-c", leader_leaving_child, str(pid_file)],
+                start_new_session=True,
+            )
+            # waitid(WNOWAIT)で終了だけを待ち、leaderを回収しない(ゾンビのまま残す)。
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT):
+                    break
+                time.sleep(0.05)
+            self.assertTrue(pid_file.is_file(), "子プロセスが起動しませんでした")
+            child = int(pid_file.read_text())
+
+            started = time.monotonic()
+            process_tree.kill_tree(process)
+            elapsed = time.monotonic() - started
+
+            self.assertLess(elapsed, process_tree.KILL_GRACE_SECONDS - 2, "猶予を待ちすぎています")
+            self.assertIsNotNone(process.returncode, "leaderが回収されていません")
+            self.assertTrue(wait_until_dead(child), "kill_tree後に子孫が残っています")
+
 
 # 作業者(worker)の代わりに Trainer 相当を起動する補助プログラム。Trainer は孫(sleep相当)を起動し、
 # 自分・孫のPIDを書き出してから待ち続ける。作業者は run_reclaiming の戻りを待つだけで、外からSIGINT/SIGKILLされる。
