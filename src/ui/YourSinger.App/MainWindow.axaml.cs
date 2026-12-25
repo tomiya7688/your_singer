@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         InitializePlanSelection();
+        ApplyTrainingCpuCores(null);
     }
 
     private async void OnSelectFolderClick(object? sender, RoutedEventArgs e)
@@ -192,6 +193,7 @@ public sealed partial class MainWindow : Window
             return;
 
         _manifest ??= await _projectRepository.LoadAsync(_workspace);
+        ApplyTrainingCpuCores(_manifest);
         if (_manifest is not null)
         {
             var ready = _manifest.Sources.Count(x => x.AnalysisState == SourceAnalysisState.Ready);
