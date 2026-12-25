@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from .diffsinger_device import resolve_accelerator, write_device_overlay
+from .cpu_threads import apply_cpu_threads, resolve_cpu_threads
 from .diffsinger_duration_input import SOURCE_LOCK
 from .diffsinger_initialization import (
     collect_checkpoints,
@@ -214,6 +215,8 @@ def _run_training(
     # 学習モード(fine_tune / from_scratch)が指定されたときは、初期化方式を固定するoverlayのconfigで起動する。
     plan = prepare_initialization(payload, config_path, output_dir, exp_name)
     environment = _build_training_environment(output_dir)
+    # 利用者指定のCPUコア数を解決し、子プロセスのスレッド数へ反映する(未指定は全コア)。
+    environment = apply_cpu_threads(environment, resolve_cpu_threads(payload.get("cpu_threads")))
     # 公式の設定は base_config を作業ディレクトリ基準の相対パス(configs/base.yaml)で辿る。作業ディレクトリは
     # 出力先(同梱bundleを汚さないため)なので、固定ソースの configs をそこへ複製して辿れるようにする。
     configs = trainer_root / "source" / "configs"
