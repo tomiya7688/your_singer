@@ -97,6 +97,10 @@
         <StackPanel Margin="16" Spacing="14">
           <TextBlock Text="学習設定" FontSize="20" FontWeight="SemiBold" />
           <CheckBox x:Name="AutoCorrectionCheckBox" IsChecked="True" Content="学習用データを自動補完・補正する" />
+          <WrapPanel Orientation="Horizontal">
+            <TextBlock Text="学習に使う CPU コア数（既定は全コア）:" VerticalAlignment="Center" Margin="0,0,6,8" />
+            <ComboBox x:Name="TrainingCpuCoresCombo" Width="200" Margin="0,0,0,8" IsEnabled="False" SelectionChanged="OnTrainingCpuCoresChanged" />
+          </WrapPanel>
           <TextBlock Text="目標の質感(生成目的は話者ごとの「両方/歌唱/トーク」で選びます)" FontWeight="SemiBold" />
           <WrapPanel Orientation="Horizontal">
             <TextBlock Text="トーク:" VerticalAlignment="Center" Margin="0,0,6,8" />

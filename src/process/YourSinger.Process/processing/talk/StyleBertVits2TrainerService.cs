@@ -72,9 +72,11 @@ public sealed class StyleBertVits2TrainerService
         var references = ResolveTimbreReferences(workspace, timbre);
         var emotionStyles = ResolveEmotionStyles(workspace, emotion);
 
+        // 保存済みのCPUコア数指定を読み、指定がある時だけ payload の cpu_threads に入れる。
+        var cpuThreads = await TrainingWorkerPayload.LoadCpuThreadsAsync(workspace, cancellationToken);
         var result = await _workerClient.SendAsync(
             "train_style_bert_vits2",
-            new
+            TrainingWorkerPayload.WithCpuThreads(new
             {
                 resolved_training_mode = job.ResolvedPlan?.ResolvedTrainingMode,
                 initialization_contract_version = InitializationContractVersion,
@@ -92,7 +94,7 @@ public sealed class StyleBertVits2TrainerService
                 dataset_fingerprint = job.DatasetFingerprint,
                 auto_correction_enabled = job.AutoCorrectionEnabled,
                 output_dir = outputDirectory
-            },
+            }, cpuThreads),
             cancellationToken);
 
         if (!result.TryGetProperty("log_path", out JsonElement logPath))
