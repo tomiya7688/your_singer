@@ -238,7 +238,17 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
     public async Task DiffSingerTrainer_RejectsAReportWhoseConfigHashDiffers() =>
         await Assert.ThrowsAsync<InvalidOperationException>(() => RunDiffSingerTrainer(echoConfig: false));
 
-    private async Task RunDiffSingerTrainer(bool echoConfig)
+    [Fact]
+    public async Task DiffSingerTrainer_SendsCpuThreadsWhenSpecified() =>
+        await RunDiffSingerTrainer(echoConfig: true, cpuThreads: 4, cpuCheck: "assert payload['cpu_threads']==4");
+
+    // {
+    //   責務: [RunDiffSingerTrainer: 合成ワーカーでDiffSinger Trainerを起動し、payloadと実行記録の照合を確認する]
+    //   引数: [echoConfig: 報告するconfig hashを正しく返すか, cpuThreads: ジョブのCPUスレッド数(null は未指定), cpuCheck: 合成ワーカーが実行するpython上のpayload照合文]
+    //   エラー: [報告hashが違う、または照合が失敗する場合は例外]
+    // }
+    private async Task RunDiffSingerTrainer(bool echoConfig, int? cpuThreads = null,
+        string cpuCheck = "assert 'cpu_threads' not in payload")
     {
         using var project = new TestProject();
         var output = Path.Combine(project.Workspace.RootPath, "training", "diffsinger", "job-1", "trainer");
@@ -250,6 +260,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             request=json.loads(sys.stdin.readline()); payload=request['payload']
             assert payload['resolved_training_mode']=='from_scratch' and payload['job_id']=='job-1' and payload['seed']==7
             assert payload['initialization']['type']=='random_initialization'
+            {{cpuCheck}}
             report=dict(schema_version='2',job_id='job-1',resolved_mode='from_scratch',observed_mode='from_scratch',seed=7,trainer_exit_code=0,resource_revision=dict(lock='diffsinger-source.lock.json',sha256='0'*64),
                         initialization_observed=dict(type='random_initialization',components=[]),initialization_evidence='staged_before_launch',
                         artifacts=[dict(kind='checkpoint',path='checkpoints/job-1/model_ckpt_steps_1.ckpt',sha256='{{sha}}')])
@@ -266,6 +277,7 @@ public sealed class TrainingRunReportVerifierTests : IDisposable
             Target = TrainingTarget.Singing,
             DatasetFingerprint = "fp",
             Seed = 7,
+            CpuThreads = cpuThreads,
             ResolvedPlan = job.ResolvedPlan
         };
         var configPath = Path.Combine(project.Workspace.RootPath, "config.yaml");

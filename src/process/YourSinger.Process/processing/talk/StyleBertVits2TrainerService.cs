@@ -74,7 +74,8 @@ public sealed class StyleBertVits2TrainerService
 
         var result = await _workerClient.SendAsync(
             "train_style_bert_vits2",
-            new
+            // CPUスレッド数は指定があるときだけ cpu_threads として渡す(null は全コア)。
+            TrainingWorkerPayload.WithCpuThreads(new
             {
                 resolved_training_mode = job.ResolvedPlan?.ResolvedTrainingMode,
                 initialization_contract_version = InitializationContractVersion,
@@ -92,7 +93,7 @@ public sealed class StyleBertVits2TrainerService
                 dataset_fingerprint = job.DatasetFingerprint,
                 auto_correction_enabled = job.AutoCorrectionEnabled,
                 output_dir = outputDirectory
-            },
+            }, job.CpuThreads),
             cancellationToken);
 
         if (!result.TryGetProperty("log_path", out JsonElement logPath))

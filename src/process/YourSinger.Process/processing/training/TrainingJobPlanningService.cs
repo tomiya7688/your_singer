@@ -173,7 +173,8 @@ public sealed class TrainingJobPlanningService
                     Type = TrainingJobVocabulary.PretrainedCheckpoint,
                     Components = [.. options.BaseCheckpoints]
                 },
-            Seed = options.Seed
+            Seed = options.Seed,
+            CpuThreads = options.CpuThreads
         };
     }
 
@@ -305,7 +306,7 @@ public sealed class TrainingJobPlanningService
         await _jobRepository.SaveBatchAsync(workspace, batch, cancellationToken);
     }
 
-    // 再作成では元ジョブの質感・モード・シード・初期重みを引き継ぐ。旧ジョブ(学習方式なし)は既定(auto・natural)になる。
+    // 再作成では元ジョブの質感・モード・シード・CPUスレッド数・初期重みを引き継ぐ。旧ジョブ(学習方式なし)は既定(auto・natural)になる。
     private static TrainingJobOptions? OptionsOf(IEnumerable<TrainingJobRecord> jobs, TrainingTarget target)
     {
         var job = jobs.FirstOrDefault(x => x.Target == target);
@@ -315,6 +316,7 @@ public sealed class TrainingJobPlanningService
             Texture = job.RequestedTexture,
             Mode = job.RequestedTrainingMode!.Value,
             Seed = job.Seed,
+            CpuThreads = job.CpuThreads,
             BaseCheckpoints = job.RequestedTrainingMode == TrainingMode.FineTune
                 ? [.. job.Initialization?.Components ?? []] : []
         };

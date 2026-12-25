@@ -40,17 +40,30 @@ public sealed class StyleBertVits2TrainingTests
         TestProject.AssertNoTrainingInputPublished(project.Workspace);
     }
 
-    // { 責務: [TrainerReceivesThePreparedDatasetAndJobIdentity: ワーカーへ入力と補正設定が渡ることを確認する] }
+    // { 責務: [TrainerReceivesThePreparedDatasetAndJobIdentity: ワーカーへ入力と補正設定が渡ることを確認する。CPUスレッド未指定なら cpu_threads は入らない] }
     [Fact]
-    public async Task TrainerReceivesThePreparedDatasetAndJobIdentity()
+    public async Task TrainerReceivesThePreparedDatasetAndJobIdentity() =>
+        await RunTrainerPayloadCheck(null, "assert 'cpu_threads' not in payload");
+
+    // { 責務: [TrainerSendsCpuThreadsWhenSpecified: CPUスレッド数を指定したジョブでは cpu_threads がワーカーへ渡ることを確認する] }
+    [Fact]
+    public async Task TrainerSendsCpuThreadsWhenSpecified() =>
+        await RunTrainerPayloadCheck(4, "assert payload['cpu_threads']==4");
+
+    // {
+    //   責務: [RunTrainerPayloadCheck: 指定したCPUスレッド数でTrainerを起動し、ワーカーのpayload照合を通ることを確認する]
+    //   引数: [cpuThreads: ジョブのCPUスレッド数(null は未指定), cpuCheck: 合成ワーカーが実行するpython上のpayload照合文]
+    //   エラー: [ワーカー側の照合やTrainerの結果が契約と違う場合は例外]
+    // }
+    private static async Task RunTrainerPayloadCheck(int? cpuThreads, string cpuCheck)
     {
         using var project = new TestProject();
         await project.SeedAsync(project.Segment("sample"));
-        var job = await CreateJob(project);
+        var job = await CreateJob(project, cpuThreads);
         await new StyleBertVits2DatasetBuilder(project.DatasetRepository)
             .BuildAsync(project.Workspace, job, "話者", TestProject.Token);
         // 合成ワーカーは学習せず、アプリからの入力契約だけを照合する。
-        var code = """
+        var code = $$"""
             import json,sys
             from pathlib import Path
             request=json.loads(sys.stdin.readline()); payload=request['payload']
@@ -60,6 +73,7 @@ public sealed class StyleBertVits2TrainingTests
                 assert payload[key]==record[key]
             assert Path(payload['output_dir'])==dataset/'trainer'
             assert payload['resolved_training_mode'] is None and payload['seed'] is None
+            {{cpuCheck}}
             import hashlib
             trainer=dataset/'trainer'; trainer.mkdir(exist_ok=True)
             (trainer/'model.safetensors').write_bytes(b'weights')
@@ -77,10 +91,15 @@ public sealed class StyleBertVits2TrainingTests
         Assert.Equal(TrainingRunVerificationStatus.Verified, job.RunVerification!.Status);
     }
 
-    // { 責務: [CreateJob: 補正OFFの合成トーク学習ジョブを作成する] }
-    private static async Task<TrainingJobRecord> CreateJob(TestProject project) => Assert.Single((await project.Planner()
+    // {
+    //   責務: [CreateJob: 補正OFFの合成トーク学習ジョブを作成する]
+    //   引数: [project: テスト用の作業領域, cpuThreads: 指定するCPUスレッド数(null は未指定)]
+    //   戻り値: [TrainingJobRecord: 作成された唯一のトーク学習ジョブ]
+    // }
+    private static async Task<TrainingJobRecord> CreateJob(TestProject project, int? cpuThreads = null) => Assert.Single((await project.Planner()
         .CreateBatchAsync(project.Workspace, [new SpeakerTrainingSelection
         {
-            SpeakerId = "spk_a", Target = TrainingTarget.Talk, AutoCorrectionEnabled = false
+            SpeakerId = "spk_a", Target = TrainingTarget.Talk, AutoCorrectionEnabled = false,
+            TalkOptions = cpuThreads is null ? null : new TrainingJobOptions { CpuThreads = cpuThreads }
         }], TestProject.Token)).Jobs);
 }

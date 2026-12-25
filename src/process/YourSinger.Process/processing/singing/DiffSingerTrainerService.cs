@@ -58,7 +58,8 @@ public sealed class DiffSingerTrainerService
 
         var result = await _workerClient.SendAsync(
             "train_diffsinger",
-            new
+            // CPUスレッド数は指定があるときだけ cpu_threads として渡す(null は全コア)。
+            TrainingWorkerPayload.WithCpuThreads(new
             {
                 trainer_root = trainerRoot,
                 config_path = configPath,
@@ -71,7 +72,7 @@ public sealed class DiffSingerTrainerService
                 seed = job.Seed,
                 resolved_training_mode = job.ResolvedPlan?.ResolvedTrainingMode,
                 initialization = InitializationPayload(workspace, job)
-            },
+            }, job.CpuThreads),
             cancellationToken);
 
         if (!result.TryGetProperty("log_path", out JsonElement logPath))
@@ -171,7 +172,7 @@ public sealed class DiffSingerTrainerService
         var outputDirectory = Path.Combine(workspace.RootPath, "training", "diffsinger", jobId, "trainer-duration");
         var expName = jobId + "-duration";
         var expectedConfigSha256 = ConfigSha256(configPath);
-        var result = await _workerClient.SendAsync("train_diffsinger", new
+        var result = await _workerClient.SendAsync("train_diffsinger", TrainingWorkerPayload.WithCpuThreads(new
         {
             trainer_root = Path.Combine(AppContext.BaseDirectory, "workers", "diffsinger"),
             config_path = configPath,
@@ -180,7 +181,7 @@ public sealed class DiffSingerTrainerService
             output_dir = outputDirectory,
             job_id = jobId,
             seed = job.Seed
-        }, cancellationToken);
+        }, job.CpuThreads), cancellationToken);
         if (!result.TryGetProperty("log_path", out var logPath) || logPath.GetString() is not { Length: > 0 } path)
             throw new InvalidOperationException("Duration trainer結果にlog_pathがありません。");
         // workerが実際に読んだconfigのhashが、渡したhashと一致することを要求する(欠落も失敗)。

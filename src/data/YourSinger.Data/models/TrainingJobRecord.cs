@@ -49,6 +49,11 @@ public sealed class TrainingJobRecord
     public TrainingMode? ResolvedTrainingMode { get; init; }
     public TrainingInitialization? Initialization { get; init; }
     public int? Seed { get; init; }
+    // {
+    //   責務: [CpuThreads: ジョブが使うCPUスレッド数。旧ジョブは欠落で null(全コア)になる]
+    //   補足: [学習payloadの cpu_threads へ渡す。null のときは payload に入れない]
+    // }
+    public int? CpuThreads { get; init; }
     // 学習入力のfingerprint(training-input-v1)と、使うbackendの識別・固定revision。旧ジョブは null。
     public string? InputFingerprint { get; set; }
     public string? Backend { get; set; }

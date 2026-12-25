@@ -41,6 +41,12 @@ public sealed class TrainingJobOptions
     public TrainingTextureRequest? Texture { get; init; }
     public TrainingMode Mode { get; init; } = TrainingMode.Auto;
     public int? Seed { get; init; }
+    // {
+    //   責務: [CpuThreads: 学習に使うCPUスレッド数(ジョブ単位)]
+    //   既定: [null。null は全コア(Workerが決める)で、payload の cpu_threads も入れない]
+    //   補足: [範囲チェックは Worker 側(resolve_cpu_threads)に任せ、C#では既定へ戻さない]
+    // }
+    public int? CpuThreads { get; init; }
     // fine_tune のときの初期重み。from_scratch では指定できない。
     public List<TrainingInitializationComponent> BaseCheckpoints { get; init; } = [];
 }
