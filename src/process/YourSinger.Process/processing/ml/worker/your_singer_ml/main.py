@@ -75,6 +75,7 @@ COMMANDS = {
     "list_models": ("model_catalog", "list_models"),
     "train_diffsinger": ("diffsinger_training", "train_diffsinger"),
     "train_style_bert_vits2": ("style_bert_vits2_training", "train_style_bert_vits2"),
+    "verify_singing_model": ("singing_inference", "verify_singing_model"),
     "verify_talk_model": ("style_bert_vits2_inference", "verify_talk_model"),
     "generate_phoneme_candidate": ("phoneme_supplement", "generate_phoneme_candidate"),
     "phoneme_supplement_preflight": ("runtime_preflight", "check_phoneme_supplement_runtime"),
