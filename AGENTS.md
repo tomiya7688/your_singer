@@ -38,7 +38,7 @@ Claude Code、Codex、ChatGPT、Copilot、Geminiと人が共有する正本で�
 - 作業終了時はPRを作成し、最新headのCI成功・自己レビュー解決・競合なしを確認してsquashマージします。手順は[作業フロー](dev-guidelines/workflow.md)に従います。
 - force push・mainへの直接push・他者のPRの無断マージを行いません。
 - 実行していない検証を確認済みと書きません。fixture、実モデル、実音声、GUI、CIの根拠をそれぞれ記録します。
-- このWindows端末では`E:\projects\your_singer`で作業し、一時ファイル・cache・非公開素材・生成物もE:内のGit無視対象へ置きます。実行前に[実行環境](dev-guidelines/execution.md)を参照してください。
+- このWindows端末ではEドライブ（`E:\projects\your_singer`）を作業用（一時ファイル・cache・生成物もE:内のGit無視対象）、F/Gドライブをソフトや重いデータ（モデル・データセット等）の保管用とし、Cドライブは可能な限り使いません。実行前に[実行環境](dev-guidelines/execution.md)を参照してください。
 - 開発者向け資料は`dev-guidelines/`、設計・仕様は`docs/`、利用者向け説明はREADMEへ置きます。
 
 ## 必要なときだけ読む
