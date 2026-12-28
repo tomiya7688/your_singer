@@ -32,8 +32,9 @@
 | CI完了待ち→マージ                          | `pwsh tools/dev/finish_pr.ps1 -Pr <番号>`（バックグラウンドで1回だけ実行）                                                        |
 | 検証一式                                   | `pwsh tools/dev/check.ps1`                                                                                                        |
 | リモートブランチ棚卸し・取り込み済み整理   | `python tools/dev/audit_branches.py [--json artifacts/branch-audit.json] [--delete-merged --execute]`                             |
+| Eドライブ一時領域・固定版ツール環境設定    | `. tools/dev/use_local_env.ps1`（`TEMP`/`DOTNET_CLI_HOME`/`NUGET_PACKAGES`等をE:へ設定）                                          |
 
-新しい繰り返しを見つけたら、このtableに足す。設計書に関わる変更は、実装前に[着手前チェック](implementation-ready.md)と[決定記録](../docs/design/decisions.md)・[パケット](../docs/design/README.md)で照合し、食い違いはIssueに書く。
+新しい繰り返しや非効率な手順を見つけたら、遠慮なくルール・スキル・スクリプト自体を書き換えて改善する。設計書に関わる変更は、実装前に[着手前チェック](implementation-ready.md)と[決定記録](../docs/design/decisions.md)・[パケット](../docs/design/README.md)で照合し、食い違いはIssueに書く。
 
 ## 毎回読む規則は削らない
 
