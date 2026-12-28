@@ -31,6 +31,7 @@
 | 到達不能コードの検査（Python・PowerShell） | `pwsh tools/dev/check_unreachable.ps1 [-SelfTest]`（`check.ps1` に含む。C# は警告エラー CS0162、条件による到達不能・JS は対象外） |
 | CI完了待ち→マージ                          | `pwsh tools/dev/finish_pr.ps1 -Pr <番号>`（バックグラウンドで1回だけ実行）                                                        |
 | 検証一式                                   | `pwsh tools/dev/check.ps1`                                                                                                        |
+| リモートブランチ棚卸し・取り込み済み整理   | `python tools/dev/audit_branches.py [--json artifacts/branch-audit.json] [--delete-merged --execute]`                             |
 
 新しい繰り返しを見つけたら、このtableに足す。設計書に関わる変更は、実装前に[着手前チェック](implementation-ready.md)と[決定記録](../docs/design/decisions.md)・[パケット](../docs/design/README.md)で照合し、食い違いはIssueに書く。
 
