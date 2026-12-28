@@ -24,9 +24,10 @@ public sealed class DiffSingerEmotionPresetExportTests
         if (withVariance)
         {
             variance = Path.Combine(root, "variance");
-            Fixture(variance, "dsconfig.yaml", "x: 1\n");
+            Fixture(variance, "dsconfig.yaml", "linguistic: linguistic.onnx\nvariance: variance.onnx\n");
             Fixture(variance, "phonemes.txt", "a\n");
             Fixture(variance, "linguistic.onnx", "fixture");
+            Fixture(variance, "variance.onnx", "fixture");
             Fixture(variance, "dsdict.yaml", "a: [a]\n");
         }
 
