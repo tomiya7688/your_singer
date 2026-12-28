@@ -118,7 +118,16 @@ public sealed class TrainingContractE2ETests
             (out/'trainer.log').write_text('fixture duration\\n',encoding='utf-8')
             ck=out/'checkpoints'/payload['exp_name']; ck.mkdir(parents=True,exist_ok=True)
             (ck/'model_ckpt_steps_1.ckpt').write_bytes(b'weights')
-            reply(dict(log_path=str(out/'trainer.log'),config_sha256=hashlib.sha256(Path(payload['config_path']).read_bytes()).hexdigest()))
+            ckpt=ck/'model_ckpt_steps_1.ckpt'
+            manifest_path=out.parent/'train_weights.json'
+            manifest=json.loads(manifest_path.read_text(encoding='utf-8'))
+            digest=hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+            report=dict(schema_version='2',job_id=payload['job_id'],resolved_mode=payload['resolved_training_mode'],observed_mode=payload['resolved_training_mode'],seed=payload['seed'],resource_revision=dict(lock='diffsinger-source.lock.json',sha256='0'*64),
+                trainer_exit_code=0,initialization_observed=None,
+                artifacts=[dict(kind='checkpoint',path=ckpt.relative_to(out).as_posix(),sha256=hashlib.sha256(ckpt.read_bytes()).hexdigest())],
+                weight_sampling=dict(applied=True,sampler_version='weighted-bucket-v1',seed=payload['seed'],item_count=len(manifest['items']),
+                    min_weight=0.1,max_weight=1.0,manifest_sha256=digest,iterations=1,last_epoch=0))
+            reply(dict(log_path=str(out/'trainer.log'),config_sha256=hashlib.sha256(Path(payload['config_path']).read_bytes()).hexdigest(),run_report=report))
         elif command=='train_diffsinger':
             out=Path(payload['output_dir']); out.mkdir(parents=True,exist_ok=True)
             config=Path(payload['config_path'])
