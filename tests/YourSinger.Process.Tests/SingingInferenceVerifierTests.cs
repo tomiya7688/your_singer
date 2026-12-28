@@ -74,6 +74,7 @@ public sealed class SingingInferenceVerifierTests
         File.WriteAllText(Path.Combine(root, "dsdur", "phonemes.txt"), "a\n");
         File.WriteAllText(Path.Combine(root, "dsdur", "dsconfig.yaml"), "phonemes: phonemes.txt\nlinguistic: linguistic.onnx\ndur: dur.onnx\n");
         File.WriteAllText(Path.Combine(root, "dsvocoder", "vocoder.yaml"), "model: nsf_hifigan\n");
+        File.WriteAllBytes(Path.Combine(root, "dsvocoder", "vocoder.onnx"), [1, 2, 3, 4]);
         File.WriteAllText(Path.Combine(root, "phonemes.txt"), "a\n");
         File.WriteAllText(Path.Combine(root, "character.txt"), "name=singer_a\n");
         File.WriteAllText(Path.Combine(root, "character.yaml"), "name: singer_a\nsinger_type: diffsinger\ntext_file_encoding: utf-8\n");

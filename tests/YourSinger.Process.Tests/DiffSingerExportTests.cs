@@ -171,6 +171,65 @@ public sealed class DiffSingerExportTests
         Assert.Contains("character.yamlに 'text_file_encoding: utf-8' がありません。", errors);
     }
 
+    [Fact]
+    public async Task MissingVocoderModelWeightIsReportedByValidator()
+    {
+        using var project = new TestProject();
+        var outputDirectory = await ExportVoicebankAsync(project);
+        File.Delete(Path.Combine(outputDirectory, "dsvocoder", "vocoder.onnx"));
+
+        var report = new DiffSingerExportValidator().ValidateDetailed(outputDirectory);
+
+        Assert.False(report.IsMinimalCompatible);
+        Assert.Contains(report.Errors, e => e.Contains("Vocoderモデル", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ConfigVersionMismatchIsReportedByValidator()
+    {
+        using var project = new TestProject();
+        var outputDirectory = await ExportVoicebankAsync(project);
+        File.WriteAllText(
+            Path.Combine(outputDirectory, "character.yaml"),
+            "name: 'テスト歌手'\nsinger_type: diffsinger\ntext_file_encoding: utf-8\nversion: legacy-v0\n");
+
+        var errors = new DiffSingerExportValidator().Validate(outputDirectory);
+
+        Assert.Contains(errors, e => e.Contains("versionが未対応です", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task MissingOptionalPitchAndVarianceMarksIncompleteCompatibility()
+    {
+        using var project = new TestProject();
+        var outputDirectory = await ExportVoicebankAsync(project);
+
+        var report = new DiffSingerExportValidator().ValidateDetailed(outputDirectory);
+
+        Assert.True(report.IsMinimalCompatible);
+        Assert.False(report.IsFullCompatible);
+        Assert.Equal(["dspitch", "dsvariance"], report.MissingOptionalSubmodels);
+        Assert.Equal("音響+duration", report.CompositionLabel);
+        Assert.NotNull(report.VocoderSha256);
+    }
+
+    [Fact]
+    public async Task MissingPitchOnnxInsidePitchDirectoryIsReported()
+    {
+        using var project = new TestProject();
+        var outputDirectory = await ExportVoicebankAsync(project);
+        var pitchDir = Path.Combine(outputDirectory, "dspitch");
+        Directory.CreateDirectory(pitchDir);
+        File.WriteAllText(Path.Combine(pitchDir, "dsconfig.yaml"), "linguistic: linguistic.onnx\npitch: pitch.onnx\n");
+        File.WriteAllText(Path.Combine(pitchDir, "phonemes.txt"), "a\n");
+        File.WriteAllBytes(Path.Combine(pitchDir, "linguistic.onnx"), [1, 2]);
+        File.WriteAllText(Path.Combine(pitchDir, "dsdict.yaml"), "a: [a]\n");
+
+        var errors = new DiffSingerExportValidator().Validate(outputDirectory);
+
+        Assert.Contains(errors, e => e.Contains("pitch.onnx", StringComparison.Ordinal));
+    }
+
     // {
     //   責務: [ExportVoicebankAsync: 検証用の正常な声庫を書き出し、出力フォルダを返す]
     //   引数: [project: テスト用プロジェクト]
