@@ -43,7 +43,6 @@ public sealed partial class MainWindow
     private void OnClearReferenceAudioClick(object? sender, RoutedEventArgs e)
     {
         _referenceAudioPath = null;
-        ReferenceAudioConsentCheckBox.IsChecked = false;
         ReferenceAudioText.Text = "未選択(任意です)";
     }
 
