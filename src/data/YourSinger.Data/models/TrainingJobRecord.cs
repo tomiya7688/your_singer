@@ -26,7 +26,11 @@ public sealed class SpeakerTrainingSelection
     // 用途別の設定。未指定(null)は既定(auto・natural)で作成する。Both は用途ごとに独立して指定できる。
     public TrainingJobOptions? TalkOptions { get; init; }
     public TrainingJobOptions? SingingOptions { get; init; }
+    public IReadOnlyList<string> ReferenceAudioPaths { get; init; } = [];
+    public bool ReferenceAudioConsentConfirmed { get; init; }
 }
+
+public sealed record TrainingReferenceAudioEntry(string OriginalName, string RelativePath, string Sha256, double Seconds);
 
 public sealed class TrainingJobRecord
 {
@@ -42,6 +46,7 @@ public sealed class TrainingJobRecord
     public string? ErrorMessage { get; set; }
     public List<string> SegmentIds { get; init; } = [];
     public List<TrainingArtifactRecord> Artifacts { get; init; } = [];
+    public List<TrainingReferenceAudioEntry> ReferenceAudios { get; init; } = [];
     // 以下は学習方式の契約。この項目がない旧ジョブは null で、新規学習の成功として扱わない(再作成が必要)。
     public TrainingTextureRequest? RequestedTexture { get; init; }
     public TrainingMode? RequestedTrainingMode { get; init; }

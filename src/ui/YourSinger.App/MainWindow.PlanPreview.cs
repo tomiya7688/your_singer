@@ -28,14 +28,14 @@ public sealed partial class MainWindow
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "同じ話者の参考音声を選択",
+            Title = "同じ話者の参考音声を選択(wav)",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("音声") { Patterns = ["*.wav", "*.flac", "*.mp3", "*.m4a", "*.ogg", "*.opus"] }]
+            FileTypeFilter = [new FilePickerFileType("WAV音声") { Patterns = ["*.wav"] }]
         });
         if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
         {
             _referenceAudioPath = path;
-            ReferenceAudioText.Text = System.IO.Path.GetFileName(path) + "(同じ話者の参考音声。学習ジョブへの保存は未接続です)";
+            ReferenceAudioText.Text = System.IO.Path.GetFileName(path) + "(同じ話者の参考音声。ジョブ作成時に複製・保存されます)";
         }
     }
 
@@ -43,6 +43,7 @@ public sealed partial class MainWindow
     private void OnClearReferenceAudioClick(object? sender, RoutedEventArgs e)
     {
         _referenceAudioPath = null;
+        ReferenceAudioConsentCheckBox.IsChecked = false;
         ReferenceAudioText.Text = "未選択(任意です)";
     }
 

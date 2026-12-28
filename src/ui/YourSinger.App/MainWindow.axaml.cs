@@ -423,7 +423,9 @@ public sealed partial class MainWindow : Window
                 Target = TargetFromIndex(_speakerTargets[x.Key].SelectedIndex),
                 AutoCorrectionEnabled = AutoCorrectionCheckBox.IsChecked != false,
                 TalkOptions = BuildPlanOptions(TalkTextureCombo),
-                SingingOptions = BuildPlanOptions(SingingTextureCombo)
+                SingingOptions = BuildPlanOptions(SingingTextureCombo),
+                ReferenceAudioPaths = string.IsNullOrWhiteSpace(_referenceAudioPath) ? [] : [_referenceAudioPath],
+                ReferenceAudioConsentConfirmed = ReferenceAudioConsentCheckBox.IsChecked == true
             })
             .ToArray();
 
