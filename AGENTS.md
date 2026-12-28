@@ -51,7 +51,7 @@ Claude Code、Codex、ChatGPT、Copilot、Geminiと人が共有する正本で�
 | 対象の実装・テストを探す                       | [ys-context](.agents/skills/ys-context/SKILL.md)と[作業別の確認先](dev-guidelines/context-map.md)の該当行                                     |
 | 作業開始・検証・レビュー・コミット・PR/マージ  | [作業フロー](dev-guidelines/workflow.md)の該当工程                                                                                            |
 | Python・.NET・ML・配布ビルドを実行する         | [実行環境](dev-guidelines/execution.md)                                                                                                       |
-| 「次」「続けて」・担当交代・中断               | [一括作業](.claude/skills/ys-batch/SKILL.md)、[引き継ぎ](dev-guidelines/handoff.md)と対象Issue/PRの最新記録                                   |
+| 「次」「続けて」・担当交代・中断               | [引き継ぎ](dev-guidelines/handoff.md)と対象Issue/PRの最新記録（連続作業は各製品の入口を参照）                                                 |
 | 指示やskillを追加・整理する                    | [保守方針と参照元](dev-guidelines/context-maintenance.md)                                                                                     |
 | 検証・完了条件・依存方向を確認する             | [ハーネス・ループ・グラフ整備](docs/ENGINEERING.md)                                                                                           |
 | 無料モデルの追加レビューを使う                 | [Qwen Code・無料モデルの運用](QWEN.md)。CLI操作・証跡の正本はローカルの`E:/projects/REVIEW_OPERATIONS.md`と`E:/projects/EXTRA_FREE_REVIEW.md` |
@@ -60,9 +60,7 @@ skillsを自動発見しない環境では、上のリンク先を直接読ん�
 
 ## サブエージェントの使い方
 
-- 実装（コード・テスト・スクリプトの作成と修正）は必ずサブエージェントが行う。主担当は設計・依頼文・結果の確認を受け持つ。
-- 配分の強制: 型と model の対応は `.claude/hooks/delegate_impl.py` が拒否し、毎回の入力時は `.claude/hooks/prompt_cloud.py` が規則を注入する。
-- 担当: `implementer`（haiku、基本）、`implementer-sonnet`（複数ファイル・込み入った不具合）、`implementer-opus`（設計をまたぐ難所。指定を許可済み）。
-- 調査や長い出力の要約は読み取り専用のサブエージェントに分け、結論だけを受け取る。
-- 互いに依存しない作業（Issueをまたぐものを含む）は、並列にサブエージェントへ任せてよい。同じファイルを複数のエージェントに同時に編集させない。後段が前段の結果を必要とする作業は順番に行う。サブエージェントから別のサブエージェントを起動しない。
+- 調査・実装・長い出力の要約をサブエージェントへ分ける場合、同じファイルを複数のエージェントに同時に編集させない。
+- 互いに依存しない作業（Issueをまたぐものを含む）は並列に任せてよく、後段が前段の結果を必要とする作業は順番に行う。サブエージェントから別のサブエージェントを起動しない。
 - 返ってきた結果は、重要な点だけ主担当が原典で確認する。
+- モデル配分・専用フック・製品固有の呼び出し型などの詳細は、各製品の入口（`CLAUDE.md`、`GEMINI.md` 等）に従う。
