@@ -157,10 +157,11 @@ public sealed class DiffSingerTrainerService
     //   戻り値: [logPath: 学習ログのパス]
     //   エラー: [歌唱job以外・計画が未解決または実行不可・worker異常・ログ欠落で失敗する]
     //   補足: [
-    //     解決済み計画は音響モデル(builtin.diffsinger.acoustic)のものを実行可否の関門としてだけ使う。
-    //     Durationの初期化方式は計画に含まれないため initialization は渡さず、固定版の設定どおり新規学習になる(記録は run report に出ない)。
+    //     解決済み計画は音響モデル(builtin.diffsinger.acoustic)のものを、実行可否・学習モード・初期化の関門として使う。
+    //     resolved_training_mode と initialization は音響と同じ計画の値を worker へ渡し、worker の run report を音響と同じ規則で照合する。
     //     重みmanifest(区間weight)は音響学習と同じものを、同名のクリップに対して使う。
-    //     終了時の照合は、worker が報告した config_sha256 と checkpoint の実在だけ(run report の mode・stage 照合は未実装)。
+    //     終了時の照合は、config_sha256・overlay hash・checkpoint の実在に加え、TrainingRunReportVerifier.Verify による mode・初期重み・成果物hash の照合を行う。
+    //     照合結果は job.RunVerification へ書かない(音響の記録を上書きしないため)。Failed は例外にする。
     //   ]
     // }
     public async Task<string> TrainDurationAsync(ProjectWorkspace workspace, TrainingJobRecord job, string configPath,
@@ -183,15 +184,40 @@ public sealed class DiffSingerTrainerService
             exp_name = expName,
             output_dir = outputDirectory,
             job_id = jobId,
-            seed = job.Seed
+            seed = job.Seed,
+            resolved_training_mode = job.ResolvedPlan?.ResolvedTrainingMode,
+            initialization = InitializationPayload(workspace, job)
         }, cpuThreads), cancellationToken);
         if (!result.TryGetProperty("log_path", out var logPath) || logPath.GetString() is not { Length: > 0 } path)
             throw new InvalidOperationException("Duration trainer結果にlog_pathがありません。");
         // workerが実際に読んだconfigのhashが、渡したhashと一致することを要求する(欠落も失敗)。
         VerifyReportedConfigHash(result, expectedConfigSha256);
+        // Duration は overlay を渡さないため、結果にも overlay hash があってはならない(音響と同じ照合)。
+        VerifyReportedOverlayHash(result, null);
         // exit 0 でも checkpoint が無ければ成功にしない(部分成果物を成功として登録しない)。
         RequireCheckpoints(outputDirectory, expName);
+        // worker の実行記録を、音響と同じ規則で計画と実ファイルに照合する。矛盾・欠損は失敗にする。
+        RequireRunReport(job, result, outputDirectory);
         return path;
+    }
+
+    // {
+    //   責務: [RequireRunReport: Duration学習のworker実行記録を、音響と同じ照合規則で計画と実ファイルに照合する]
+    //   処理: [1: 応答の run_report を読む 2: TrainingRunReportVerifier.Verify で mode・初期重み・成果物hash・seed を照合する 3: Failed なら例外にする]
+    //   引数: [job: 解決済み計画つきのDurationジョブ, result: worker の応答, outputDirectory: Duration学習の出力先]
+    //   戻り値: []
+    //   エラー: [記録が無い・旧形式・計画と不一致(Failed)の場合は InvalidOperationException]
+    //   副作用: [job.RunVerification は書き換えない(音響学習の記録を残すため)]
+    // }
+    public static void RequireRunReport(TrainingJobRecord job, JsonElement result, string outputDirectory)
+    {
+        var report = result.TryGetProperty("run_report", out var element)
+            ? TrainingRunReportVerifier.Parse(element)
+            : null;
+        var record = TrainingRunReportVerifier.Verify(job, report, outputDirectory);
+        if (record.Status == TrainingRunVerificationStatus.Failed)
+            throw new InvalidOperationException(
+                "Duration学習の実行記録が計画と一致しません: " + string.Join(" / ", record.Problems));
     }
 
     // {
