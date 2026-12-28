@@ -338,3 +338,25 @@ def log_mel_distance(reference, output) -> float:
     reference_mel = log_mel(normalize_rms(reference))
     output_mel = log_mel(normalize_rms(output))
     return dtw_normalized_distance(reference_mel, output_mel)
+
+
+# {
+#   責務: [compare_checkpoints_command: C#ワーカー要求を受け取り、複数checkpointの比較結果と任意のユーザー選択を返す]
+#   引数: [payload: candidates・expected_key・user_selection(省略可) を含む辞書]
+#   戻り値: [record: rank_candidates の結果（user_selection 指定時は適用済み）]
+#   エラー: [必須フィールド欠落や不正なユーザー選択は ValueError]
+# }
+def compare_checkpoints_command(payload: dict) -> dict:
+    candidates = payload.get("candidates")
+    expected_key = payload.get("expected_key")
+    if not isinstance(candidates, list) or not isinstance(expected_key, dict):
+        raise ValueError("candidates と expected_key が必要です。")
+    record = rank_candidates(candidates, expected_key)
+    user_sel = payload.get("user_selection")
+    if isinstance(user_sel, dict) and user_sel.get("name"):
+        record = apply_user_selection(
+            record,
+            str(user_sel["name"]),
+            str(user_sel.get("reason") or ""),
+        )
+    return record
