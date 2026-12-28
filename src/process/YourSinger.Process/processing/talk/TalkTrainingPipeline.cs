@@ -81,6 +81,30 @@ public sealed class TalkTrainingPipeline(
         var (segments, classification) = await inventory.LoadMaterialAsync(workspace, job, cancellationToken);
         var timbre = new TalkTimbreAdaptationService().Build(segments, classification, job.SpeakerId,
             isAudioReadable: segment => WavDurationReader.Read(workspace, segment) is not null);
-        return timbre.HasReferences ? timbre : throw new InvalidOperationException(timbre.Usage.Reason);
+        if (job.ReferenceAudios.Count == 0)
+            return timbre.HasReferences ? timbre : throw new InvalidOperationException(timbre.Usage.Reason);
+
+        var externalRefs = job.ReferenceAudios
+            .Where(x => File.Exists(Path.Combine(workspace.RootPath, x.RelativePath)))
+            .Select(x => new TalkTimbreReference($"ref:{x.Sha256[..Math.Min(12, x.Sha256.Length)]}", x.OriginalName, x.RelativePath))
+            .ToArray();
+        if (externalRefs.Length == 0)
+            return timbre.HasReferences ? timbre : throw new InvalidOperationException(timbre.Usage.Reason);
+
+        var merged = timbre.References.Concat(externalRefs).ToArray();
+        return new TalkTimbreAdaptationInput
+        {
+            SpeakerId = timbre.SpeakerId,
+            References = merged,
+            Skipped = timbre.Skipped,
+            Usage = new SharedFeatureUsageEntry
+            {
+                Domain = timbre.Usage.Domain,
+                Feature = timbre.Usage.Feature,
+                Support = timbre.Usage.Support,
+                Used = true,
+                Reason = timbre.HasReferences ? timbre.Usage.Reason : "ジョブに保存した外部参考音声を声質参照として使用します。"
+            }
+        };
     }
 }

@@ -93,14 +93,14 @@ public sealed class TrainingPlanPreviewTests
         }
     }
 
-    // { 責務: [参考音声の表示行: 未選択は任意と示し、選択時は同じ話者・手本・未接続を示す] }
+    // { 責務: [参考音声の表示行: 未選択は任意と示し、選択時は同じ話者・ジョブ保存を示す] }
     [Fact]
-    public void DescribeReferenceAudio_ShowsOptionalAndUnconnectedNote()
+    public void DescribeReferenceAudio_ShowsOptionalAndJobSaveNote()
     {
         Assert.Equal("参考音声: 未選択(任意)", TrainingPlanPreview.DescribeReferenceAudio(null));
         var line = TrainingPlanPreview.DescribeReferenceAudio("/x/ref.wav");
         Assert.Contains("ref.wav", line);
         Assert.Contains("同じ話者", line);
-        Assert.Contains("未接続", line);
+        Assert.Contains("ジョブ作成時に複製・保存", line);
     }
 }

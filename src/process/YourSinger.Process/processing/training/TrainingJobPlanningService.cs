@@ -127,6 +127,7 @@ public sealed class TrainingJobPlanningService
         {
             cancellationToken.ThrowIfCancellationRequested();
             var job = BuildJob(selection, target, view);
+            AttachReferenceAudios(workspace, job, selection);
             await AttachAssessmentAsync(workspace, job, view, cancellationToken);
             batch.Jobs.Add(job);
         }
@@ -267,7 +268,9 @@ public sealed class TrainingJobPlanningService
                 AutoCorrectionEnabled = group.Key.AutoCorrectionEnabled,
                 Target = group.Aggregate(TrainingTarget.None, (target, job) => target | job.Target),
                 TalkOptions = OptionsOf(group, TrainingTarget.Talk),
-                SingingOptions = OptionsOf(group, TrainingTarget.Singing)
+                SingingOptions = OptionsOf(group, TrainingTarget.Singing),
+                ReferenceAudioPaths = InheritedReferencePaths(workspace, group),
+                ReferenceAudioConsentConfirmed = group.Any(x => x.ReferenceAudios.Count > 0)
             }).ToArray();
         if (selections.Select(x => x.SpeakerId).Distinct(StringComparer.Ordinal).Count() != selections.Length)
             throw new InvalidOperationException("同じ話者に異なる補完設定が混在しています。話者・用途を選び直して新しいジョブを作成してください。");
@@ -306,6 +309,25 @@ public sealed class TrainingJobPlanningService
     }
 
     // 再作成では元ジョブの質感・モード・シード・初期重みを引き継ぐ。旧ジョブ(学習方式なし)は既定(auto・natural)になる。
+    private static void AttachReferenceAudios(ProjectWorkspace workspace, TrainingJobRecord job, SpeakerTrainingSelection selection)
+    {
+        if (selection.ReferenceAudioPaths.Count == 0)
+            return;
+        var imported = TrainingReferenceAudioService.Import(
+            workspace, job.JobId, selection.ReferenceAudioPaths, selection.ReferenceAudioConsentConfirmed);
+        if (imported.Accepted.Count == 0 && imported.Rejected.Count > 0)
+            throw new InvalidOperationException($"参考音声を取り込めませんでした: {imported.Rejected[0].Reason}");
+        job.ReferenceAudios.AddRange(imported.Accepted.Select(x =>
+            new TrainingReferenceAudioEntry(x.OriginalName, x.RelativePath, x.Sha256, x.Seconds)));
+    }
+
+    private static IReadOnlyList<string> InheritedReferencePaths(ProjectWorkspace workspace, IEnumerable<TrainingJobRecord> jobs) =>
+        jobs.SelectMany(x => x.ReferenceAudios)
+            .Select(x => Path.Combine(workspace.RootPath, x.RelativePath))
+            .Where(File.Exists)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
     private static TrainingJobOptions? OptionsOf(IEnumerable<TrainingJobRecord> jobs, TrainingTarget target)
     {
         var job = jobs.FirstOrDefault(x => x.Target == target);
