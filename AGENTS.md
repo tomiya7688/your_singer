@@ -27,7 +27,7 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 
 # AGENTS.md — 共同作業の入口
 
-Claude Code、Codex、ChatGPT、Copilotと人が共有する正本です。製品別の入口とskillsへ同じ規則を複製しません。
+Claude Code、Codex、ChatGPT、Copilot、Geminiと人が共有する正本です。製品別の入口とskillsへ同じ規則を複製しません。
 
 ## 常に守ること
 
