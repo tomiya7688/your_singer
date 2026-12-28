@@ -425,7 +425,7 @@ public sealed partial class MainWindow : Window
                 TalkOptions = BuildPlanOptions(TalkTextureCombo),
                 SingingOptions = BuildPlanOptions(SingingTextureCombo),
                 ReferenceAudioPaths = string.IsNullOrWhiteSpace(_referenceAudioPath) ? [] : [_referenceAudioPath],
-                ReferenceAudioConsentConfirmed = ReferenceAudioConsentCheckBox.IsChecked == true
+                ReferenceAudioConsentConfirmed = !string.IsNullOrWhiteSpace(_referenceAudioPath)
             })
             .ToArray();
 

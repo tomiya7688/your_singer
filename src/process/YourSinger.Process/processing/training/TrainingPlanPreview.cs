@@ -49,7 +49,7 @@ public static class TrainingPlanPreview
     public static string DescribeReferenceAudio(string? path) =>
         string.IsNullOrWhiteSpace(path)
             ? "参考音声: 未選択(任意)"
-            : $"参考音声: {Path.GetFileName(path)}(同じ話者の参考音声。同意確認のうえジョブ作成時に複製・保存されます)";
+            : $"参考音声: {Path.GetFileName(path)}(同じ話者の参考音声。ジョブ作成時に複製・保存されます)";
 
     private static void AddTalk(List<string> lines, TalkTrainingPlan plan)
     {

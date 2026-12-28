@@ -115,7 +115,6 @@
             <Button Content="選択を外す" Click="OnClearReferenceAudioClick" Margin="0,0,8,8" />
             <TextBlock x:Name="ReferenceAudioText" Text="未選択(任意です)" VerticalAlignment="Center" Margin="0,0,0,8" />
           </WrapPanel>
-          <CheckBox x:Name="ReferenceAudioConsentCheckBox" Content="参考音声を使う権利があり、本人の声または許可を得ていることを確認済み" IsChecked="False" />
           <Expander Header="高度な設定(初期化モード)">
             <StackPanel Spacing="6" Margin="0,6,0,0">
               <ComboBox x:Name="TrainingModeCombo" Width="260" />
