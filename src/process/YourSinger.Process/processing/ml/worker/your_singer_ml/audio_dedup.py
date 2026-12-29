@@ -100,9 +100,68 @@ def _mono_from_pcm16(raw: bytes, channels: int) -> list[float]:
     ]
 
 
-def fingerprint_wav(path: Path) -> Fingerprint:
-    """16bit PCM WAV から指紋を作る。"""
+def _fingerprint_wav_numpy(path: Path) -> Fingerprint | None:
+    """NumPy が利用可能な場合に PCM16 WAV の指紋をベクトル演算で高速計算する。"""
     try:
+        import numpy as np
+    except ImportError:
+        return None
+
+    with wave.open(str(path), "rb") as reader:
+        if reader.getsampwidth() != 2:
+            raise ValueError("評価用の音声は 16bit PCM の WAV にします。")
+        channels, rate = reader.getnchannels(), reader.getframerate()
+        if rate * HOP_SECONDS < 1:
+            raise ValueError("標本化周波数が低すぎます。")
+        raw = reader.readframes(reader.getnframes())
+
+    usable_bytes = len(raw) - (len(raw) % (2 * channels))
+    if usable_bytes == 0:
+        return Fingerprint(frames=(), duration_seconds=0.0)
+    data = np.frombuffer(raw, dtype="<i2", count=usable_bytes // 2)
+    mono = data.reshape(-1, channels).mean(axis=1, dtype=np.float64) / 32768.0
+    total = int(mono.shape[0])
+
+    # 全 hop の境界を純 Python 版と同じ規則でまとめて決める
+    hop_count = int(total / (rate * HOP_SECONDS))
+    while hop_count > 0 and round(hop_count * rate * HOP_SECONDS) > total:
+        hop_count -= 1
+    while round((hop_count + 1) * rate * HOP_SECONDS) <= total:
+        hop_count += 1
+
+    if hop_count <= 0:
+        return Fingerprint(frames=(), duration_seconds=total / rate)
+
+    ends = np.array([round((k + 1) * rate * HOP_SECONDS) for k in range(hop_count)], dtype=np.int64)
+    starts = np.concatenate(([0], ends[:-1]))
+    lengths = ends - starts
+
+    squares = np.concatenate(([0.0], np.cumsum(mono * mono)))
+    energy_sums = squares[ends] - squares[starts]
+
+    neg = mono < 0.0
+    if total > 1:
+        transitions = np.concatenate(([neg[0]], neg[1:] != neg[:-1]))
+    else:
+        transitions = np.array([neg[0]], dtype=bool)
+    trans_cum = np.concatenate(([0], np.cumsum(transitions, dtype=np.int64)))
+    # 各 hop の「境界反転数」= starts[k] での反転、「hop 内反転数」= starts[k]+1..ends[k]-1 の反転
+    boundary_cross = transitions[starts].astype(np.int64)
+    inside_cross = (trans_cum[ends] - trans_cum[starts]) - boundary_cross
+
+    hops = [
+        (float(energy_sums[k]), int(lengths[k]), int(inside_cross[k]), int(boundary_cross[k]))
+        for k in range(hop_count)
+    ]
+    return Fingerprint(frames=_frames_from_hops(hops), duration_seconds=total / rate)
+
+
+def fingerprint_wav(path: Path) -> Fingerprint:
+    """16bit PCM WAV から指紋を作る(NumPy 利用可ならベクトル演算で高速化)。"""
+    try:
+        fast = _fingerprint_wav_numpy(path)
+        if fast is not None:
+            return fast
         with wave.open(str(path), "rb") as reader:
             if reader.getsampwidth() != 2:
                 raise ValueError("評価用の音声は 16bit PCM の WAV にします。")

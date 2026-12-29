@@ -6,10 +6,16 @@ import math
 import random
 import unittest
 
+from pathlib import Path
+import tempfile
+import wave
+
 from your_singer_ml.audio_dedup import (
+    _fingerprint_wav_numpy,
     build_duplicate_graph,
     evaluate_dedup_predictions,
     fingerprint_samples,
+    fingerprint_wav,
     match_fingerprints,
 )
 
@@ -103,6 +109,32 @@ class AudioDedupTests(unittest.TestCase):
         self.assertEqual(metrics["false_merge_count"], 0)
         self.assertEqual(metrics["split_leak_count"], 1)
         self.assertGreater(metrics["split_leak_rate"], 0.0)
+
+    def test_numpy_fingerprint_matches_pure_python(self) -> None:
+        samples = _synth_melody(16000, 1.5, seed=303, gain=0.6)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_path = Path(tmp) / "stereo.wav"
+            with wave.open(str(wav_path), "wb") as handle:
+                handle.setnchannels(2)
+                handle.setsampwidth(2)
+                handle.setframerate(16000)
+                buf = bytearray()
+                for x in samples:
+                    v = max(-32768, min(32767, int(x * 32767)))
+                    frame = v.to_bytes(2, "little", signed=True)
+                    buf.extend(frame)
+                    buf.extend(frame)
+                handle.writeframes(bytes(buf))
+            fast = _fingerprint_wav_numpy(wav_path)
+            self.assertIsNotNone(fast)
+            via_api = fingerprint_wav(wav_path)
+            self.assertEqual(fast, via_api)
+            # 純 Python のステレオ平均結果と一致することを確認
+            expected = fingerprint_samples([int(x * 32767) / 32768.0 for x in samples], 16000)
+            self.assertEqual(len(fast.frames), len(expected.frames))
+            for (fe, fz), (ee, ez) in zip(fast.frames, expected.frames):
+                self.assertAlmostEqual(fe, ee, places=5)
+                self.assertAlmostEqual(fz, ez, places=5)
 
 
 if __name__ == "__main__":
