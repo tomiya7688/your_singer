@@ -18,7 +18,7 @@ import metrics
 
 PREDICTION_SCHEMA_VERSION = "1"
 # 正解の注釈名と、予測側の項目名。DER は話者区間の正解が manifest に無いので常に missing になる。
-TASKS = {"f0": "f0", "cer": "transcript", "der": None}
+TASKS = {"f0": "f0", "cer": "transcript", "der": None, "boundaries": "boundaries"}
 STATUSES = ("measured", "missing", "not_run", "failed")
 
 
@@ -116,6 +116,11 @@ def _score(task: str, item: dict, output: dict) -> dict:
         if not isinstance(predicted.get("text"), str):
             raise ValueError(f"{item['item_id']}: 予測の text がありません。")
         return {"status": "measured", "counts": metrics.character_counts(truth, predicted["text"])}
+    if task == "boundaries":
+        items = predicted.get("boundaries")
+        if not isinstance(items, list):
+            raise ValueError(f"{item['item_id']}: 予測の boundaries がありません。")
+        return {"status": "measured", "counts": metrics.boundary_counts(truth, items)}
     frames = predicted.get("frames")
     _check_frames(item["item_id"], frames)
     return {"status": "measured", "counts": metrics.f0_counts(truth, frames)}
@@ -167,6 +172,8 @@ def _pool(results: list[dict]) -> dict:
         if counts and task == "cer":
             total = counts["characters"]
             entry["rates"] = {"cer": counts["errors"] / total if total else None}
+        if counts and task == "boundaries":
+            entry["rates"] = metrics.boundary_rates(counts)
         summary[task] = entry
     return summary
 

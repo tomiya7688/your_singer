@@ -164,6 +164,47 @@ class EvaluateTests(unittest.TestCase):
         self.assertEqual("failed", outputs[FIRST]["f0"]["status"])
         self.assertEqual("ok", outputs[self.manifest["items"][1]["item_id"]]["f0"]["status"])
 
+    def test_boundary_counts_and_rates_measure_errors_and_invalid_intervals(self):
+        import metrics
+
+        gold = [{"start": 0.0, "end": 0.5, "label": "a"}, {"start": 0.5, "end": 1.0, "label": "k"}]
+        pred = [
+            {"start": 0.01, "end": 0.51, "label": "a"},
+            {"start": 0.6, "end": 0.55, "label": "k"},
+        ]
+        counts = metrics.boundary_counts(gold, pred)
+        self.assertEqual(2, counts["matched"])
+        self.assertEqual(1, counts["invalid_intervals"])
+        self.assertEqual(2, counts["boundary_points"])
+        self.assertEqual(2, counts["within_20ms"])
+        rates = metrics.boundary_rates(counts)
+        self.assertAlmostEqual(10.0, rates["mean_abs_error_ms"], places=4)
+        self.assertAlmostEqual(1.0, rates["within_20ms_rate"], places=4)
+        self.assertAlmostEqual(0.5, rates["invalid_rate"], places=4)
+
+    def test_diarization_counts_and_rate_handles_label_permutation_and_confusion(self):
+        import metrics
+
+        gold = [
+            {"start": 0.0, "end": 1.0, "speaker": "A"},
+            {"start": 1.0, "end": 2.0, "speaker": "B"},
+        ]
+        # ラベルが逆転していても1対1対応すれば DER は 0.0
+        pred_ok = [
+            {"start": 0.0, "end": 1.0, "speaker": "spk1"},
+            {"start": 1.0, "end": 2.0, "speaker": "spk0"},
+        ]
+        counts_ok = metrics.diarization_counts(gold, pred_ok)
+        self.assertAlmostEqual(0.0, metrics.diarization_rate(counts_ok)["der"], places=4)
+
+        # 後半の半分が欠落していれば DER = 0.25
+        pred_miss = [
+            {"start": 0.0, "end": 1.0, "speaker": "spk1"},
+            {"start": 1.0, "end": 1.5, "speaker": "spk0"},
+        ]
+        counts_miss = metrics.diarization_counts(gold, pred_miss)
+        self.assertAlmostEqual(0.25, metrics.diarization_rate(counts_miss)["der"], places=4)
+
 
 if __name__ == "__main__":
     unittest.main()
