@@ -164,15 +164,38 @@ public sealed class DiffSingerTrainerService
     //     照合結果は job.RunVerification へ書かない(音響の記録を上書きしないため)。Failed は例外にする。
     //   ]
     // }
-    public async Task<string> TrainDurationAsync(ProjectWorkspace workspace, TrainingJobRecord job, string configPath,
-        CancellationToken cancellationToken = default)
+    public Task<string> TrainDurationAsync(ProjectWorkspace workspace, TrainingJobRecord job, string configPath,
+        CancellationToken cancellationToken = default) =>
+        TrainSubmodelAsync(workspace, job, configPath, "duration", "Duration", cancellationToken);
+
+    // {
+    //   責務: [TrainPitchAsync: Pitchモデルを音響・Durationとは別の出力先と実験名で学習する]
+    // }
+    public Task<string> TrainPitchAsync(ProjectWorkspace workspace, TrainingJobRecord job, string configPath,
+        CancellationToken cancellationToken = default) =>
+        TrainSubmodelAsync(workspace, job, configPath, "pitch", "Pitch", cancellationToken);
+
+    // {
+    //   責務: [TrainVarianceAsync: Varianceモデルを音響・Duration・Pitchとは別の出力先と実験名で学習する]
+    // }
+    public Task<string> TrainVarianceAsync(ProjectWorkspace workspace, TrainingJobRecord job, string configPath,
+        CancellationToken cancellationToken = default) =>
+        TrainSubmodelAsync(workspace, job, configPath, "variance", "Variance", cancellationToken);
+
+    private async Task<string> TrainSubmodelAsync(
+        ProjectWorkspace workspace,
+        TrainingJobRecord job,
+        string configPath,
+        string stageSuffix,
+        string label,
+        CancellationToken cancellationToken)
     {
         if (job.Target != TrainingTarget.Singing)
-            throw new InvalidOperationException("歌唱学習ジョブのみDuration trainerを実行できます。");
+            throw new InvalidOperationException($"歌唱学習ジョブのみ{label} trainerを実行できます。");
         TrainingPreflightService.RequireResolvedPlan(job);
         var jobId = TrainingInputDirectory.RequireComponent(job.JobId);
-        var outputDirectory = Path.Combine(workspace.RootPath, "training", "diffsinger", jobId, "trainer-duration");
-        var expName = jobId + "-duration";
+        var outputDirectory = Path.Combine(workspace.RootPath, "training", "diffsinger", jobId, $"trainer-{stageSuffix}");
+        var expName = $"{jobId}-{stageSuffix}";
         var expectedConfigSha256 = ConfigSha256(configPath);
         // 保存済みのCPUコア数指定を読み、指定がある時だけ payload の cpu_threads に入れる。
         var cpuThreads = await TrainingWorkerPayload.LoadCpuThreadsAsync(workspace, cancellationToken);
@@ -189,14 +212,10 @@ public sealed class DiffSingerTrainerService
             initialization = InitializationPayload(workspace, job)
         }, cpuThreads), cancellationToken);
         if (!result.TryGetProperty("log_path", out var logPath) || logPath.GetString() is not { Length: > 0 } path)
-            throw new InvalidOperationException("Duration trainer結果にlog_pathがありません。");
-        // workerが実際に読んだconfigのhashが、渡したhashと一致することを要求する(欠落も失敗)。
+            throw new InvalidOperationException($"{label} trainer結果にlog_pathがありません。");
         VerifyReportedConfigHash(result, expectedConfigSha256);
-        // Duration は overlay を渡さないため、結果にも overlay hash があってはならない(音響と同じ照合)。
         VerifyReportedOverlayHash(result, null);
-        // exit 0 でも checkpoint が無ければ成功にしない(部分成果物を成功として登録しない)。
         RequireCheckpoints(outputDirectory, expName);
-        // worker の実行記録を、音響と同じ規則で計画と実ファイルに照合する。矛盾・欠損は失敗にする。
         RequireRunReport(job, result, outputDirectory);
         return path;
     }
