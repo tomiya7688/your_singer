@@ -42,7 +42,7 @@ def main():
             "additionalContext": "\n".join(contexts),
         }
     }
-    print(json.dumps(out, ensure_ascii=False))
+    sys.stdout.buffer.write((json.dumps(out, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
 main()

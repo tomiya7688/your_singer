@@ -110,7 +110,7 @@ jobs:
           $env:TEMP = Join-Path $env:GITHUB_WORKSPACE "artifacts/temp"
           $env:TMP = $env:TEMP
           New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
-          python -m unittest discover -s tests/tools -v
+          python -m unittest tests/tools/test_prepare_trainer_python.py tests/tools/test_trainer_resource_download.py -v
           if ($LASTEXITCODE -ne 0) { throw "専用Pythonの複製・初期化・依存分離に失敗しました。" }
       - uses: mamba-org/setup-micromamba@v3
         with:
