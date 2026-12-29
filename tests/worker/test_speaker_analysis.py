@@ -428,5 +428,45 @@ class RecordingAndLongSpeakerTests(unittest.TestCase):
         self.assertEqual(reasons["mixed"], ["overlap_suspected"])
 
 
+class DomainAndChangePointTests(unittest.TestCase):
+    # domain別閾値と連続窓の話者交代検出(#288)を確認する。
+
+    def test_detect_speaker_change_points_finds_switch(self) -> None:
+        win = windows_of([SPEAKER_A, SPEAKER_A, SPEAKER_B, SPEAKER_B], duration=4.0)
+        points = sa.detect_speaker_change_points(win, threshold=0.45)
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0]["window_index"], 2)
+        self.assertAlmostEqual(float(points[0]["time_sec"]), 2.0, places=4)
+        self.assertEqual(
+            sa.detect_speaker_change_points(windows_of([SPEAKER_A, SPEAKER_A], 2.0)),
+            [],
+        )
+
+    def test_domain_profiles_differ_for_expressive_singing(self) -> None:
+        # cos距離が 0.34 程度（speech=0.28では別、singing=0.38では同一）の同一歌手ペアを作る
+        varied = unit([0.66, 0.7512656, 0.0])
+        seg1 = segment("s1", 3.0, [SPEAKER_A, SPEAKER_A])
+        seg2 = segment("s2", 3.0, [varied, varied])
+        speech_res = sa.analyze_segment_embeddings([seg1, seg2], domain="speech")
+        singing_res = sa.analyze_segment_embeddings([seg1, seg2], domain="singing")
+        self.assertEqual(speech_res["domain"], "speech")
+        self.assertEqual(singing_res["domain"], "singing")
+        self.assertEqual(len(speech_res["speakers"]), 2)
+        self.assertEqual(len(singing_res["speakers"]), 1)
+
+    def test_domain_mode_records_change_point_reason(self) -> None:
+        mixed = segment("seg_mix", 4.0, [SPEAKER_A, SPEAKER_A, SPEAKER_B, SPEAKER_B])
+        res = sa.analyze_segment_embeddings([mixed], domain="speech")
+        self.assertIn("seg_mix", res["change_points"])
+        self.assertEqual(len(res["change_points"]["seg_mix"]), 1)
+        reasons = {r["segment_id"]: r["reasons"] for r in res["review_candidates"]}
+        self.assertIn("overlap_suspected", reasons["seg_mix"])
+        self.assertIn("change_point_suspected", reasons["seg_mix"])
+
+    def test_invalid_domain_raises_value_error(self) -> None:
+        with self.assertRaises(ValueError):
+            sa.resolve_domain_thresholds(domain="unknown_domain")
+
+
 if __name__ == "__main__":
     unittest.main()
