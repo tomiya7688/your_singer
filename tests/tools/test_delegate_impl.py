@@ -22,8 +22,11 @@ def check_agent_model(subagent_type: str | None, model: str | None) -> str | Non
         tool_input["subagent_type"] = subagent_type
     if model is not None:
         tool_input["model"] = model
-    # 定義ファイルの有無に依存しないよう、探索結果を固定する
-    with patch.object(delegate_impl, "find_definition", return_value={"name": "x"}):
+    # 定義ファイルの有無や台帳の利用率に依存しないよう、型と model の組合わせだけを検証する
+    with (
+        patch.object(delegate_impl, "find_definition", return_value={"name": "x"}),
+        patch.object(delegate_impl, "usage_limit_reason", return_value=None),
+    ):
         return delegate_impl.check_agent({"cwd": str(REPOSITORY)}, tool_input)
 
 
@@ -59,7 +62,10 @@ class CheckAgentImplementerModelTest(unittest.TestCase):
     # model 未指定は従来どおり定義ファイルで判定する(定義に model があれば通す、無ければ拒否する)
     def test_missing_model_keeps_previous_behavior(self) -> None:
         tool_input = {"subagent_type": "implementer-sonnet", "prompt": "x"}
-        with patch.object(delegate_impl, "find_definition", return_value={"model": "sonnet"}):
+        with (
+            patch.object(delegate_impl, "find_definition", return_value={"model": "sonnet"}),
+            patch.object(delegate_impl, "usage_limit_reason", return_value=None),
+        ):
             self.assertIsNone(delegate_impl.check_agent({"cwd": str(REPOSITORY)}, tool_input))
         self.assertEqual(check_agent_model("implementer", None), delegate_impl.AGENT_REASON)
 
