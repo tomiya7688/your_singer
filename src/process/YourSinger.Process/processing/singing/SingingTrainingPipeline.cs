@@ -19,7 +19,10 @@ public sealed class SingingTrainingPipeline(
     Func<CancellationToken, Task<IReadOnlyList<ResolverCheckpoint>>>? scanCheckpoints = null,
     DiffSingerDurationInputService? durationInput = null,
     DiffSingerDurationBinarizeService? durationBinarize = null,
-    DiffSingerVocoderFetchService? vocoderFetch = null)
+    DiffSingerVocoderFetchService? vocoderFetch = null,
+    DiffSingerVarianceBinarizeService? varianceBinarize = null,
+    bool trainPitch = false,
+    bool trainVariance = false)
 {
     public static readonly string VocoderRelativePath = Path.Combine("models", "vocoder", "nsf_hifigan", "model.ckpt");
     public static readonly string VocoderConfigRelativePath = Path.Combine("models", "vocoder", "nsf_hifigan", "config.json");
@@ -40,11 +43,19 @@ public sealed class SingingTrainingPipeline(
     //     vocoderは同梱しないため、学習済みファイルが実在する時だけ含める(ファイルの中身は読まず有無だけ確認する)]
     //   補足: [戻り値はPreflightEnvironment.ProvidedSingingSubmodelsへ渡す。空の判定をここで行うと未用意として止まる]
     // }
-    public static IReadOnlySet<string> ProvidedSubmodels(string trainerRoot, bool hasDurationStages)
+    public static IReadOnlySet<string> ProvidedSubmodels(
+        string trainerRoot,
+        bool hasDurationStages,
+        bool hasPitchStage = false,
+        bool hasVarianceStage = false)
     {
         var provided = new HashSet<string>(StringComparer.Ordinal) { "acoustic" };
         if (hasDurationStages)
             provided.Add("duration");
+        if (hasPitchStage)
+            provided.Add("pitch");
+        if (hasVarianceStage)
+            provided.Add("variance");
         if (HasVocoder(trainerRoot))
             provided.Add("vocoder");
         return provided;
@@ -96,7 +107,11 @@ public sealed class SingingTrainingPipeline(
             ?? SingingCheckpointInventory.ScanAsync(checkpointDirectory, cancellationToken));
         return await execution.ExecuteAsync(workspace, batchId, jobId, speakerInventory,
             new PreflightEnvironment(hardware, checkpoints,
-                ProvidedSubmodels(trainerRoot, durationInput is not null && durationBinarize is not null)), async (fixedJob, token) =>
+                ProvidedSubmodels(
+                    trainerRoot,
+                    durationInput is not null && durationBinarize is not null,
+                    trainPitch && varianceBinarize is not null,
+                    trainVariance && varianceBinarize is not null)), async (fixedJob, token) =>
             {
                 // 実行可能と確定した後にだけ入力を作る。どの段階の失敗もFailedとして記録される。
                 // 音響モデルの学習はvocoderの学習済みモデルを必須とする。入力作成の前に確認し、無ければ理由付きで失敗にする。
@@ -105,12 +120,23 @@ public sealed class SingingTrainingPipeline(
                 await acousticInput.PrepareAsync(workspace, fixedJob, token);
                 var configPath = await binarize.BinarizeAsync(workspace, fixedJob, trainerRoot, token);
                 var acousticLog = await trainer.TrainAsync(workspace, fixedJob, configPath, token);
-                if (durationInput is null || durationBinarize is null)
-                    return acousticLog;
-                // Durationは音響モデルと別の出力先で学習する。失敗は例外としてjobをFailedにする(音響の成果は出力先に残る)。
-                await durationInput.PrepareAsync(workspace, fixedJob, token);
-                var durationResult = await durationBinarize.BinarizeAsync(workspace, fixedJob, trainerRoot, token);
-                await trainer.TrainDurationAsync(workspace, fixedJob, durationResult.ConfigPath, token);
+                if (durationInput is not null && durationBinarize is not null)
+                {
+                    // Durationは音響モデルと別の出力先で学習する。失敗は例外としてjobをFailedにする(音響の成果は出力先に残る)。
+                    await durationInput.PrepareAsync(workspace, fixedJob, token);
+                    var durationResult = await durationBinarize.BinarizeAsync(workspace, fixedJob, trainerRoot, token);
+                    await trainer.TrainDurationAsync(workspace, fixedJob, durationResult.ConfigPath, token);
+                }
+                if (varianceBinarize is not null && trainPitch)
+                {
+                    var pitchResult = await varianceBinarize.BinarizeAsync(workspace, fixedJob, trainerRoot, "pitch", cancellationToken: token);
+                    await trainer.TrainPitchAsync(workspace, fixedJob, pitchResult.ConfigPath, token);
+                }
+                if (varianceBinarize is not null && trainVariance)
+                {
+                    var varianceResult = await varianceBinarize.BinarizeAsync(workspace, fixedJob, trainerRoot, "variance", cancellationToken: token);
+                    await trainer.TrainVarianceAsync(workspace, fixedJob, varianceResult.ConfigPath, token);
+                }
                 return acousticLog;
             }, cancellationToken);
     }

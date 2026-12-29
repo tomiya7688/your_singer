@@ -66,10 +66,15 @@ COMMANDS = {
     "remeasure_changed_segments": ("mfa_remeasure", "remeasure_changed_segments"),
     "prepare_diffsinger_acoustic": ("diffsinger_acoustic_input", "prepare_diffsinger_acoustic"),
     "prepare_diffsinger_duration": ("diffsinger_duration_input", "prepare_diffsinger_duration"),
+    "prepare_diffsinger_variance": ("diffsinger_variance_input", "prepare_diffsinger_variance"),
     "binarize_diffsinger": ("diffsinger_binarize", "binarize_diffsinger"),
     "binarize_diffsinger_duration": (
         "diffsinger_duration_binarize",
         "binarize_diffsinger_duration",
+    ),
+    "binarize_diffsinger_variance": (
+        "diffsinger_variance_binarize",
+        "binarize_diffsinger_variance",
     ),
     "fetch_vocoder": ("vocoder_weights", "fetch_vocoder"),
     "list_models": ("model_catalog", "list_models"),
