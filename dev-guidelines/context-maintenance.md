@@ -4,14 +4,14 @@
 
 ## 正本と置き場所
 
-| 内容                             | 保存先                                                      | 読む条件                        |
-| -------------------------------- | ----------------------------------------------------------- | ------------------------------- |
-| 常時必要な共同作業ルール         | `AGENTS.md`                                                 | 作業開始時                      |
-| 製品固有の入口・呼出方法         | `CLAUDE.md`、`GEMINI.md`、`.github/copilot-instructions.md` | 対応する製品                    |
-| 繰り返す作業の選択と短い手順     | 該当する`SKILL.md`                                          | descriptionと依頼が一致するとき |
-| 詳細な作業・実行手順と担当の案内 | `dev-guidelines/`                                           | AGENTS/skillが示す該当工程      |
-| 仕様と設計                       | `docs/`                                                     | 対象機能を変更・確認するとき    |
-| 最新の作業状態                   | 対象Issue/PR、ローカルは`artifacts/dev-handoff/`            | 継続・担当交代時                |
+| 内容                             | 保存先                                                                            | 読む条件                        |
+| -------------------------------- | --------------------------------------------------------------------------------- | ------------------------------- |
+| 常時必要な共同作業ルール         | `AGENTS.md`                                                                       | 作業開始時                      |
+| 製品固有の入口・呼出方法         | `CLAUDE.md`、`GEMINI.md`、`AGENTS.md`（Codex）、`.github/copilot-instructions.md` | 対応する製品                    |
+| 繰り返す作業の選択と短い手順     | 該当する`SKILL.md`                                                                | descriptionと依頼が一致するとき |
+| 詳細な作業・実行手順と担当の案内 | `dev-guidelines/`                                                                 | AGENTS/skillが示す該当工程      |
+| 仕様と設計                       | `docs/`                                                                           | 対象機能を変更・確認するとき    |
+| 最新の作業状態                   | 対象Issue/PR、ローカルは`artifacts/dev-handoff/`                                  | 継続・担当交代時                |
 
 共通規則の本文は一か所に置き、入口とskillから適用条件つきでリンクします。最新のテスト件数、長い障害履歴、今回限りの条件を恒久ルールへ足しません。
 全プロジェクトのレビュー指示はAGENTSの共有ブロックを優先し、具体的なCLI操作・無料枠・読取制限は`E:/projects/REVIEW_OPERATIONS.md`で確認します。各製品の入口とskillへ同じ共有ブロックを複製しません。
@@ -36,3 +36,7 @@
 - [調査を止める条件](https://github.com/tomiya7688/ai-context-reducer/blob/9c189c3cbe4766d23d94ae57fc1910e4485941ed/docs/jp/手法/AIに調査を止めさせる条件を決める.md)
 - [実装・テストから担当を探す](https://github.com/tomiya7688/ai-context-reducer/blob/9c189c3cbe4766d23d94ae57fc1910e4485941ed/docs/jp/手法/ファイルやフォルダーの担当を探す.md)
 - [Copilotのskill保存先](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills)、[Claudeのskillsと補助ファイル](https://code.claude.com/docs/en/skills)
+
+## 製品固有の配置
+
+Claudeの呼び出し方法とモデル配分は `CLAUDE.md` と `.claude/`、Geminiの呼び出し方法とモデル配分は `GEMINI.md` と `.gemini/` に置きます。Codex固有の手順は `.codex/` に置き、共有の `.agents/skills/` には全製品で使える手順だけを置きます。共通の受入条件と開発手順は `dev-guidelines/` を参照します。

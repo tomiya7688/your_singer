@@ -16,14 +16,13 @@ Claude Code、Codex、ChatGPT、Copilot、Geminiと人が同じ原典を参照�
 
 ## 作業を再利用するskills
 
-| 作業             | 入口                                                |
-| ---------------- | --------------------------------------------------- |
-| 調査と再開       | [ys-context](../.agents/skills/ys-context/SKILL.md) |
-| 検証             | [ys-check](../.claude/skills/ys-check/SKILL.md)     |
-| 自己レビュー     | [ys-review](../.claude/skills/ys-review/SKILL.md)   |
-| コミット         | [ys-commit](../.claude/skills/ys-commit/SKILL.md)   |
-| PR作成からマージ | [ys-finish](../.claude/skills/ys-finish/SKILL.md)   |
+| 作業                 | 入口                                                       |
+| -------------------- | ---------------------------------------------------------- |
+| 調査と再開           | [ys-context](../.agents/skills/ys-context/SKILL.md)        |
+| 検証                 | [整形手順](formatting.md)、[作業フロー](workflow.md#check) |
+| 自己レビュー         | [レビュー基準](レビュー基準.md)                            |
+| コミット・PR・マージ | [作業フロー](workflow.md#finish)                           |
 
-Claude Codeは既存の`.claude/skills/`、Copilot CLIは[公式の対応先](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills)に置いたskillsを利用できます。自動発見されないskillやファイル参照が必要な環境では、上のパスを直接指定してください。配置・リンク検査と、各製品による自動発見の実機確認は別です。
+製品固有の呼び出し方法は各製品の入口を参照してください。自動発見されないskillやファイル参照が必要な環境では、上のパスを直接指定してください。配置・リンク検査と、各製品による自動発見の実機確認は別です。
 
 開発参加者向け資料はこのフォルダー、設計・仕様は`docs/`、利用者向け説明はREADMEへ置きます。共有ルールを各製品の入口へ複製しません。

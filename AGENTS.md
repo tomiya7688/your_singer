@@ -27,7 +27,7 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 
 # AGENTS.md — 共同作業の入口
 
-Claude Code、Codex、ChatGPT、Copilot、Geminiと人が共有する正本です。製品別の入口とskillsへ同じ規則を複製しません。
+Claude Code、Codex、ChatGPT、Copilot、Geminiと人が共有する正本です。製品固有の手順は各製品の入口へ置きます。
 
 ## 常に守ること
 
@@ -48,6 +48,7 @@ Claude Code、Codex、ChatGPT、Copilot、Geminiと人が共有する正本で�
 | 担当Issueの設計を読む（実装前）                | [設計書の索引](docs/design/README.md)で担当Issueの実装パケットだけを開く                                                                      |
 | 作業の進め方（質問・待機・確認の無駄を避ける） | [使用量を無駄にしない作業規則](dev-guidelines/usage-discipline.md)                                                                            |
 | 設計が食い違う・決められない                   | [決定記録](docs/design/decisions.md)と[着手前チェック](dev-guidelines/implementation-ready.md)の該当節                                        |
+| Codex固有の手順を確認する                      | [ys-codex-workflow](.codex/skills/ys-codex-workflow/SKILL.md)                                                                                 |
 | 対象の実装・テストを探す                       | [ys-context](.agents/skills/ys-context/SKILL.md)と[作業別の確認先](dev-guidelines/context-map.md)の該当行                                     |
 | 作業開始・検証・レビュー・コミット・PR/マージ  | [作業フロー](dev-guidelines/workflow.md)の該当工程                                                                                            |
 | Python・.NET・ML・配布ビルドを実行する         | [実行環境](dev-guidelines/execution.md)                                                                                                       |
