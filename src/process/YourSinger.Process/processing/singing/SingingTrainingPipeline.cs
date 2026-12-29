@@ -73,6 +73,26 @@ public sealed class SingingTrainingPipeline(
     }
 
     // {
+    //   責務: [RecordUnsupportedSharedFeatures: D-09に従いDiffSingerが未対応の共有特徴と根拠をジョブへ記録する]
+    // }
+    public static void RecordUnsupportedSharedFeatures(TrainingJobRecord job)
+    {
+        if (job.SharedFeatureUsage is { Count: > 0 })
+            return;
+        job.SharedFeatureUsage = BackendCapabilities.DiffSinger.Features
+            .Where(x => x.Support == SharedFeatureSupport.Unsupported)
+            .Select(x => new SharedFeatureUsageEntry
+            {
+                Domain = "singing",
+                Feature = x.Feature,
+                Support = SharedFeatureSupport.Unsupported,
+                Used = false,
+                Reason = $"{x.ReasonJa} (根拠: {x.Evidence})"
+            })
+            .ToList();
+    }
+
+    // {
     //   責務: [RunAsync: Pendingの歌唱jobを学習し、結果を保存する]
     //   引数: [workspace: 作業領域, batchId/jobId: 対象job, trainerRoot: 同梱DiffSingerのフォルダ, checkpointDirectory: 歌唱の初期重みの置き場]
     //   戻り値: [outcome: 終了状態と計画。実行不可なら State=null で学習入力もTrainerも作らない]
@@ -115,6 +135,7 @@ public sealed class SingingTrainingPipeline(
             {
                 // 実行可能と確定した後にだけ入力を作る。どの段階の失敗もFailedとして記録される。
                 // 音響モデルの学習はvocoderの学習済みモデルを必須とする。入力作成の前に確認し、無ければ理由付きで失敗にする。
+                RecordUnsupportedSharedFeatures(fixedJob);
                 RequireVocoder(trainerRoot);
                 await datasetBuilder.BuildAsync(workspace, fixedJob, token);
                 await acousticInput.PrepareAsync(workspace, fixedJob, token);
