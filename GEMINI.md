@@ -7,9 +7,9 @@
 ## 参照先とスキル
 
 - 対象探し・再開: [ys-context](.agents/skills/ys-context/SKILL.md)
-- ブランチ整理・連続実装: [ys-gemini-batch](.agents/skills/ys-gemini-batch/SKILL.md)
+- ブランチ整理・連続実装: [ys-gemini-batch](.gemini/skills/ys-gemini-batch/SKILL.md)
 - 作業工程（開始・検証・レビュー・PR/マージ）: [作業フロー](dev-guidelines/workflow.md)
-- 検証・レビュー・終了手順: [開発資料の案内](dev-guidelines/README.md)（`.claude/skills/ys-check`・`ys-review`・`ys-commit`・`ys-finish` も直接参照可）
+- 検証・レビュー・終了手順: [開発資料の案内](dev-guidelines/README.md)
 - 整形手順: [変更ファイルの整形](dev-guidelines/formatting.md)
 
 ## Gemini固有の運用ルール
