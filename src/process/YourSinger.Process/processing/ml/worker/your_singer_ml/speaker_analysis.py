@@ -40,6 +40,78 @@ CALIBRATION_STATUS = "uncalibrated"
 
 
 @dataclass(frozen=True)
+class DomainThresholds:
+    """話し声・歌唱などドメイン別の話者判定閾値(暫定値)。"""
+
+    name: str
+    cluster_distance_threshold: float
+    min_cluster_margin: float
+    overlap_window_distance: float
+    change_point_distance: float
+
+
+DOMAIN_PROFILES: dict[str, DomainThresholds] = {
+    "default": DomainThresholds(
+        name="default",
+        cluster_distance_threshold=CLUSTER_DISTANCE_THRESHOLD,
+        min_cluster_margin=MIN_CLUSTER_MARGIN,
+        overlap_window_distance=OVERLAP_WINDOW_DISTANCE,
+        change_point_distance=0.45,
+    ),
+    "speech": DomainThresholds(
+        name="speech",
+        cluster_distance_threshold=0.28,
+        min_cluster_margin=0.03,
+        overlap_window_distance=0.48,
+        change_point_distance=0.42,
+    ),
+    "singing": DomainThresholds(
+        name="singing",
+        cluster_distance_threshold=0.38,
+        min_cluster_margin=0.02,
+        overlap_window_distance=0.60,
+        change_point_distance=0.55,
+    ),
+}
+
+
+def resolve_domain_thresholds(
+    domain: str | None = None,
+    thresholds: DomainThresholds | None = None,
+) -> DomainThresholds:
+    """ドメイン名または明示設定から閾値プロファイルを解決する。"""
+    if thresholds is not None:
+        return thresholds
+    if domain is None:
+        return DOMAIN_PROFILES["default"]
+    if domain not in DOMAIN_PROFILES:
+        raise ValueError(f"未対応の話者ドメインです: {domain}")
+    return DOMAIN_PROFILES[domain]
+
+
+def detect_speaker_change_points(
+    windows: Sequence[WindowEmbedding],
+    threshold: float = 0.45,
+) -> list[dict[str, object]]:
+    """連続窓のcos距離が閾値以上の箇所を話者交代候補時刻として返す。"""
+    points: list[dict[str, object]] = []
+    for index in range(1, len(windows)):
+        prev_vec = _normalize(windows[index - 1].vector)
+        curr_vec = _normalize(windows[index].vector)
+        distance = _cosine_distance(prev_vec, curr_vec)
+        if distance >= threshold:
+            midpoint = (windows[index - 1].end_sec + windows[index].start_sec) / 2.0
+            points.append(
+                {
+                    "window_index": index,
+                    "time_sec": round(midpoint, 6),
+                    "distance": round(distance, 6),
+                }
+            )
+    return points
+
+
+@dataclass(frozen=True)
 class WindowEmbedding:
     # {
     #   "責務": "WindowEmbedding: 1つの重複窓の時刻と正規化済みの話者埋め込みを保持する",
@@ -218,6 +290,7 @@ def decide_membership(
     own_label: int,
     centroids: dict[int, np.ndarray],
     own_centroid: np.ndarray | None = None,
+    min_cluster_margin: float = MIN_CLUSTER_MARGIN,
 ) -> MembershipDecision:
     base = centroids[own_label] if own_centroid is None else own_centroid
     own_distance = _cosine_distance(vector, base)
@@ -233,7 +306,7 @@ def decide_membership(
         return MembershipDecision("review", ("tied_score",), margin, own_distance)
     if margin < 0:
         return MembershipDecision("review", ("not_nearest_centroid",), margin, own_distance)
-    if margin < MIN_CLUSTER_MARGIN:
+    if margin < min_cluster_margin:
         return MembershipDecision("review", ("small_margin",), margin, own_distance)
     return MembershipDecision("assigned", (), margin, own_distance)
 
@@ -247,35 +320,51 @@ def decide_membership(
 #     "各区間を自分を除いた所属中心で所属判定し、確定したものだけ話者と割り当てにする",
 #     "話者ごとに確定区間の長さ・代表区間・中心ベクトルを求める"
 #   ],
-#   "引数": ["segments: SegmentWindowsの列"],
+#   "引数": ["segments: SegmentWindowsの列", "domain: 閾値プロファイル名(省略時は既定値)", "thresholds: 明示的な閾値プロファイル"],
 #   "戻り値": [
 #     "speakers / assignments / merge_history / excluded_segment_ids / review_candidates を持つdict",
+#     "domainまたはthresholds指定時は domain と change_points も含む",
 #     "assignmentsはscore_kind・calibration_status・cluster_margin・duration_secを持つ"
 #   ],
 #   "副作用": "なし"
 # }
 def analyze_segment_embeddings(
     segments: Sequence[SegmentWindows],
+    *,
+    domain: str | None = None,
+    thresholds: DomainThresholds | None = None,
 ) -> dict:
+    use_domain = domain is not None or thresholds is not None
+    profile = resolve_domain_thresholds(domain=domain, thresholds=thresholds)
     review: dict[str, list[str]] = {}
     candidates: list[tuple[SegmentWindows, np.ndarray]] = []
+    change_points: dict[str, list[dict[str, object]]] = {}
 
     for segment in segments:
         if not segment.windows or segment.duration_sec < MIN_RELIABLE_SEC:
             review[segment.segment_id] = ["low_information"]
             continue
         vectors = np.stack([_normalize(window.vector) for window in segment.windows])
+        if use_domain:
+            detected = detect_speaker_change_points(
+                segment.windows, threshold=profile.change_point_distance
+            )
+            if detected:
+                change_points[segment.segment_id] = detected
         if (
             len(vectors) >= 2
-            and float(cosine_distance_matrix(vectors).max()) >= OVERLAP_WINDOW_DISTANCE
+            and float(cosine_distance_matrix(vectors).max()) >= profile.overlap_window_distance
         ):
-            review[segment.segment_id] = ["overlap_suspected"]
+            reasons = ["overlap_suspected"]
+            if use_domain and segment.segment_id in change_points:
+                reasons.append("change_point_suspected")
+            review[segment.segment_id] = reasons
             continue
         candidates.append((segment, _normalize(vectors.mean(axis=0))))
 
     if candidates:
         matrix = np.stack([vector for _, vector in candidates])
-        labels = cluster_average_linkage(matrix, CLUSTER_DISTANCE_THRESHOLD)
+        labels = cluster_average_linkage(matrix, profile.cluster_distance_threshold)
     else:
         labels = np.zeros(0, dtype=np.int32)
 
@@ -290,7 +379,13 @@ def analyze_segment_embeddings(
         # 区間自身を所属中心に含めると自己一致で同点が見えなくなるため、自分を除いた中心で判定する。
         peers = [k for k in range(len(candidates)) if k != index and int(labels[k]) == label]
         own_centroid = _normalize(matrix[peers].mean(axis=0)) if peers else None
-        decision = decide_membership(vector, label, centroids, own_centroid)
+        decision = decide_membership(
+            vector,
+            label,
+            centroids,
+            own_centroid,
+            min_cluster_margin=profile.min_cluster_margin,
+        )
         if decision.kind == "assigned":
             assigned.append((label, segment, vector, decision))
         else:
@@ -301,13 +396,17 @@ def analyze_segment_embeddings(
     review_candidates = [
         {"segment_id": segment_id, "reasons": reasons} for segment_id, reasons in review.items()
     ]
-    return {
+    result: dict[str, object] = {
         "speakers": speakers,
         "assignments": assignments,
         "merge_history": [],
         "excluded_segment_ids": [],
         "review_candidates": review_candidates,
     }
+    if use_domain:
+        result["domain"] = profile.name
+        result["change_points"] = change_points
+    return result
 
 
 # {
