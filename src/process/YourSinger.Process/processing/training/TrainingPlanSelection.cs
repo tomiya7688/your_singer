@@ -78,6 +78,17 @@ public static class TrainingPlanSelection
             lines.AddRange(DescribePlan(plan).Select(x => "  " + x));
         else
             lines.Add("  計画: 未解決(学習を始めるときに確認します)");
+        if (job.SharedFeatureUsage is { Count: > 0 } usages)
+        {
+            foreach (var entry in usages)
+            {
+                var status = entry.Support == SharedFeatureSupport.Unsupported
+                    ? "未対応"
+                    : entry.Used ? "使用" : "未使用";
+                var reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $": {entry.Reason}";
+                lines.Add($"  共有特徴({entry.Feature}): {status}{reason}");
+            }
+        }
         return lines;
     }
 
