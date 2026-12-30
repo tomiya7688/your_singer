@@ -8,6 +8,11 @@ from pathlib import Path
 
 from .pitch_period import refine_lag, select_period
 
+try:
+    import numpy as _np
+except ImportError:
+    _np = None
+
 
 # {
 #   責務: [
@@ -143,6 +148,13 @@ def _load_pcm16_mono(path: Path) -> tuple[int, array.array]:
     if channels == 1:
         return sample_rate, samples
 
+    if _np is not None:
+        data = _np.frombuffer(samples, dtype=_np.int16)
+        usable = (data.shape[0] // channels) * channels
+        averaged = data[:usable].reshape(-1, channels).mean(axis=1, dtype=_np.float64)
+        mono = array.array("h", averaged.astype(_np.int16).tobytes())
+        return sample_rate, mono
+
     mono = array.array("h")
     for index in range(0, len(samples), channels):
         mono.append(int(sum(samples[index : index + channels]) / channels))
@@ -240,6 +252,9 @@ def _stddev(values: list[float]) -> float:
 def _rms(samples: array.array) -> float:
     if not samples:
         return 0.0
+    if _np is not None:
+        arr = _np.asarray(samples, dtype=_np.float64)
+        return float(_np.sqrt(_np.dot(arr, arr) / arr.shape[0]))
     return math.sqrt(sum(float(value) * float(value) for value in samples) / len(samples))
 
 
