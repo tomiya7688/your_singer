@@ -142,9 +142,19 @@ def summarize_blind_ab(trials: Sequence[Mapping[str, object]]) -> dict[str, obje
     by_preset: dict[str, dict[str, object]] = {}
     for trial in trials:
         preset = str(trial.get("preset", "unspecified"))
-        model_a = str(trial.get("model_a", ""))
-        model_b = str(trial.get("model_b", ""))
-        winner = str(trial.get("winner", "tie"))
+        model_a = trial.get("model_a")
+        model_b = trial.get("model_b")
+        winner = trial.get("winner")
+        if (
+            winner not in ("a", "b", "tie")
+            or not isinstance(model_a, str)
+            or not isinstance(model_b, str)
+            or not model_a.strip()
+            or not model_b.strip()
+            or model_a.strip() == model_b.strip()
+        ):
+            raise ValueError("AB試聴には異なるモデルIDと a / b / tie の判定が必要です。")
+        model_a, model_b = model_a.strip(), model_b.strip()
         bucket = by_preset.setdefault(
             preset,
             {"total": 0, "ties": 0, "wins": {}, "pair_counts": {}},
