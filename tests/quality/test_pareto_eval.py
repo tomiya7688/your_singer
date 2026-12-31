@@ -68,6 +68,18 @@ class ParetoEvalTests(unittest.TestCase):
         self.assertAlmostEqual(summary["classic"]["tie_rate"], 1 / 3)
         self.assertEqual(summary["natural"]["wins"]["m2"], 1)
 
+    def test_invalid_blind_ab_trials_are_rejected(self) -> None:
+        for trial in (
+            {"model_a": "a", "model_b": "b", "winner": "unknown"},
+            {"model_a": "a", "model_b": "b"},
+            {"model_a": "a", "model_b": "a", "winner": "a"},
+            {"model_a": "a", "model_b": " a ", "winner": "a"},
+            {"model_a": None, "model_b": "b", "winner": "b"},
+            {"model_a": " ", "model_b": "b", "winner": "tie"},
+        ):
+            with self.subTest(trial=trial), self.assertRaises(ValueError):
+                pareto_eval.summarize_blind_ab([trial])
+
     def test_empty_directions_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):
             pareto_eval.evaluate_pareto_candidates([], directions={})
