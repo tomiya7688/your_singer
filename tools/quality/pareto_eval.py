@@ -209,13 +209,15 @@ def summarize_blind_ab_pairs(trials: Sequence[Mapping[str, object]]) -> list[dic
     results: list[dict[str, object]] = []
     for (preset, first, second), counts in sorted(groups.items()):
         total = sum(counts.values())
-        results.append({
-            "preset": preset,
-            "models": [first, second],
-            "total": total,
-            "wins": {first: counts[first], second: counts[second]},
-            "ties": counts[""],
-            "win_rates": {first: counts[first] / total, second: counts[second] / total},
-            "tie_rate": counts[""] / total,
-        })
+        results.append(
+            {
+                "preset": preset,
+                "models": [first, second],
+                "total": total,
+                "wins": {first: counts[first], second: counts[second]},
+                "ties": counts[""],
+                "win_rates": {first: counts[first] / total, second: counts[second] / total},
+                "tie_rate": counts[""] / total,
+            }
+        )
     return results
