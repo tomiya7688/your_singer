@@ -74,12 +74,8 @@ public sealed class ConfidenceValue
 
         return new ConfidenceValue
         {
-            RawScore = rawScore,
-            ScoreKind = scoreKind,
-            CalibrationStatus = calibrationStatus,
-            ModelRevision = modelRevision,
-            CalibrationDatasetId = calibrationDatasetId,
-            CalibrationDomain = calibrationDomain
+            RawScore = rawScore, ScoreKind = scoreKind, CalibrationStatus = calibrationStatus,
+            ModelRevision = modelRevision, CalibrationDatasetId = calibrationDatasetId, CalibrationDomain = calibrationDomain
         };
     }
 
@@ -184,12 +180,8 @@ public sealed class ConfidenceValue
         if (CalibrationStatus != ConfidenceStatus.Measured || CalibrationDomain == domain) return this;
         return new ConfidenceValue
         {
-            RawScore = RawScore,
-            ScoreKind = ScoreKind,
-            CalibrationStatus = ConfidenceStatus.Uncalibrated,
-            ModelRevision = ModelRevision,
-            CalibrationDatasetId = null,
-            CalibrationDomain = CalibrationDomain
+            RawScore = RawScore, ScoreKind = ScoreKind, CalibrationStatus = ConfidenceStatus.Uncalibrated,
+            ModelRevision = ModelRevision, CalibrationDatasetId = null, CalibrationDomain = CalibrationDomain
         };
     }
 }
