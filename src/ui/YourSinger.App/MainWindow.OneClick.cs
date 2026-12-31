@@ -24,6 +24,7 @@ public sealed partial class MainWindow
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
             Title = "学習する素材フォルダを選択",
+            SuggestedStartLocation = await LocalTrainingFolder.GetSuggestedAsync(StorageProvider),
             AllowMultiple = false
         });
 

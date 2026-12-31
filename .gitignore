@@ -6,6 +6,16 @@
 *.suo
 artifacts/
 local-projects/
+# 学習データ・重みは配置場所にかかわらず追跡しない
+datasets/
+training-data/
+checkpoints/
+*.ckpt
+*.pth
+checkpoints/**/*.pt
+*.safetensors
+*.onnx
+*.h5
 __pycache__/
 
 # Pythonパッケージ構築時の生成メタデータ
