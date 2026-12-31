@@ -241,9 +241,9 @@ class DiffSingerInitializationTests(unittest.TestCase):
                 result = diffsinger_training.train_diffsinger(payload)
             self.assertEqual(result["run_report"]["resolved_mode"], name)
         self.assertIn("finetune_enabled: true", overlays["fine_tune"])
-        self.assertIn(str(self.weights), overlays["fine_tune"])
+        self.assertIn(json.dumps(str(self.weights)), overlays["fine_tune"])
         self.assertIn("finetune_enabled: false", overlays["from_scratch"])
-        self.assertNotIn(str(self.weights), overlays["from_scratch"])
+        self.assertNotIn(json.dumps(str(self.weights)), overlays["from_scratch"])
 
     # {
     #   責務: [fine_tuneの初期重みのhashが不一致のとき、Trainerを起動せずscratchへ移行しないことを確認する]
