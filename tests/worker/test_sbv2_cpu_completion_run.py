@@ -68,7 +68,7 @@ class CompletionRunHelperTests(unittest.TestCase):
         self.assertEqual(
             arguments["preprocess_text.py"][-3:], ["--yomi_error", "raise", "--correct_path"]
         )
-        self.assertEqual(arguments["train_ms.py"][-1], "/a")
+        self.assertEqual(arguments["train_ms.py"][-1], str(Path("/a")))
         self.assertEqual(
             set(arguments),
             {"resample.py", "preprocess_text.py", "bert_gen.py", "style_gen.py", "train_ms.py"},
