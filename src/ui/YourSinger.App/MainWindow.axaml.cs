@@ -520,16 +520,9 @@ public sealed partial class MainWindow : Window
 
     private static string CreateWorkspacePath(string projectName)
     {
-        var safeName = string.Concat(projectName.Select(character =>
-            Path.GetInvalidFileNameChars().Contains(character) ? '_' : character));
-
-        var root = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "YourSinger",
-            "projects");
-
+        var root = ProjectStore.ProjectsRoot();
         Directory.CreateDirectory(root);
-        return Path.Combine(root, $"{DateTime.Now:yyyyMMdd_HHmmss}_{safeName}");
+        return ProjectStore.CreateWorkspacePath(root, projectName, DateTime.Now);
     }
 
     private sealed record ClassificationUiItem(

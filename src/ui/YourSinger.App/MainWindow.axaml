@@ -18,7 +18,7 @@
 
     <TabControl Grid.Row="1">
       <TabItem Header="1. 素材">
-        <Grid RowDefinitions="Auto,Auto,*" Margin="16">
+        <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="16">
           <Border Padding="22" CornerRadius="12" Margin="0,0,0,14">
             <StackPanel Spacing="12">
               <TextBlock Text="新規プロジェクト" FontSize="22" FontWeight="SemiBold" />
@@ -30,12 +30,21 @@
               </StackPanel>
             </StackPanel>
           </Border>
-          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,0,0,10">
+          <Border Grid.Row="1" Padding="14" CornerRadius="12" Margin="0,0,0,14">
+            <StackPanel Spacing="8">
+              <TextBlock Text="既存プロジェクトを続ける" FontWeight="SemiBold" />
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button x:Name="OpenProjectButton" Content="既存プロジェクトを開く" Click="OnOpenProjectClick" />
+                <TextBlock Text="プロジェクトのフォルダにある project.json を選びます。解析済みの内容をそのまま読み込みます。" TextWrapping="Wrap" VerticalAlignment="Center" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10" Margin="0,0,0,10">
             <Button x:Name="AnalyzeButton" Content="解析を実行" Click="OnAnalyzeClick" IsEnabled="False" />
             <Button Content="表示を更新" Click="OnRefreshClick" />
             <TextBlock x:Name="SummaryText" Text="まだ素材は読み込まれていません。" VerticalAlignment="Center" />
           </StackPanel>
-          <ListBox x:Name="SourceList" Grid.Row="2" />
+          <ListBox x:Name="SourceList" Grid.Row="3" />
         </Grid>
       </TabItem>
 
