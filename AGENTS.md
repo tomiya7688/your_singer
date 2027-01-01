@@ -1,12 +1,12 @@
-<!-- shared-review-operations:v2:2026-10-24 -->
+<!-- shared-review-operations:v3:2027-01-01 -->
 
-## 全プロジェクトの作業レビューとPRレビュー（最新ユーザー指示）
+## 作業レビューとPRレビュー
 
-Eドライブまたは `C:/Users/tomiy/games` にソースコードを持つ全プロジェクトに適用する。Learning language / Learning_language / lenguage_learningは除外する。規模・初期段階・Gitの有無で除外しない。この規則は旧「大規模だけ」と旧Luna/Haiku未実施時の停止条件を置き換える。
-各作業の実装・関連テスト・自己レビュー後に、Codex `gpt-6-luna` low、Antigravity無料モデル、Jules無料モデル、Continue CLI無料モデル、Qwen Code無料モデル、Grok CLI無料モデルの6者へそれぞれレビューを依頼する。PR作成・更新時にはCodeRabbitにも依頼する。GitHub CopilotとClaude Haikuへのレビュー依頼は停止し、依頼・証跡・応答を要求しない（ユーザー指示。既存のGitHub必須チェック・必須承認と判明済みの指摘は迂回しない）。モデル直接API呼出しを指定CLIによる実施と偽らない。
-全員について枠切れ・未応答・接続失敗・未ログイン・未導入・無料か不明なら理由を1行記録して省略し、作業を続ける。無応答は原則90秒（最大180秒）、非同期Jules/PRは原則10分の確認期限で打ち切り、連続再試行・枠待ち・課金・自動昇格をしない。省略を成功にせず、有効な指摘の修正・必須テスト・CI・承認条件は維持する。
-AntigravityとGrokは、指定された対象・必要な周辺ファイルの読取を許可する。両者を含む全レビュアーに編集・削除・移動・状態変更・別レビュアー起動をさせない。秘密/認証ファイルは読取許可の対象外。`E:/projects/.review-private/` の読取・復号はCodex/Claude主担当だけが行い、秘密をモデル本文・ログ・Gitへ出さない。
-具体的な資料作成、各CLI起動、読取専用設定、タイムアウト、省略、PR依頼、結果記録は `E:/projects/REVIEW_OPERATIONS.md` を参照し、設定済みやdry-runだけで実施済みと報告しない。
+Eドライブまたは `C:/Users/tomiy/games` にソースコードを持つ全プロジェクトに適用する。Learning language / Learning_language / lenguage_learningは除外する。規模・初期段階・Gitの有無で除外しない。この規則は以前の「6者へ毎回依頼」を置き換える（2027-01-01 ユーザー指示）。
+実装・関連テスト・自己レビュー後に、Codex `gpt-6-luna` low へ読取専用のレビューを1回依頼し、有効な指摘へ対応する。指摘を直した後は修正差分だけを再依頼する。PR作成・更新時にはCodeRabbitへ1回依頼する。その他の外部CLIレビュアー（Antigravity・Jules・Continue CLI・Qwen Code・Grok CLI・Ori）は利用可否の確認を1日1回だけ行い、その日に応答したものだけを使う。GitHub CopilotとClaude Haikuへのレビュー依頼は行わない。
+未導入・未ログイン・接続失敗・枠切れ・無料か不明の相手は理由を1行記録して省略し、作業を続ける。確認済みの失敗は同じ日に再試行しない。無応答は原則90秒（最大180秒）で打ち切り、連続再試行・枠待ち・課金・自動昇格をしない。省略を成功と書かず、有効な指摘の修正・必須テスト・CI・必須承認は維持する。
+レビュアーには編集・削除・移動・状態変更・別レビュアー起動をさせない。秘密・認証ファイルと利用者の非公開データは送らない。証跡は1 PR 1ファイルにまとめ、依頼時刻・対象head・各者の結果または省略理由・主担当の照合を記録する。モデル直接API呼出しを指定CLIによる実施と偽らない。
+具体的な資料作成、CLI起動、読取専用設定、タイムアウト、省略理由の記録は `E:/projects/REVIEW_OPERATIONS.md` を参照し、設定済みやdry-runだけで実施済みと報告しない。
 <!-- /shared-review-operations -->
 
 <!-- post-work-formatter-policy:2026-10-25 -->
