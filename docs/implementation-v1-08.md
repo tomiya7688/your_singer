@@ -235,8 +235,9 @@ confidenceには**生成候補の話者類似度**を記録する。これは推
 
 ### UI説明の文言
 
-- `DESCRIPTION_ON` と `DESCRIPTION_OFF` を定数として用意しています。UIへの統合は別Issueです。
-- 文言は効果を断定しません。「本人らしさが下がる」「必ず本人に近い」などの断定は書きません。
+- `DESCRIPTION_ON` と `DESCRIPTION_OFF` を定数として用意しています。同じ文言を C# の `AutoCorrectionDescriptionPresenter`（`YourSinger.Process.Processing.Dataset`）が持ち、学習設定タブの「学習用データを自動補完・補正する」の下に表示します。チェックの切替に合わせて説明文も切り替わります。
+- `AutoCorrectionDescriptionPresenter.Describe` は ON/OFF の文に「もとの録音ファイルは書き換えません。」を添えます（v1-12 の説明文の要件）。文言を変えるときは Python の定数と C# の定数を同じ差分で更新します。
+- 文言は効果を断定しません。「本人らしさが下がる」「必ず本人に近い」などの断定は書きません。`tests/YourSinger.Process.Tests/AutoCorrectionDescriptionTests.cs` が、断定語を含まないこと・ONとOFFが別の文であること・録音を書き換えない注記があることを確認します。
 
 ### 検証（合成データ・実行済み）
 
