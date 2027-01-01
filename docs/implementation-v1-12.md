@@ -87,6 +87,8 @@ segment除外も同じ画面から行う。
 - ONでは補完・補正済み学習用ビューを利用する
 - OFFでは観測素材のみを利用する
 
+学習設定タブの「学習用データを自動補完・補正する」の下に、`AutoCorrectionDescriptionPresenter.Describe` の説明文を表示します。チェックを切り替えると説明文も切り替わり、ON/OFFのどちらでも「もとの録音ファイルは書き換えません。」を添えます。文言は `docs/implementation-v1-08.md` の `DESCRIPTION_ON` / `DESCRIPTION_OFF` と同じ内容です。
+
 ## 学習準備
 
 選択話者ごとの用途指定からTrainingJobPlanningServiceを呼び出す。
