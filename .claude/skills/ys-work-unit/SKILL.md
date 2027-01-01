@@ -73,7 +73,7 @@ description: your_singerの1作業単位（約5000行以内）を、設計→実
 ## 6. レビュー（完了前）
 
 1. `E:/projects/REVIEW_OPERATIONS.md` の最新版に従う。Haiku・Copilotへの依頼は停止中。
-2. 必須: Codex Luna low、Antigravity、Jules、Continue、Qwen Code、Grok の6者。PR作成・更新時はCodeRabbitにも依頼する。
+2. 作業レビューは Codex Luna low へ1回依頼し、指摘修正後は修正差分だけ再依頼する。その他の外部CLIレビュアーは1日1回だけ利用可否を確認し、その日に応答したものだけを使う。PR作成・更新時はCodeRabbitへ1回依頼する。
 3. 資料は12,000文字以内、秘密・私的素材を含めない。読取専用で編集させない。
 4. 証跡（資料SHA-256、実行日時、起動コマンド（秘密を除く）、結果ファイル、完了または省略理由）を `evidence.md` に残す。省略には今回の検出・エラー・タイムアウトの証拠が要る。
 5. 有効な指摘は直し、§3の検証から再実行する。
