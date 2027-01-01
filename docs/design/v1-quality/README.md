@@ -50,3 +50,7 @@
 - `UniversalVoiceDatasetRecord` の原データを上書きしない。新しい候補や不一致記録はversion付きの派生ファイルに置く。
 - `#61 / PR #68` のMFA参照と `#63` の未校正confidence対策を前提とし、未統合PRと同じファイルをむやみに編集しない。
 - ベンチマークだけ通って実モデルが劣化した場合、改善機能として既定採用しない。
+
+## AB試聴集計
+
+`python tools/quality/ab_report.py trials.json` で JSON 配列を集計する。各要素は `preset`、`model_a`、`model_b`、`winner`（a / b / tie）を持つ。モデル対の順序を正規化し、勝率は引き分けを含む全試行数を分母とする。実際の音声試聴の実施は別途記録する。
