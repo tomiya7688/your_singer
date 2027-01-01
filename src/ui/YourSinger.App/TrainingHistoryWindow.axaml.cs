@@ -8,6 +8,7 @@ using YourSinger.Data.Models;
 using YourSinger.Data.Processing;
 using YourSinger.Data.Repositories;
 using YourSinger.Process.Processing.Dataset;
+using YourSinger.Process.Processing.Project;
 using YourSinger.Process.Processing.Training;
 
 namespace YourSinger.App;
@@ -62,9 +63,7 @@ public sealed partial class TrainingHistoryWindow : Window
             token.ThrowIfCancellationRequested();
             var path = files.FirstOrDefault()?.TryGetLocalPath();
             if (path is null) return;
-            if (!string.Equals(Path.GetFileName(path), "project.json", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("プロジェクト直下の project.json を選択してください。");
-            await LoadProjectAsync(new ProjectWorkspace(Path.GetDirectoryName(path)!), token);
+            await LoadProjectAsync(new ProjectWorkspace(ProjectOpenTarget.Resolve(path)), token);
         });
 
     private async Task LoadProjectAsync(ProjectWorkspace workspace, CancellationToken token)
