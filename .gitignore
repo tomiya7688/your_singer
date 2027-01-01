@@ -53,3 +53,17 @@ secrets/
 
 # 分離モデルの取得先（重みはリポジトリに入れない）
 src/process/YourSinger.Process/processing/ml/worker/models/
+
+# テスト用・第三者の音声/動画素材はリポジトリへ入れない（2027-01-01 指示）
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.avi
+*.m4v
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.opus
