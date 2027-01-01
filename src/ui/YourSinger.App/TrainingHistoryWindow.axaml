@@ -4,9 +4,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:singing="using:YourSinger.Process.Processing.Singing"
     Title="学習履歴・ジョブの再作成"
-    Width="860" Height="720" MinWidth="660" MinHeight="560"
+    Width="860" Height="820" MinWidth="660" MinHeight="640"
     WindowStartupLocation="CenterOwner">
-  <Grid Margin="24" RowDefinitions="Auto,Auto,Auto,2*,*,Auto,Auto">
+  <Grid Margin="24" RowDefinitions="Auto,Auto,Auto,2*,*,Auto,Auto,Auto">
     <StackPanel Spacing="6">
       <TextBlock Text="学習履歴・ジョブの再作成" FontSize="24" FontWeight="SemiBold" />
       <TextBlock Text="旧形式のジョブは、新しい入力形式で再作成してください。元のジョブ・学習ログ・モデルは残ります。" TextWrapping="Wrap" />
@@ -21,7 +21,14 @@
     <ScrollViewer Grid.Row="4" Margin="0,12" VerticalScrollBarVisibility="Auto">
       <TextBlock x:Name="BatchDetailText" Text="再作成するジョブ一式を選択してください。" TextWrapping="Wrap" />
     </ScrollViewer>
-    <StackPanel Grid.Row="5" Spacing="8">
+    <StackPanel Grid.Row="5" Spacing="4" Margin="0,0,0,8">
+      <TextBlock Text="学習ログ(末尾を表示)" FontWeight="SemiBold" />
+      <TextBox x:Name="TrainingLogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+               Height="120" FontSize="11" FontFamily="Consolas,Menlo,DejaVu Sans Mono,monospace"
+               ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+      <TextBlock x:Name="TrainingLogPathText" FontSize="11" Opacity="0.6" TextWrapping="Wrap" />
+    </StackPanel>
+    <StackPanel Grid.Row="6" Spacing="8">
       <Button x:Name="ShowMaterialButton" Content="選択したジョブの素材量(発話・歌唱・声質参照)を表示" Click="OnShowMaterialClick" />
       <StackPanel Orientation="Horizontal" Spacing="8">
         <ComboBox x:Name="VerificationSampleCombo" MinWidth="360" PlaceholderText="保存済みの試験音声(無ければ空)" SelectionChanged="OnSampleSelectionChanged" />
@@ -48,6 +55,6 @@
         <Button x:Name="CancelTrainingButton" Content="学習を取り消す" Click="OnCancelTrainingClick" IsEnabled="False" />
       </StackPanel>
     </StackPanel>
-    <TextBlock x:Name="HistoryStatusText" Grid.Row="6" Text="準備完了" Margin="0,14,0,0" TextWrapping="Wrap" />
+    <TextBlock x:Name="HistoryStatusText" Grid.Row="7" Text="準備完了" Margin="0,14,0,0" TextWrapping="Wrap" />
   </Grid>
 </Window>

@@ -65,6 +65,7 @@ public sealed partial class TrainingHistoryWindow
             using var training = CancellationTokenSource.CreateLinkedTokenSource(token);
             _training = training;
             CancelTrainingButton.IsEnabled = true;
+            BeginTrainingLog(job.JobId);
             try
             {
                 HistoryStatusText.Text = "学習の条件を確認しています…";
@@ -83,6 +84,7 @@ public sealed partial class TrainingHistoryWindow
             {
                 _training = null;
                 CancelTrainingButton.IsEnabled = false;
+                EndTrainingLog();
             }
             await RefreshHistoryAsync(row.Batch.BatchId, CancellationToken.None);
             // 一覧の更新は状態欄を件数で上書きするため、学習と検証の結果はその後に表示する。
@@ -119,6 +121,7 @@ public sealed partial class TrainingHistoryWindow
             using var training = CancellationTokenSource.CreateLinkedTokenSource(token);
             _training = training;
             CancelTrainingButton.IsEnabled = true;
+            BeginTrainingLog(job.JobId);
             try
             {
                 HistoryStatusText.Text = "学習の条件を確認しています…";
@@ -136,6 +139,7 @@ public sealed partial class TrainingHistoryWindow
             {
                 _training = null;
                 CancelTrainingButton.IsEnabled = false;
+                EndTrainingLog();
             }
             await RefreshHistoryAsync(row.Batch.BatchId, CancellationToken.None);
             // 一覧の更新は状態欄を件数で上書きするため、学習と検証の結果はその後に表示する。
