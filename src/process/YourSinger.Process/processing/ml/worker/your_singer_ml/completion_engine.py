@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from .confidence_contract import ConfidenceValue
 
 # 補完・補正エンジンの版。判定規則や閾値を変えたら上げ、旧データの再作成を要求する。
-ENGINE_VERSION = "completion-engine-v1"
+ENGINE_VERSION = "completion-engine-v2"
 # 区間の状態。配列の後ろほど優先される（rejected > corrected > weak_observed > estimated > observed）。
 STATES = ("observed", "weak_observed", "estimated", "corrected", "rejected")
 STATE_PRECEDENCE = {state: rank for rank, state in enumerate(STATES)}
@@ -83,6 +83,8 @@ def policy_snapshot() -> dict:
         "min_context_group": MIN_CONTEXT_GROUP,
         "outlier_correct_z": OUTLIER_CORRECT_Z,
         "outlier_reject_z": OUTLIER_REJECT_Z,
+        # 極端な外れ値は、他に使える情報が残るときだけ境界へ写して低重みで保持する。
+        "extreme_outlier_policy": "downweight-when-other-information",
         "mad_scale": MAD_SCALE,
         "min_log2_scale": MIN_LOG2_SCALE,
     }
@@ -563,6 +565,25 @@ def _has_information(obs: SegmentObservation) -> bool:
 
 
 # {
+#   "責務": {"_has_other_information": "外れ値で破棄する特徴を除いて、学習に使える情報が残るかを判定する"},
+#   "処理": [
+#     "音素があるか確認する",
+#     "話者特徴があるか確認する",
+#     "破棄しない音高が観測されているか確認する（長さだけでは学習に使えないため数えない）",
+#     "測定済みの信頼度は学習の材料ではないため数えない"
+#   ],
+#   "引数": {"obs": "区間", "rejected": "極端な外れ値として破棄する特徴名の集合"},
+#   "戻り値": {"has": "他に使える情報が1つでもあれば True"}
+# }
+def _has_other_information(obs: SegmentObservation, rejected: set[str]) -> bool:
+    if obs.phonemes:
+        return True
+    if obs.speaker_embedding is not None:
+        return True
+    return obs.features.get("f0_median_hz") is not None and "f0_median_hz" not in rejected
+
+
+# {
 #   "責務": {"_confidence_records": "文字起こし・アラインメント信頼度の記録を作る。未計測と未校正は除外も低重みもしない"},
 #   "処理": [
 #     "測定済みでなければ、使わなかった理由だけを観測の記録として残す",
@@ -700,9 +721,19 @@ def _judge_outlier(log_value: float, stats: RobustStats) -> tuple[str, float | N
     if z > OUTLIER_REJECT_Z:
         return "reject", None, z
     if z > OUTLIER_CORRECT_Z:
-        sign = 1.0 if log_value > stats.center else -1.0
-        return "correct", stats.center + sign * OUTLIER_CORRECT_Z * stats.scale, z
+        return "correct", _boundary_log2(log_value, stats), z
     return "keep", None, z
+
+
+# {
+#   "責務": {"_boundary_log2": "外れ値を、中心から補正境界（OUTLIER_CORRECT_Z）の位置へ写したlog2値を返す"},
+#   "処理": ["中心より大きければ上側、小さければ下側の境界を求める"],
+#   "引数": {"log_value": "log2尺度の外れ値", "stats": "話者内の RobustStats"},
+#   "戻り値": {"corrected_log": "補正先のlog2値"}
+# }
+def _boundary_log2(log_value: float, stats: RobustStats) -> float:
+    sign = 1.0 if log_value > stats.center else -1.0
+    return stats.center + sign * OUTLIER_CORRECT_Z * stats.scale
 
 
 # {
@@ -742,12 +773,32 @@ def _speaker_stats(pool: list[SegmentObservation]) -> dict[str, dict[str, Robust
 
 
 # {
+#   "責務": {"_outlier_decisions": "区間の各特徴について、外れ値判定の結果をまとめる"},
+#   "処理": ["統計がある特徴だけを判定する", "特徴名ごとに観測値と判定結果を組にする"],
+#   "引数": {"obs": "区間", "speaker_stats": "この話者の特徴統計"},
+#   "戻り値": {"decisions": "特徴名→(観測値, _judge_outlier の戻り値)"}
+# }
+def _outlier_decisions(
+    obs: SegmentObservation, speaker_stats: dict[str, RobustStats]
+) -> dict[str, tuple[float, tuple[str, float | None, float]]]:
+    decisions: dict[str, tuple[float, tuple[str, float | None, float]]] = {}
+    for name in FEATURE_NAMES:
+        value = obs.features.get(name)
+        stats = speaker_stats.get(name)
+        if value is None or stats is None:
+            continue
+        decisions[name] = (value, _judge_outlier(math.log2(value), stats))
+    return decisions
+
+
+# {
 #   "責務": {"_judge_observed_on": "ON時に、実観測1区間を信頼度・音素・外れ値の観点で判定する"},
 #   "処理": [
 #     "有用な観測が無ければ破棄する",
 #     "信頼度の記録を作る（未計測は低値にしない）",
 #     "音素ラベルの補正・保留を判定する",
-#     "特徴の外れ値を破棄または境界へ補正する",
+#     "全特徴の外れ値を先に判定し、破棄する特徴を集める",
+#     "破棄する特徴は、他に使える情報が無ければ区間ごと破棄し、あれば境界へ写して低重みで残す",
 #     "判定結果を _Judgement にまとめる"
 #   ],
 #   "引数": {"obs": "区間", "speaker_stats": "この話者の特徴統計", "fixes": "この区間の補正候補"},
@@ -767,31 +818,43 @@ def _judge_observed_on(
     judgement.records.extend(_confidence_records(obs, "asr", obs.asr))
     judgement.records.extend(_confidence_records(obs, "alignment", obs.alignment))
     judgement.counted = _judge_phonemes(obs, fixes, judgement.records)
-    for name in FEATURE_NAMES:
-        value = obs.features.get(name)
-        stats = speaker_stats.get(name)
-        if value is None or stats is None:
+    decisions = _outlier_decisions(obs, speaker_stats)
+    # 破棄する特徴同士で互いを「残せる情報」と数えないよう、先に集合として求める。
+    rejected = {name for name, (_, (decision, _, _)) in decisions.items() if decision == "reject"}
+    for name, (value, (decision, corrected_log, z)) in decisions.items():
+        if decision == "keep":
             continue
-        decision, corrected_log, z = _judge_outlier(math.log2(value), stats)
         if decision == "reject":
-            return _rejected(obs, f"extreme_outlier:{name}", "robust-extreme-outlier")
-        if decision == "correct":
-            corrected = 2.0**corrected_log
-            judgement.projected[name] = corrected
-            judgement.records.append(
-                _record(
-                    segment_id=obs.segment_id,
-                    speaker_id=obs.speaker_id,
-                    state="corrected",
-                    method="robust-outlier-correction",
-                    application="applied",
-                    reason=f"outlier_corrected:{name}",
-                    weight_factor=WEIGHT_CORRECTED,
-                    original=value,
-                    corrected=corrected,
-                    confidence=_score(1.0 / (1.0 + z - OUTLIER_CORRECT_Z), "robust_z_excess"),
-                )
+            if not _has_other_information(obs, rejected):
+                return _rejected(obs, f"extreme_outlier:{name}", "robust-extreme-outlier")
+            method, reason, factor = (
+                "robust-extreme-outlier-downweight",
+                f"extreme_outlier_downweighted:{name}",
+                WEIGHT_VERY_LOW_CONFIDENCE,
             )
+            corrected_log = _boundary_log2(math.log2(value), speaker_stats[name])
+        else:
+            method, reason, factor = (
+                "robust-outlier-correction",
+                f"outlier_corrected:{name}",
+                WEIGHT_CORRECTED,
+            )
+        corrected = 2.0**corrected_log
+        judgement.projected[name] = corrected
+        judgement.records.append(
+            _record(
+                segment_id=obs.segment_id,
+                speaker_id=obs.speaker_id,
+                state="corrected",
+                method=method,
+                application="applied",
+                reason=reason,
+                weight_factor=factor,
+                original=value,
+                corrected=corrected,
+                confidence=_score(1.0 / (1.0 + z - OUTLIER_CORRECT_Z), "robust_z_excess"),
+            )
+        )
     return judgement
 
 
@@ -1039,7 +1102,8 @@ def _run_on(observations, fixes, core):
                 estimates.append(_estimate_sparse(speaker, phoneme, count, speaker_stats))
         condition_logs: dict = {}
         for judgement in members:
-            pitch = judgement.obs.features.get("f0_median_hz")
+            # 補正した音高は補正後の値で集める（極端な外れ値が補間へ漏れないようにする）。
+            pitch = judgement.projected.get("f0_median_hz")
             if pitch is not None:
                 key = (speaker, judgement.obs.condition)
                 condition_logs.setdefault(key, []).append(math.log2(pitch))

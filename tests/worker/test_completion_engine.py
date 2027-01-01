@@ -227,7 +227,7 @@ class ConfidenceAndStateTests(unittest.TestCase):
 class OutlierAndLabelCorrectionTests(unittest.TestCase):
     # {
     #   "責務": {"OutlierAndLabelCorrectionTests": "外れ値の補正・破棄と、音素ラベル補正の採用条件を確認する"},
-    #   "処理": ["中程度の外れ値は境界へ戻し、極端な外れ値は破棄する", "補正は被覆が十分でも行う", "補正候補は採用基準で判定する"]
+    #   "処理": ["中程度の外れ値は境界へ戻し、極端な外れ値は他に使える情報が残れば最低帯の重みで残し、残らなければ破棄する", "補正は被覆が十分でも行う", "補正候補は採用基準で判定する"]
     # }
 
     # {
@@ -257,14 +257,113 @@ class OutlierAndLabelCorrectionTests(unittest.TestCase):
         self.assertEqual(jump["projected"]["f0_median_hz"], record["corrected_value"])
 
     # {
-    #   "責務": {"test_extreme_pitch_outlier_is_discarded": "2オクターブ級の極端な外れ値は破棄する"}
+    #   "責務": {"test_extreme_pitch_outlier_is_kept_as_very_low_weight": "2オクターブ級の極端な外れ値も、他に有用な情報があれば低重みで残し、音高を境界へ写す"}
     # }
-    def test_extreme_pitch_outlier_is_discarded(self):
+    def test_extreme_pitch_outlier_is_kept_as_very_low_weight(self):
         raw = self._pitch_group() + [seg("octave", "spk_a", domain="singing", f0_median_hz=880.0)]
         result = build_completion_dataset(raw, enabled=True, core_phonemes=CORE)
         octave = next(s for s in result["segments"] if s["segment_id"] == "octave")
-        self.assertEqual("rejected", octave["state"])
-        self.assertEqual("extreme_outlier:f0_median_hz", octave["exclusion_reason"])
+        self.assertEqual("corrected", octave["state"])
+        # 指定された最低帯の重み。定数を経由せず値そのものを確認する。
+        self.assertEqual(0.25, octave["weight_factor"])
+        self.assertTrue(octave["usable"])
+        self.assertIsNone(octave["exclusion_reason"])
+        record = next(
+            r for r in octave["records"] if r["method"] == "robust-extreme-outlier-downweight"
+        )
+        self.assertEqual("extreme_outlier_downweighted:f0_median_hz", record["reason"])
+        self.assertEqual(880.0, record["original_value"])
+        # このfixtureの上側の補正境界。中央値とMADから独立に求めた値（log2の中央値7.787888、
+        # ばらつき1/12、z=3.5）と一致することを確認する。
+        self.assertAlmostEqual(270.513, octave["projected"]["f0_median_hz"], places=3)
+        self.assertEqual(270.513, round(record["corrected_value"], 3))
+
+    # {
+    #   "責務": {"test_extreme_outlier_with_only_speaker_embedding_is_kept": "外れ値の特徴しか無くても、話者特徴が残る区間は低重みで残す"}
+    # }
+    def test_extreme_outlier_with_only_speaker_embedding_is_kept(self):
+        raw = self._pitch_group() + [
+            seg(
+                "embedded",
+                "spk_a",
+                domain="singing",
+                f0_median_hz=880.0,
+                phonemes=[],
+                speaker_embedding=list(EMBED_A),
+            )
+        ]
+        result = build_completion_dataset(raw, enabled=True, core_phonemes=CORE)
+        embedded = next(s for s in result["segments"] if s["segment_id"] == "embedded")
+        self.assertEqual("corrected", embedded["state"])
+        self.assertEqual(0.25, embedded["weight_factor"])
+        self.assertTrue(embedded["usable"])
+        self.assertIsNone(embedded["exclusion_reason"])
+
+    # {
+    #   "責務": {"test_two_extreme_features_are_rejected_together": "音高と長さの両方が極端な区間は、互いを残せる情報と数えず除外する"}
+    # }
+    def test_two_extreme_features_are_rejected_together(self):
+        raw = self._pitch_group() + [
+            seg(
+                "double",
+                "spk_a",
+                domain="singing",
+                f0_median_hz=880.0,
+                duration_s=30.0,
+                phonemes=[],
+                speaker_embedding=None,
+                asr_confidence=None,
+                alignment_confidence=None,
+            )
+        ]
+        result = build_completion_dataset(raw, enabled=True, core_phonemes=CORE)
+        double = next(s for s in result["segments"] if s["segment_id"] == "double")
+        self.assertEqual("rejected", double["state"])
+        self.assertFalse(double["usable"])
+        self.assertEqual(0.0, double["weight_factor"])
+        self.assertIn(
+            double["exclusion_reason"],
+            ("extreme_outlier:f0_median_hz", "extreme_outlier:duration_s"),
+        )
+
+    # {
+    #   "責務": {"test_pitch_interpolation_uses_corrected_pitch": "音高補間は観測の極端な値ではなく補正後の音高で集計する"}
+    # }
+    def test_pitch_interpolation_uses_corrected_pitch(self):
+        raw = self._pitch_group() + [
+            seg("f-norm", "spk_a", domain="singing", condition="falsetto", f0_median_hz=220.0),
+            seg("f-jump", "spk_a", domain="singing", condition="falsetto", f0_median_hz=880.0),
+            seg("f-missing", "spk_a", domain="singing", condition="falsetto", f0_median_hz=None),
+        ]
+        result = build_completion_dataset(raw, enabled=True, core_phonemes=CORE)
+        estimate = next(e for e in result["estimates"] if e.get("segment_id") == "f-missing")
+        self.assertEqual("same_condition_group", estimate["reason"])
+        # 補正後の音高266.803と220.0の中央値。補正しない880.0を使うと550.0になる。
+        self.assertAlmostEqual(243.401, estimate["estimated_value"], places=3)
+
+    # {
+    #   "責務": {"test_extreme_outlier_without_other_information_is_rejected": "外れ値の音高しか有用な情報が残らない区間は従来どおり除外する"}
+    # }
+    def test_extreme_outlier_without_other_information_is_rejected(self):
+        raw = self._pitch_group() + [
+            seg(
+                "lonely",
+                "spk_a",
+                domain="singing",
+                f0_median_hz=880.0,
+                duration_s=None,
+                phonemes=[],
+                speaker_embedding=None,
+                asr_confidence=None,
+                alignment_confidence=None,
+            )
+        ]
+        result = build_completion_dataset(raw, enabled=True, core_phonemes=CORE)
+        lonely = next(s for s in result["segments"] if s["segment_id"] == "lonely")
+        self.assertEqual("rejected", lonely["state"])
+        self.assertFalse(lonely["usable"])
+        self.assertEqual(0.0, lonely["weight_factor"])
+        self.assertEqual("extreme_outlier:f0_median_hz", lonely["exclusion_reason"])
 
     # {
     #   "責務": {"test_correction_applies_even_with_full_coverage": "50音が十分あっても必要な外れ値補正をONで行う"}
