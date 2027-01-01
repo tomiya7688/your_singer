@@ -184,3 +184,40 @@ def summarize_blind_ab(trials: Sequence[Mapping[str, object]]) -> dict[str, obje
             "pair_counts": dict(bucket["pair_counts"]),  # type: ignore[arg-type]
         }
     return summary
+
+
+def summarize_blind_ab_pairs(trials: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
+    """プリセットとモデル対ごとに勝敗を集計し、異なる対の分母を分離する。"""
+    groups: dict[tuple[str, str, str], dict[str, int]] = {}
+    for trial in trials:
+        a, b, winner = trial.get("model_a"), trial.get("model_b"), trial.get("winner")
+        if (
+            not isinstance(a, str)
+            or not isinstance(b, str)
+            or not a.strip()
+            or not b.strip()
+            or a.strip() == b.strip()
+            or winner not in ("a", "b", "tie")
+        ):
+            raise ValueError("AB試聴には異なるモデルIDと a / b / tie の判定が必要です。")
+        a, b = a.strip(), b.strip()
+        first, second = sorted((a, b))
+        key = (str(trial.get("preset", "unspecified")), first, second)
+        counts = groups.setdefault(key, {first: 0, second: 0, "": 0})
+        selected = a if winner == "a" else b if winner == "b" else ""
+        counts[selected] += 1
+    results: list[dict[str, object]] = []
+    for (preset, first, second), counts in sorted(groups.items()):
+        total = sum(counts.values())
+        results.append(
+            {
+                "preset": preset,
+                "models": [first, second],
+                "total": total,
+                "wins": {first: counts[first], second: counts[second]},
+                "ties": counts[""],
+                "win_rates": {first: counts[first] / total, second: counts[second] / total},
+                "tie_rate": counts[""] / total,
+            }
+        )
+    return results

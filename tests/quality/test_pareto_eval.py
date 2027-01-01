@@ -80,6 +80,23 @@ class ParetoEvalTests(unittest.TestCase):
             with self.subTest(trial=trial), self.assertRaises(ValueError):
                 pareto_eval.summarize_blind_ab([trial])
 
+    def test_blind_ab_pairs_separate_denominators_and_reversed_order(self) -> None:
+        trials = [
+            {"preset": "classic", "model_a": "a", "model_b": "b", "winner": "a"},
+            {"preset": "classic", "model_a": "b", "model_b": "a", "winner": "b"},
+            {"preset": "classic", "model_a": "a", "model_b": "c", "winner": "tie"},
+        ]
+        pairs = pareto_eval.summarize_blind_ab_pairs(trials)
+        self.assertEqual(pairs[0]["total"], 2)
+        self.assertEqual(pairs[0]["wins"], {"a": 2, "b": 0})
+        self.assertEqual(pairs[1]["tie_rate"], 1.0)
+
+    def test_blind_ab_pairs_reject_same_model(self) -> None:
+        with self.assertRaises(ValueError):
+            pareto_eval.summarize_blind_ab_pairs(
+                [{"model_a": "a", "model_b": " a ", "winner": "tie"}]
+            )
+
     def test_empty_directions_raises_value_error(self) -> None:
         with self.assertRaises(ValueError):
             pareto_eval.evaluate_pareto_candidates([], directions={})
