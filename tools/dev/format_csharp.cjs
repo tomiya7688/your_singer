@@ -67,6 +67,10 @@ for (const input of inputs) {
   projects.get(project).push(relative);
 }
 for (const [project, files] of projects) {
+  // { 処理: [整形中であることを出力し、時間がかかる時に止まっていないか分かるようにする] }
+  console.log(
+    `C#を整形しています: ${path.relative(root, project)} (${files.length}ファイル)`,
+  );
   // { 処理: [依存を復元して指定ファイルだけを整形する] }
   const restore = spawnSync("dotnet", ["restore", project, "--nologo"], {
     cwd: root,
@@ -88,3 +92,7 @@ for (const [project, files] of projects) {
   if (result.status !== 0)
     throw new Error(`C#の整形または整形確認に失敗しました: ${project}`);
 }
+// { 処理: [完了を出力し、呼び出し側が待ち終わりを判断できるようにする] }
+console.log(
+  `C#の${check ? "整形確認" : "整形"}が完了しました: ${inputs.length}ファイル`,
+);
