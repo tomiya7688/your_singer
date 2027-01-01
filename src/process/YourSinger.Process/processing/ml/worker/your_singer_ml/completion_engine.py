@@ -563,6 +563,20 @@ def _has_information(obs: SegmentObservation) -> bool:
 
 
 # {
+#   "責務": {"_has_other_information": "外れ値の特徴を除いても、重み低減で残せる情報があるかを判定する"},
+#   "処理": ["他の特徴量が観測されているか確認する", "音素があるか確認する", "測定済みの信頼度（0は除外済み）があるか確認する"],
+#   "引数": {"obs": "区間", "name": "外れ値と判定された特徴名"},
+#   "戻り値": {"has": "他に使える情報が1つでもあれば True"}
+# }
+def _has_other_information(obs: SegmentObservation, name: str) -> bool:
+    if any(obs.features.get(other) is not None for other in FEATURE_NAMES if other != name):
+        return True
+    if obs.phonemes:
+        return True
+    return obs.asr.status == "measured" or obs.alignment.status == "measured"
+
+
+# {
 #   "責務": {"_confidence_records": "文字起こし・アラインメント信頼度の記録を作る。未計測と未校正は除外も低重みもしない"},
 #   "処理": [
 #     "測定済みでなければ、使わなかった理由だけを観測の記録として残す",
@@ -700,9 +714,19 @@ def _judge_outlier(log_value: float, stats: RobustStats) -> tuple[str, float | N
     if z > OUTLIER_REJECT_Z:
         return "reject", None, z
     if z > OUTLIER_CORRECT_Z:
-        sign = 1.0 if log_value > stats.center else -1.0
-        return "correct", stats.center + sign * OUTLIER_CORRECT_Z * stats.scale, z
+        return "correct", _boundary_log2(log_value, stats), z
     return "keep", None, z
+
+
+# {
+#   "責務": {"_boundary_log2": "外れ値を、中心から補正境界（OUTLIER_CORRECT_Z）の位置へ写したlog2値を返す"},
+#   "処理": ["中心より大きければ上側、小さければ下側の境界を求める"],
+#   "引数": {"log_value": "log2尺度の外れ値", "stats": "話者内の RobustStats"},
+#   "戻り値": {"corrected_log": "補正先のlog2値"}
+# }
+def _boundary_log2(log_value: float, stats: RobustStats) -> float:
+    sign = 1.0 if log_value > stats.center else -1.0
+    return stats.center + sign * OUTLIER_CORRECT_Z * stats.scale
 
 
 # {
@@ -747,7 +771,7 @@ def _speaker_stats(pool: list[SegmentObservation]) -> dict[str, dict[str, Robust
 #     "有用な観測が無ければ破棄する",
 #     "信頼度の記録を作る（未計測は低値にしない）",
 #     "音素ラベルの補正・保留を判定する",
-#     "特徴の外れ値を破棄または境界へ補正する",
+#     "特徴の外れ値を、他に情報が無ければ破棄し、あれば境界へ写して低重みで残す",
 #     "判定結果を _Judgement にまとめる"
 #   ],
 #   "引数": {"obs": "区間", "speaker_stats": "この話者の特徴統計", "fixes": "この区間の補正候補"},
@@ -774,8 +798,26 @@ def _judge_observed_on(
             continue
         decision, corrected_log, z = _judge_outlier(math.log2(value), stats)
         if decision == "reject":
-            return _rejected(obs, f"extreme_outlier:{name}", "robust-extreme-outlier")
-        if decision == "correct":
+            # 他に使える情報が無い区間だけ除外し、あれば外れた特徴だけを境界へ写して低重みで残す。
+            if not _has_other_information(obs, name):
+                return _rejected(obs, f"extreme_outlier:{name}", "robust-extreme-outlier")
+            corrected = 2.0 ** _boundary_log2(math.log2(value), stats)
+            judgement.projected[name] = corrected
+            judgement.records.append(
+                _record(
+                    segment_id=obs.segment_id,
+                    speaker_id=obs.speaker_id,
+                    state="corrected",
+                    method="robust-extreme-outlier-downweight",
+                    application="applied",
+                    reason=f"extreme_outlier_downweighted:{name}",
+                    weight_factor=WEIGHT_VERY_LOW_CONFIDENCE,
+                    original=value,
+                    corrected=corrected,
+                    confidence=_score(1.0 / (1.0 + z - OUTLIER_CORRECT_Z), "robust_z_excess"),
+                )
+            )
+        elif decision == "correct":
             corrected = 2.0**corrected_log
             judgement.projected[name] = corrected
             judgement.records.append(

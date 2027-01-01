@@ -9,6 +9,7 @@ from your_singer_ml.completion_engine import (
     DESCRIPTION_OFF,
     DESCRIPTION_ON,
     ENGINE_VERSION,
+    WEIGHT_VERY_LOW_CONFIDENCE,
     build_completion_dataset,
     dataset_difference,
     estimate_speaker_feature,
@@ -257,14 +258,47 @@ class OutlierAndLabelCorrectionTests(unittest.TestCase):
         self.assertEqual(jump["projected"]["f0_median_hz"], record["corrected_value"])
 
     # {
-    #   "責務": {"test_extreme_pitch_outlier_is_discarded": "2オクターブ級の極端な外れ値は破棄する"}
+    #   "責務": {"test_extreme_pitch_outlier_is_kept_as_very_low_weight": "2オクターブ級の極端な外れ値も、他に有用な情報があれば低重みで残し、音高を境界へ写す"}
     # }
-    def test_extreme_pitch_outlier_is_discarded(self):
+    def test_extreme_pitch_outlier_is_kept_as_very_low_weight(self):
         raw = self._pitch_group() + [seg("octave", "spk_a", domain="singing", f0_median_hz=880.0)]
         result = build_completion_dataset(raw, enabled=True, core_phonemes=CORE)
         octave = next(s for s in result["segments"] if s["segment_id"] == "octave")
-        self.assertEqual("rejected", octave["state"])
-        self.assertEqual("extreme_outlier:f0_median_hz", octave["exclusion_reason"])
+        self.assertEqual("corrected", octave["state"])
+        self.assertEqual(WEIGHT_VERY_LOW_CONFIDENCE, octave["weight_factor"])
+        self.assertTrue(octave["usable"])
+        self.assertIsNone(octave["exclusion_reason"])
+        record = next(
+            r for r in octave["records"] if r["method"] == "robust-extreme-outlier-downweight"
+        )
+        self.assertEqual("extreme_outlier_downweighted:f0_median_hz", record["reason"])
+        self.assertEqual(880.0, record["original_value"])
+        self.assertLess(octave["projected"]["f0_median_hz"], 880.0)
+        self.assertEqual(octave["projected"]["f0_median_hz"], record["corrected_value"])
+
+    # {
+    #   "責務": {"test_extreme_outlier_without_other_information_is_rejected": "外れ値の音高しか有用な情報が残らない区間は従来どおり除外する"}
+    # }
+    def test_extreme_outlier_without_other_information_is_rejected(self):
+        raw = self._pitch_group() + [
+            seg(
+                "lonely",
+                "spk_a",
+                domain="singing",
+                f0_median_hz=880.0,
+                duration_s=None,
+                phonemes=[],
+                speaker_embedding=None,
+                asr_confidence=None,
+                alignment_confidence=None,
+            )
+        ]
+        result = build_completion_dataset(raw, enabled=True, core_phonemes=CORE)
+        lonely = next(s for s in result["segments"] if s["segment_id"] == "lonely")
+        self.assertEqual("rejected", lonely["state"])
+        self.assertFalse(lonely["usable"])
+        self.assertEqual(0.0, lonely["weight_factor"])
+        self.assertEqual("extreme_outlier:f0_median_hz", lonely["exclusion_reason"])
 
     # {
     #   "責務": {"test_correction_applies_even_with_full_coverage": "50音が十分あっても必要な外れ値補正をONで行う"}
