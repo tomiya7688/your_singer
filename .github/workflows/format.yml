@@ -20,6 +20,7 @@ on:
         ".gitattributes",
       ]
   push:
+    branches: [main]
     paths:
       [
         "**/*.md",

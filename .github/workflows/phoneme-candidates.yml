@@ -2,15 +2,17 @@ name: 補完候補ワーカーの境界テスト
 
 on:
   push:
+    branches: [main]
     paths:
-      - 'src/process/YourSinger.Process/processing/ml/completion_worker/**'
-      - 'tests/completion_worker/**'
-      - '.github/workflows/phoneme-candidates.yml'
+      - "src/process/YourSinger.Process/processing/ml/completion_worker/**"
+      - "tests/completion_worker/**"
+      - ".github/workflows/phoneme-candidates.yml"
   pull_request:
     paths:
-      - 'src/process/YourSinger.Process/processing/ml/completion_worker/**'
-      - 'tests/completion_worker/**'
-      - '.github/workflows/phoneme-candidates.yml'
+      - "src/process/YourSinger.Process/processing/ml/completion_worker/**"
+      - "tests/completion_worker/**"
+      - ".github/workflows/phoneme-candidates.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ['3.11', '3.12']
+        python: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

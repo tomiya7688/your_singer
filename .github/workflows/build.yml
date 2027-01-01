@@ -2,7 +2,9 @@ name: ビルド・回帰テスト
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
