@@ -32,6 +32,7 @@ public sealed partial class TrainingHistoryWindow : Window
     public TrainingHistoryWindow(ProjectWorkspace? workspace, string? startBatchId = null)
     {
         InitializeComponent();
+        InitializeTrainingLog();
         _workspace = workspace;
         _startBatchId = startBatchId;
         Opened += async (_, _) =>
@@ -115,9 +116,14 @@ public sealed partial class TrainingHistoryWindow : Window
         HistoryWarningText.Text = message;
         HistoryStatusText.Text = rows.Length == 0 ? "読み込める学習履歴はありません。" : $"履歴 {rows.Length}件を読み込みました。";
         UpdateSelection();
+        RefreshTrainingLog();
     }
 
-    private void OnBatchSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateSelection();
+    private void OnBatchSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        UpdateSelection();
+        RefreshTrainingLog();
+    }
 
     private void UpdateSelection()
     {
