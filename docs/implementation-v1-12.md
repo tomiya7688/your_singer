@@ -127,6 +127,14 @@ UI操作で例外が発生した場合は下部statusへ日本語メッセージ
 - 読み取りは末尾128KiBまでとし、書き込み中のファイルでも読めるよう共有読み取りで開きます（`TrainingLogTail`）。読めない時は「学習ログを読めませんでした」、まだ無い時は「このジョブの学習ログはまだありません」と表示します。
 - 画面の高さはログ欄の追加に合わせて広げました（既定820、最小640）。
 
+## 書き出し（Export）
+
+学習履歴画面の「選択したジョブを書き出す」で、選択中のバッチにある完了済みジョブをプロジェクトの `exports` フォルダへ書き出します。
+
+- トーク（Style-BERT-VITS2）: 学習時の実行記録（`RunVerification.Artifacts`）にある `config`・`style_vectors`・`model_weights` を、学習出力ディレクトリ `training/style-bert-vits2/<jobId>/trainer` からの相対パスとして解決し、`StyleBertVits2Exporter` で `exports/<speakerId>/talk/<model_name>/` に `config.json`・`style_vectors.npy`・`<重み>.safetensors` を書き出します（`TalkModelExportService`）。モデル名は `config.json` の `model_name` を使います。書き出し後に `StyleBertVits2ExportValidator` で必須ファイルと `config.json` の項目を確認します。
+- 歌唱（DiffSinger）: 学習成果物が学習途中の重み（checkpoint）のみで、OpenUtau 用の ONNX への変換が未実装のため、書き出さずに理由を状態欄へ表示します。
+- 書き出せない場合（学習が完了していない・実行記録に成果物が無い・成果物のパスが学習出力ディレクトリの外を指す）は、そのジョブの理由だけを表示し、他のジョブの書き出しは続けます。
+
 ## 今後の補足
 
 - 代表サンプルのアプリ内再生

@@ -36,6 +36,10 @@
       </StackPanel>
       <TextBlock Text="話者・用途・補完ON/OFFを引き継ぎ、現在の手動編集と補完設定で入力を組み直します。音声の再解析や学習の開始は行いません。" TextWrapping="Wrap" />
       <Button x:Name="RecreateBatchButton" Content="選択したジョブ一式を再作成" Click="OnRecreateBatchClick" IsEnabled="False" />
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="ExportBatchButton" Content="選択したジョブを書き出す" Click="OnExportBatchClick" IsEnabled="False" />
+        <TextBlock Text="完了したジョブを exports フォルダへ書き出します(トーク)。歌唱はONNX変換が未実装のため理由を表示します。" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </StackPanel>
       <TextBlock Text="待機中のトークジョブを学習します。GPU・初期重み・素材を確認し、条件を満たさない場合は学習を始めません。実行中は「学習を取り消す」で子プロセスごと停止します。" TextWrapping="Wrap" />
       <TextBlock Text="使用するモデル" FontWeight="SemiBold" />
       <ItemsControl x:Name="ModelCatalogList">
