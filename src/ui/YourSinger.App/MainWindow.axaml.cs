@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         InitializeAutoCorrectionDescription();
+        InitializePlayback();
         InitializePlanSelection();
         ApplyTrainingCpuCores(null);
     }
@@ -346,31 +347,8 @@ public sealed partial class MainWindow : Window
 
     private async void OnOpenRepresentativeClick(object? sender, RoutedEventArgs e)
     {
-        if (_workspace is null)
+        if (await ResolveRepresentativeSampleAsync() is not { } path)
             return;
-
-        var speakerId = _speakerChecks.FirstOrDefault(x => x.Value.IsChecked == true).Key;
-        if (speakerId is null)
-        {
-            StatusText.Text = "代表サンプルを確認する話者を選択してください。";
-            return;
-        }
-
-        var speakers = await _speakerRepository.LoadAsync(_workspace);
-        var representativeId = speakers?.Speakers
-            .FirstOrDefault(x => x.SpeakerId == speakerId)?
-            .RepresentativeSegmentIds.FirstOrDefault();
-
-        var dataset = await _datasetRepository.LoadAsync(_workspace);
-        var path = dataset?.Segments
-            .FirstOrDefault(x => x.SegmentId == representativeId)?
-            .AudioPath;
-
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-        {
-            StatusText.Text = "代表サンプル音声が見つかりません。";
-            return;
-        }
 
         System.Diagnostics.Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }

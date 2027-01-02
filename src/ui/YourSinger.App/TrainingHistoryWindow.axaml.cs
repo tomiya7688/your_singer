@@ -47,6 +47,7 @@ public sealed partial class TrainingHistoryWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _samplePlayer.Dispose();
             _lifetime.Cancel();
             _lifetime.Dispose();
         };
@@ -133,6 +134,8 @@ public sealed partial class TrainingHistoryWindow : Window
             RecreateBatchButton.IsEnabled = false;
             VerificationSampleCombo.ItemsSource = null;
             OpenSampleButton.IsEnabled = false;
+            PlaySampleButton.IsEnabled = false;
+            StopSampleButton.IsEnabled = false;
             StartTalkButton.IsEnabled = false;
             StartSingingButton.IsEnabled = false;
             UpdateExportAvailability(null);
