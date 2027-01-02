@@ -46,3 +46,12 @@ Pythonの取得・依存導入・配布構築では[Python信頼ストア](../do
 - 前処理、特徴抽出、binarization、学習、推論、GUI、OpenUtauレンダリングは別の確認項目です。importやCUDA演算の成功だけで学習成功にしません。
 - 長時間のビルドはE:内のログへstdout/stderr・終了コードを保存し、工程・最終更新・プロセス状態から進捗を判断します。無出力だけで停止と断定しません。
 - 生成途中の配布先を完成品として再利用しません。削除・再構築前に絶対パスと入力資源との独立性を確認します。削除対象の共通検証は`tools/BuildPathSafety.ps1`です。
+
+## artifacts の整理
+
+`artifacts/`はGit無視の一時物で、過去の検証・ビルド・キャッシュが積み上がります（2027-01-02 実測で 51.5GB。リポジトリの `.git` は 4MB 程度、`src` は 0.6GB で、容量のほぼ全てが`artifacts/`でした）。
+
+- 大きくなったら `pwsh tools/dev/clean_artifacts.ps1 -DryRun` で対象とサイズを確認し、`pwsh tools/dev/clean_artifacts.ps1` で一時物・旧検証物・キャッシュを削除します。
+- 配布物ビルドの合間だけ、`-IncludeBuildIntermediates` を付けてビルド中間物（`_ml-worker-build`・`_windows-worker`・`pip-cache`・`nuget-*`・`windows-distribution`）も削除します。**配布物ビルド中は付けません。**
+- 配布物ビルドの入力になるバンドル（`diffsinger-runtime`・`style-bert-vits2-bundle`・`mfa-bundle`）と、再ダウンロードを避けたい`style-bert-vits2-downloads`は削除対象にしません。
+- 作業後に毎回は実行しません。容量が増えた時・大きなビルドの後に行い、削除した内容は完了報告へ短く書きます。
