@@ -135,6 +135,7 @@ public sealed partial class TrainingHistoryWindow : Window
             OpenSampleButton.IsEnabled = false;
             StartTalkButton.IsEnabled = false;
             StartSingingButton.IsEnabled = false;
+            UpdateExportAvailability(null);
             return;
         }
         var batch = row.Batch;
@@ -149,6 +150,7 @@ public sealed partial class TrainingHistoryWindow : Window
         RecreateBatchButton.IsEnabled = !_busy && !running;
         StartTalkButton.IsEnabled = !_busy && PendingTalkJob(batch) is not null;
         StartSingingButton.IsEnabled = !_busy && PendingSingingJob(batch) is not null;
+        UpdateExportAvailability(batch);
     }
 
     private async void OnRecreateBatchClick(object? sender, RoutedEventArgs e)
