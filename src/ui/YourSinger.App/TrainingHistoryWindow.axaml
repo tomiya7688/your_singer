@@ -33,6 +33,8 @@
       <StackPanel Orientation="Horizontal" Spacing="8">
         <ComboBox x:Name="VerificationSampleCombo" MinWidth="360" PlaceholderText="保存済みの試験音声(無ければ空)" SelectionChanged="OnSampleSelectionChanged" />
         <Button x:Name="OpenSampleButton" Content="試験音声を開いて試聴" Click="OnOpenSampleClick" IsEnabled="False" />
+        <Button x:Name="PlaySampleButton" Content="アプリ内で再生" Click="OnPlaySampleClick" IsEnabled="False" />
+        <Button x:Name="StopSampleButton" Content="再生を停止" Click="OnStopSampleClick" IsEnabled="False" />
       </StackPanel>
       <TextBlock Text="話者・用途・補完ON/OFFを引き継ぎ、現在の手動編集と補完設定で入力を組み直します。音声の再解析や学習の開始は行いません。" TextWrapping="Wrap" />
       <Button x:Name="RecreateBatchButton" Content="選択したジョブ一式を再作成" Click="OnRecreateBatchClick" IsEnabled="False" />

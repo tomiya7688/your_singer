@@ -59,6 +59,8 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Button Content="選択話者を統合" Click="OnMergeSpeakersClick" />
               <Button Content="代表サンプルを開く" Click="OnOpenRepresentativeClick" />
+              <Button Content="代表サンプルを再生" Click="OnPlayRepresentativeClick" />
+              <Button Content="再生を停止" Click="OnStopPlaybackClick" />
             </StackPanel>
           </StackPanel>
 
