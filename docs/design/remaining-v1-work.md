@@ -44,7 +44,7 @@
 - 残作業: 実素材E2E。完全な binarization・実学習・ONNX変換・OpenUtau実レンダリングが未確認。fixture/import/配布CIの成功と実素材E2Eを分けて記録する。未達の完了条件: フォルダ投入から歌唱・トーク両モデルの生成と利用、weightが学習入力・lossへ反映される検証。
 - 2027-01-02 時点: 合成fixtureの回帰テストと配布CIは継続して成功。#63 の検証は完了（Issueはクローズ済み）。
 - 依存: #11, #12, #13, #14。根拠docs: `docs/implementation-v1-14.md`、`docs/training-strategy.md`、`docs/design/v1-training/verification-and-release.md`。
-- 着手可否: 実素材E2Eから（実素材は利用者の承認を得た `F:\voice\maru` を使う。リポジトリには入れない）。
+- 着手可否: 実素材E2Eから（実素材はローカルのみ。リポジトリには入れない）。
 
 ### #65 到達不能コードの静的検査をCIで継続する
 
@@ -71,4 +71,4 @@
 - #109 実GPUで SB-V2 の追加学習/新規学習を完走確認
 - #110 実GPUで DiffSinger の追加学習/新規学習と歌唱生成を完走確認
 - #111 クリーンWindows配布物で単一起動・内蔵Trainer・検証表示を確認
-- 実素材: 利用者の承認を得た `F:\voice\maru`（リポジトリには入れない。作業領域は `%LOCALAPPDATA%\YourSinger\projects`）
+- 実素材: 利用者が用意した実素材（ローカルのみ。リポジトリには入れない。作業領域は `%LOCALAPPDATA%\YourSinger\projects`）
